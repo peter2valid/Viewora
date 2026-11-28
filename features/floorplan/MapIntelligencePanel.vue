@@ -10,12 +10,44 @@
 
     <p v-if="error" class="mi-error" role="status">{{ error }}</p>
 
+    <form v-if="!plan || editingPlan" class="mi-setup" @submit.prevent="savePlan">
+      <fieldset>
+        <legend>What does this tour cover?</legend>
+        <label class="mi-choice">
+          <input v-model="planDraft.scope" type="radio" value="single_property" />
+          <span>One home or venue</span>
+        </label>
+        <label class="mi-choice">
+          <input v-model="planDraft.scope" type="radio" value="multi_floor_building" />
+          <span>One building with several floors</span>
+        </label>
+        <label class="mi-choice">
+          <input v-model="planDraft.scope" type="radio" value="multi_building" />
+          <span>Several homes or buildings</span>
+        </label>
+      </fieldset>
+      <fieldset v-if="planDraft.scope === 'multi_building'" class="mi-follow-up">
+        <legend>Should visitors move between buildings?</legend>
+        <label class="mi-choice"><input v-model="planDraft.connect_buildings" type="radio" :value="true" /> <span>Yes, connect them</span></label>
+        <label class="mi-choice"><input v-model="planDraft.connect_buildings" type="radio" :value="false" /> <span>No, keep them separate</span></label>
+      </fieldset>
+      <div class="mi-setup__actions">
+        <button type="submit" class="mi-action" :disabled="savingPlan">{{ savingPlan ? 'Saving…' : 'Save map setup' }}</button>
+        <button v-if="plan" type="button" class="mi-action mi-action--quiet" :disabled="savingPlan" @click="editingPlan = false">Cancel</button>
+      </div>
+    </form>
+
+    <div v-else class="mi-plan">
+      <span><strong>Map setup:</strong> {{ planLabel(plan.scope) }}<template v-if="plan.scope === 'multi_building'"> · {{ plan.connect_buildings ? 'connect buildings' : 'keep buildings separate' }}</template></span>
+      <button type="button" class="mi-text-button" @click="startEditingPlan">Change</button>
+    </div>
+
     <div v-if="!configured && !loading" class="mi-state">
       <p>Map intelligence is not available for this workspace yet.</p>
     </div>
     <div v-else-if="loading && !analyses.length" class="mi-state"><p>Loading scene review…</p></div>
     <div v-else-if="!analyses.length" class="mi-state">
-      <p>Analyse your ready 360° scenes to identify indoor rooms, outdoor areas and likely venue types.</p>
+      <p>{{ plan ? 'Analyse your ready 360° scenes to identify indoor rooms, outdoor areas and likely venue types.' : 'Set up the map first. We only ask a second question when this is a multi-building tour.' }}</p>
     </div>
 
     <ul v-else class="mi-list" aria-label="Scene suggestions">
@@ -39,14 +71,36 @@
       </li>
     </ul>
 
+    <div v-if="plan && analyses.length && !hasInFlight" class="mi-paths">
+      <div class="mi-paths__head">
+        <div>
+          <h3>Suggested pathways</h3>
+          <p>Uses placed scene pins and facing direction. Nothing is added until you approve it.</p>
+        </div>
+        <button type="button" class="mi-action" :disabled="suggestingPaths" @click="suggestPaths">{{ suggestingPaths ? 'Checking…' : pathSuggestions.length ? 'Refresh' : 'Suggest paths' }}</button>
+      </div>
+      <p v-if="pathNote" class="mi-paths__note">{{ pathNote }}</p>
+      <ul v-if="pathSuggestions.length" class="mi-path-list" aria-label="Suggested navigation paths">
+        <li v-for="item in pathSuggestions" :key="item.id">
+          <label>
+            <input v-model="selectedPathIds" type="checkbox" :value="item.id" />
+            <span><strong>{{ item.fromSceneName }}</strong> to <strong>{{ item.toSceneName }}</strong><small>{{ item.label }} · {{ Math.round(item.confidence * 100) }}% confidence</small></span>
+          </label>
+        </li>
+      </ul>
+      <button v-if="pathSuggestions.length" type="button" class="mi-run" :disabled="applyingPaths || !selectedPathIds.length" @click="applyPaths">
+        {{ applyingPaths ? 'Adding pathways…' : `Add ${selectedPathIds.length} selected path${selectedPathIds.length === 1 ? '' : 's'}` }}
+      </button>
+    </div>
+
     <button
       type="button"
       class="mi-run"
-      :disabled="running || loading || !configured"
+      :disabled="running || loading || !configured || !plan || savingPlan"
       @click="analyse"
     >
       <span v-if="running" class="mi-spin" aria-hidden="true" />
-      {{ running ? 'Queuing scenes…' : analyses.length ? 'Analyse again' : 'Review scenes' }}
+      {{ running ? 'Queuing scenes…' : !plan ? 'Set up map first' : analyses.length ? 'Analyse again' : 'Review scenes' }}
     </button>
     <p class="mi-note">Suggestions never change your published tour. Confirm each one before using it in a map.</p>
   </section>
@@ -69,6 +123,12 @@ type Row = {
   analysis: Analysis | null
   scene: { id: string; name: string | null; thumbnail_url: string | null; order_index: number | null }
 }
+type MapScope = 'single_property' | 'multi_floor_building' | 'multi_building'
+type MapPlan = { scope: MapScope; connect_buildings: boolean | null; updated_at: string }
+type PathSuggestion = {
+  id: string; fromSceneId: string; fromSceneName: string; toSceneId: string; toSceneName: string
+  yaw: number; pitch: number; label: string; icon?: string; scale?: number; confidence: number
+}
 
 const props = defineProps<{ spaceId: string }>()
 const { apiFetch } = useApiFetch()
@@ -77,6 +137,15 @@ const configured = ref(true)
 const loading = ref(true)
 const running = ref(false)
 const saving = ref<string | null>(null)
+const plan = ref<MapPlan | null>(null)
+const editingPlan = ref(false)
+const savingPlan = ref(false)
+const planDraft = ref<{ scope: MapScope | null; connect_buildings: boolean | null }>({ scope: null, connect_buildings: null })
+const suggestingPaths = ref(false)
+const applyingPaths = ref(false)
+const pathSuggestions = ref<PathSuggestion[]>([])
+const selectedPathIds = ref<string[]>([])
+const pathNote = ref('')
 const error = ref('')
 let poller: ReturnType<typeof setInterval> | null = null
 
@@ -100,6 +169,9 @@ function route(value: Analysis['environment']) {
   if (value === 'indoor') return 'Floor map'
   return 'Map type needs review'
 }
+function planLabel(value: MapScope) {
+  return value === 'single_property' ? 'one home or venue' : value === 'multi_floor_building' ? 'one building with several floors' : 'several homes or buildings'
+}
 function reviewLabel(value: Row['review_status']) {
   return value === 'accepted' ? 'Marked for use' : value === 'rejected' ? 'Needs correction' : 'Review needed'
 }
@@ -109,12 +181,49 @@ async function load() {
   try {
     const result: any = await apiFetch(`/spaces/${props.spaceId}/map-intelligence`)
     analyses.value = (result?.analyses ?? []).map(normalise)
+    plan.value = result?.plan ?? null
+    if (plan.value && !editingPlan.value) {
+      planDraft.value = { scope: plan.value.scope, connect_buildings: plan.value.connect_buildings }
+    }
     configured.value = result?.configured !== false
     error.value = ''
   } catch (err: any) {
     error.value = message(err, 'Could not load map intelligence.')
   } finally {
     loading.value = false
+  }
+}
+
+function startEditingPlan() {
+  if (plan.value) planDraft.value = { scope: plan.value.scope, connect_buildings: plan.value.connect_buildings }
+  editingPlan.value = true
+}
+
+async function savePlan() {
+  if (!planDraft.value.scope) {
+    error.value = 'Choose what this tour covers.'
+    return
+  }
+  if (planDraft.value.scope === 'multi_building' && planDraft.value.connect_buildings === null) {
+    error.value = 'Choose whether visitors should move between buildings.'
+    return
+  }
+  savingPlan.value = true
+  error.value = ''
+  try {
+    const result: any = await apiFetch(`/spaces/${props.spaceId}/map-intelligence/plan`, {
+      method: 'PUT',
+      body: {
+        scope: planDraft.value.scope,
+        ...(planDraft.value.scope === 'multi_building' ? { connect_buildings: planDraft.value.connect_buildings } : {}),
+      },
+    })
+    plan.value = result.plan
+    editingPlan.value = false
+  } catch (err: any) {
+    error.value = message(err, 'Could not save map setup.')
+  } finally {
+    savingPlan.value = false
   }
 }
 
@@ -143,6 +252,51 @@ async function review(item: Row, review_status: 'accepted' | 'rejected') {
   }
 }
 
+async function suggestPaths() {
+  suggestingPaths.value = true
+  error.value = ''
+  pathNote.value = ''
+  try {
+    const result: any = await apiFetch(`/spaces/${props.spaceId}/auto-link/floor-plan`, { method: 'POST' })
+    pathSuggestions.value = (result?.suggestions ?? []).map((item: any) => ({
+      ...item,
+      id: `${item.fromSceneId}:${item.toSceneId}`,
+      confidence: Number(item.confidence ?? 0),
+    }))
+    selectedPathIds.value = pathSuggestions.value.map(item => item.id)
+    const skipped = (result?.unpinned?.length ?? 0) + (result?.noDirection?.length ?? 0)
+    pathNote.value = skipped ? `${skipped} scene${skipped === 1 ? '' : 's'} need a pin or facing direction before every path can be suggested.` : pathSuggestions.value.length ? '' : 'No new paths found. Your current links may already cover this tour.'
+  } catch (err: any) {
+    error.value = message(err, 'Could not suggest pathways.')
+  } finally {
+    suggestingPaths.value = false
+  }
+}
+
+async function applyPaths() {
+  applyingPaths.value = true
+  error.value = ''
+  try {
+    const chosen = pathSuggestions.value.filter(item => selectedPathIds.value.includes(item.id))
+    for (const item of chosen) {
+      await apiFetch(`/scenes/${item.fromSceneId}/hotspots`, {
+        method: 'POST',
+        body: {
+          type: 'scene_link', yaw: item.yaw, pitch: item.pitch, label: item.label,
+          target_scene_id: item.toSceneId, content: { icon: item.icon, scale: item.scale ?? 1 },
+        },
+      })
+    }
+    pathSuggestions.value = pathSuggestions.value.filter(item => !selectedPathIds.value.includes(item.id))
+    selectedPathIds.value = []
+    pathNote.value = `${chosen.length} pathway${chosen.length === 1 ? '' : 's'} added. Review them in the 360° tour before publishing.`
+  } catch (err: any) {
+    error.value = message(err, 'Some pathways could not be added. Check the tour and try again.')
+  } finally {
+    applyingPaths.value = false
+  }
+}
+
 onMounted(() => {
   void load()
   poller = setInterval(() => { if (hasInFlight.value) void load() }, 3500)
@@ -157,6 +311,17 @@ onBeforeUnmount(() => { if (poller) clearInterval(poller) })
 .mi-head p, .mi-note, .mi-state p { margin: 4px 0 0; font-size: 11.5px; line-height: 1.45; color: var(--text-muted); }
 .mi-count { min-width: 34px; padding: 3px 6px; border: 1px solid var(--border); border-radius: var(--vo-radius-sm); font-size: 11px; font-variant-numeric: tabular-nums; text-align: center; color: var(--text-muted); }
 .mi-error { margin: 0; padding: 8px 10px; border-left: 3px solid var(--danger); background: var(--danger-bg); color: var(--danger); font-size: 11.5px; line-height: 1.4; }
+.mi-setup { display: grid; gap: 10px; padding: 10px 0; border-top: 1px solid var(--border); border-bottom: 1px solid var(--border); }
+.mi-setup fieldset { display: grid; gap: 6px; min-width: 0; margin: 0; padding: 0; border: 0; }
+.mi-setup legend { padding: 0; font-size: 11.5px; font-weight: 750; color: var(--text-main); }
+.mi-follow-up { padding-top: 8px !important; border-top: 1px solid var(--border) !important; }
+.mi-choice { display: flex; gap: 7px; align-items: center; min-height: 30px; color: var(--text-muted); font-size: 11.5px; cursor: pointer; }
+.mi-choice input { width: 15px; height: 15px; accent-color: var(--accent); }
+.mi-setup__actions { display: flex; gap: 6px; }
+.mi-plan { display: flex; align-items: baseline; justify-content: space-between; gap: 10px; padding: 8px 0; border-top: 1px solid var(--border); border-bottom: 1px solid var(--border); color: var(--text-muted); font-size: 10.5px; line-height: 1.4; }
+.mi-plan strong { color: var(--text-main); }
+.mi-text-button { margin: 0; padding: 0; border: 0; background: transparent; color: var(--accent); font: inherit; font-weight: 750; cursor: pointer; }
+.mi-text-button:focus-visible { outline: 2px solid var(--text-main); outline-offset: 2px; }
 .mi-state { padding: 4px 0; }
 .mi-list { display: grid; gap: 0; margin: 0; padding: 0; list-style: none; border-top: 1px solid var(--border); }
 .mi-item { display: grid; grid-template-columns: 42px minmax(0,1fr) auto; gap: 9px; align-items: center; min-height: 64px; padding: 8px 0; border-bottom: 1px solid var(--border); }
@@ -179,6 +344,17 @@ onBeforeUnmount(() => { if (poller) clearInterval(poller) })
 .mi-run { display: inline-flex; width: 100%; min-height: 42px; align-items: center; justify-content: center; gap: 7px; background: var(--accent); border-color: var(--accent); color: var(--accent-foreground); }
 .mi-run:disabled, .mi-action:disabled { opacity: .5; cursor: not-allowed; }
 .mi-run:focus-visible, .mi-action:focus-visible { outline: 2px solid var(--text-main); outline-offset: 2px; }
+.mi-paths { display: grid; gap: 8px; padding-top: 12px; border-top: 1px solid var(--border); }
+.mi-paths__head { display: flex; justify-content: space-between; gap: 8px; align-items: flex-start; }
+.mi-paths h3 { margin: 0; font-size: 11.5px; }
+.mi-paths p, .mi-paths__note { margin: 3px 0 0; color: var(--text-muted); font-size: 10.5px; line-height: 1.4; }
+.mi-paths__head .mi-action { min-width: 88px; }
+.mi-path-list { display: grid; gap: 0; margin: 0; padding: 0; list-style: none; border-top: 1px solid var(--border); }
+.mi-path-list li { border-bottom: 1px solid var(--border); }
+.mi-path-list label { display: flex; gap: 8px; min-height: 44px; align-items: center; padding: 6px 0; font-size: 10.5px; line-height: 1.3; cursor: pointer; }
+.mi-path-list input { width: 15px; height: 15px; flex: 0 0 auto; accent-color: var(--accent); }
+.mi-path-list span { display: grid; gap: 1px; }
+.mi-path-list small { color: var(--text-muted); font-size: inherit; }
 .mi-note { margin: 0; }
 .mi-spin { width: 13px; height: 13px; border: 2px solid color-mix(in srgb, var(--accent-foreground) 35%, transparent); border-top-color: var(--accent-foreground); border-radius: 50%; animation: mi-spin .8s linear infinite; }
 @keyframes mi-spin { to { transform: rotate(360deg); } }
