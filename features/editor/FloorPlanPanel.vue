@@ -23,6 +23,7 @@
         {{ uploading ? 'Uploading…' : 'Upload floor plan' }}
       </button>
       <button class="fp-btn" :disabled="uploading" @click="showVenueImport = true">Import a mall map (Mapplic)</button>
+      <MapIntelligencePanel :space-id="spaceId" />
     </div>
 
     <template v-else>
@@ -208,6 +209,8 @@
           </ul>
         </template>
 
+        <MapIntelligencePanel :space-id="spaceId" />
+
         <p class="fp-section">{{ venueText.noun === 'shop' ? 'Shop directory' : 'Directory' }}</p>
         <div class="fp-callout">
           <label v-if="hasAnyVenue" class="fp-kind">
@@ -275,6 +278,7 @@ import Sortable from 'sortablejs'
 import { useImage } from '#imports'
 import { useApiFetch } from '~/composables/useApiFetch'
 import { useFloorPlans } from '~/features/floorplan/useFloorPlans'
+import MapIntelligencePanel from '~/features/floorplan/MapIntelligencePanel.vue'
 import VenueImportDialog from '~/features/venue/VenueImportDialog.vue'
 import { isVenueData, isVenueKind, venueKindOf, venueWords, VENUE_KINDS } from '~/shared/utils/venue'
 import { clamp01, isPlaced, MAX_FLOOR_PLANS } from '~/shared/utils/floorPlan'
