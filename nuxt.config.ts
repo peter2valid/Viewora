@@ -1,6 +1,14 @@
 import { defineNuxtConfig } from 'nuxt/config'
 import { fileURLToPath } from 'node:url'
 
+// Vercel preview deployments use a `*.vercel.app` host but still set
+// NODE_ENV=production. A `.viewora.software` cookie cannot be created on that
+// host, which prevents Supabase from retaining the PKCE verifier required to
+// exchange a confirmation or OAuth code. Share cookies only on the real
+// production deployment; previews and local development keep host-only cookies.
+const useSharedVieworaAuthCookie =
+  process.env.NODE_ENV !== 'development' && process.env.VERCEL_ENV !== 'preview'
+
 export default defineNuxtConfig({
   css: ['@/assets/css/main.css'],
 
@@ -96,11 +104,11 @@ export default defineNuxtConfig({
     // never sees the session, appearing "signed out" there (isOwner checks,
     // the Edit button, etc. all silently fail). A leading dot shares the
     // cookie across every viewora.software subdomain. Guarded to production
-    // only — localhost/[::1] can't set a cookie for a domain it isn't a
-    // member of, so this would break local dev login if applied there.
-    cookieOptions: process.env.NODE_ENV === 'development'
-      ? { maxAge: 60 * 60 * 8, sameSite: 'lax', secure: false }
-      : { domain: '.viewora.software', maxAge: 60 * 60 * 8, sameSite: 'lax', secure: true },
+    // only. Vercel preview hosts also cannot set that domain, so they use a
+    // secure host-only cookie. Localhost keeps its non-secure variant.
+    cookieOptions: useSharedVieworaAuthCookie
+      ? { domain: '.viewora.software', maxAge: 60 * 60 * 8, sameSite: 'lax', secure: true }
+      : { maxAge: 60 * 60 * 8, sameSite: 'lax', secure: process.env.NODE_ENV !== 'development' },
   },
 
   googleFonts: {
