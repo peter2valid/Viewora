@@ -29,6 +29,13 @@
     />
 
     <svg v-if="loaded" class="vc-svg" aria-hidden="true">
+      <template v-if="diagram">
+        <polygon v-if="diagram.boundary?.length" :points="diagramPoints(diagram.boundary)" class="vc-diagram-boundary" />
+        <template v-for="area in (diagram.areas ?? [])" :key="area.id">
+          <polygon :points="diagramPoints(area.points)" :class="`vc-diagram-area vc-diagram-area--${area.kind}`" />
+          <text v-if="area.label" :x="diagramCentre(area.points).x" :y="diagramCentre(area.points).y" class="vc-diagram-label">{{ area.label }}</text>
+        </template>
+      </template>
       <template v-if="routePoints.length > 1">
         <path :d="roundedPath(routePoints)" class="vc-route-casing" />
         <path
@@ -111,7 +118,7 @@
 
 <script setup lang="ts">
 import { ref, computed, onMounted, onBeforeUnmount } from 'vue'
-import type { RoutePoint, VenuePlace } from '~/shared/utils/venue'
+import type { RoutePoint, VenueDiagram, VenuePlace } from '~/shared/utils/venue'
 
 export interface VenueCanvasMarker { id: string; x: number; y: number; label: string; tone: 'to' | 'sel' }
 export interface VenueCanvasConnector { x: number; y: number; label: string; icon: string; toFloorId: string }
@@ -121,6 +128,8 @@ const props = defineProps<{
   width: number
   height: number
   places: VenuePlace[]
+  /** Hand-drawn fence/building/area layer, if this floor uses a venue diagram. */
+  diagram?: VenueDiagram | null
   /** This floor's part of the route (plan fractions). */
   routePoints?: RoutePoint[]
   startPoint?: RoutePoint | null
@@ -152,6 +161,7 @@ const H = computed(() => props.height)
 const routePoints = computed(() => props.routePoints ?? [])
 const markers = computed(() => props.markers ?? [])
 const connectors = computed(() => props.connectors ?? [])
+const diagram = computed(() => props.diagram ?? null)
 
 // ── Dense floors: fewer dots on screen ──
 // A floor with hundreds of places (a mall's ground floor) can't keep hundreds
@@ -245,6 +255,12 @@ function roundedPath(list: RoutePoint[]): string {
 }
 // Plan pixels only — independent of zoom, so pins never re-render while zooming.
 function at(p: { x: number; y: number }) { return { '--x': p.x * W.value, '--y': p.y * H.value } }
+function diagramPoints(list: Array<[number, number]>) { return list.map(p => `${lx(p[0]).toFixed(1)},${ly(p[1]).toFixed(1)}`).join(' ') }
+function diagramCentre(list: Array<[number, number]>) {
+  const sum = list.reduce((out, p) => ({ x: out.x + p[0], y: out.y + p[1] }), { x: 0, y: 0 })
+  const n = Math.max(1, list.length)
+  return { x: lx(sum.x / n), y: ly(sum.y / n) }
+}
 
 // The draw-on animation replays when the route changes, not on every pan.
 const routeKey = computed(() => routePoints.value.map(p => `${p.x},${p.y}`).join(';'))
@@ -444,6 +460,9 @@ onBeforeUnmount(() => { ro?.disconnect(); anim++; clearTimeout(settleTimer) })
 .vc-dot, .vc-start, .vc-here, .vc-marker, .vc-connector { left: 0; top: 0; --at: translate(calc(var(--x) * var(--s) * 1px), calc(var(--y) * var(--s) * 1px)); transform: var(--at); }
 .vc-svg { position: absolute; left: 0; top: 0; width: 1px; height: 1px; pointer-events: none; overflow: visible; }
 .vc-route-casing { fill: none; stroke: #fff; stroke-width: 10; stroke-linecap: round; stroke-linejoin: round; opacity: 0.9; }
+.vc-diagram-boundary { fill: rgba(21, 36, 42, .035); stroke: #17343b; stroke-width: 5; stroke-dasharray: 10 7; }
+.vc-diagram-area { stroke-width: 3; stroke-linejoin: round; }.vc-diagram-area--building { fill: #657778; stroke: #354d4d; }.vc-diagram-area--fence { fill: none; stroke: #8b684a; stroke-width: 5; stroke-dasharray: 9 5; }.vc-diagram-area--area { fill: #b8ca94; stroke: #687a50; }
+.vc-diagram-label { fill: #182125; text-anchor: middle; dominant-baseline: middle; font: 700 17px/1 system-ui, sans-serif; pointer-events: none; }
 .vc-route {
   fill: none; stroke: #e11d48; stroke-width: 5.5; stroke-linecap: round; stroke-linejoin: round;
   stroke-dasharray: var(--len); stroke-dashoffset: var(--len);

@@ -8,6 +8,7 @@
       :width="floor.width"
       :height="floor.height"
       :places="floor.venue.places"
+      :diagram="floor.venue.diagram"
       :route-points="legOnFloor?.points"
       :start-point="startOnFloor"
       :here-point="hereOnFloor"

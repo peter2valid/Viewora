@@ -28,6 +28,21 @@ export interface VenuePlace {
   scene_id?: string
 }
 
+export type VenueDiagramAreaKind = 'building' | 'fence' | 'area'
+
+/** A hand-drawn site diagram. It is visual context, not survey data. */
+export interface VenueDiagramArea {
+  id: string
+  label?: string
+  kind: VenueDiagramAreaKind
+  points: Array<[number, number]>
+}
+
+export interface VenueDiagram {
+  boundary?: Array<[number, number]>
+  areas: VenueDiagramArea[]
+}
+
 export interface VenueFloorData {
   places: VenuePlace[]
   nodes: Array<[number, number]>
@@ -35,6 +50,8 @@ export interface VenueFloorData {
   links: Array<{ node: number; group: string; kind?: VenueLinkKind }>
   /** What the venue is (the same on every floor). Missing = mall: maps made before this existed. */
   kind?: VenueKind
+  /** Optional fence/building/area drawing shown beneath wayfinding. */
+  diagram?: VenueDiagram
 }
 
 // ── What kind of venue: decides "shop" vs "place" in what visitors read ──

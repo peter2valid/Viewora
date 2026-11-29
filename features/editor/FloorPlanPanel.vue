@@ -14,14 +14,15 @@
       <div class="fp-empty__icon">
         <svg width="30" height="30" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="18" rx="1"/><path d="M3 12h7M14 12h7M12 3v6M12 15v6"/></svg>
       </div>
-      <p class="fp-empty__title">Floor plan</p>
+      <p class="fp-empty__title">Floor plan or venue diagram</p>
       <p class="fp-empty__text">
         Upload a floor plan (PNG or JPG) and mark where each 360° photo was taken.
-        Visitors get a minimap that shows where they are and which way they're looking.
+        Or start a clean venue diagram and draw the site edge, buildings, paths and visitor locations yourself.
       </p>
       <button class="fp-btn fp-btn--primary" :disabled="uploading" @click="fileInput?.click()">
         {{ uploading ? 'Uploading…' : 'Upload floor plan' }}
       </button>
+      <button class="fp-btn" :disabled="uploading" @click="createVenueDiagram">Create venue diagram</button>
       <button class="fp-btn" :disabled="uploading" @click="showVenueImport = true">Import a mall map (Mapplic)</button>
       <MapIntelligencePanel :space-id="spaceId" />
     </div>
@@ -226,6 +227,7 @@
           </p>
           <p v-else class="fp-muted">Malls and big venues: add shops and walkways so visitors can search a shop and get directions across floors.</p>
           <span class="fp-name-row">
+            <button class="fp-btn" @click="showVenueDiagram = true">Edit venue diagram</button>
             <button class="fp-btn" @click="showVenueImport = true">{{ currentVenue ? 'Re-import' : 'Import a mall map' }}</button>
             <button v-if="currentVenue" class="fp-btn fp-btn--danger" @click="removeVenue">Remove</button>
           </span>
@@ -268,6 +270,15 @@
       @close="showVenueImport = false"
       @imported="onVenueImported"
     />
+    <div v-if="showVenueDiagram && current" class="fp-diagram-backdrop" @click.self="showVenueDiagram = false">
+      <div class="fp-diagram-dialog" role="dialog" aria-modal="true" aria-label="Edit venue diagram">
+        <div class="fp-diagram-dialog__head">
+          <div><strong>{{ current.name }}</strong><span>Draw a clear visitor map. It does not use aerial imagery.</span></div>
+          <button type="button" class="fp-btn" @click="showVenueDiagram = false">Close</button>
+        </div>
+        <VenueDiagramEditor :plan="current" :scenes="scenes" :set-venue="setVenue" />
+      </div>
+    </div>
   </div>
 </template>
 
@@ -280,6 +291,7 @@ import { useApiFetch } from '~/composables/useApiFetch'
 import { useFloorPlans } from '~/features/floorplan/useFloorPlans'
 import MapIntelligencePanel from '~/features/floorplan/MapIntelligencePanel.vue'
 import VenueImportDialog from '~/features/venue/VenueImportDialog.vue'
+import VenueDiagramEditor from '~/features/venue/VenueDiagramEditor.vue'
 import { isVenueData, isVenueKind, venueKindOf, venueWords, VENUE_KINDS } from '~/shared/utils/venue'
 import { clamp01, isPlaced, MAX_FLOOR_PLANS } from '~/shared/utils/floorPlan'
 import { createSerialWrites } from '~/shared/utils/editorWrites'
@@ -368,8 +380,35 @@ async function onFile(e: Event) {
   }
 }
 
+/**
+ * A neutral canvas is deliberately generated locally, then sent through the
+ * normal floor-plan upload path. It is a real, editable map layer — never a
+ * cached map tile or aerial image — and remains compatible with the viewer.
+ */
+async function createVenueDiagram() {
+  try {
+    const canvas = document.createElement('canvas')
+    canvas.width = 1600; canvas.height = 1000
+    const ctx = canvas.getContext('2d')
+    if (!ctx) throw new Error('Could not prepare a blank diagram')
+    ctx.fillStyle = '#e8e3d6'; ctx.fillRect(0, 0, canvas.width, canvas.height)
+    ctx.strokeStyle = 'rgba(42, 53, 56, 0.10)'; ctx.lineWidth = 1
+    for (let x = 40; x < canvas.width; x += 40) { ctx.beginPath(); ctx.moveTo(x, 0); ctx.lineTo(x, canvas.height); ctx.stroke() }
+    for (let y = 40; y < canvas.height; y += 40) { ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(canvas.width, y); ctx.stroke() }
+    const blob = await new Promise<Blob>((resolve, reject) => canvas.toBlob(value => value ? resolve(value) : reject(new Error('Could not create the diagram')), 'image/png'))
+    const created = await addFloorPlan(new File([blob], 'venue-diagram.png', { type: 'image/png' }), 'Venue diagram')
+    await setVenue(created.id, { places: [], nodes: [], edges: [], links: [], kind: 'events', diagram: { areas: [] } })
+    currentId.value = created.id
+    showVenueDiagram.value = true
+    toast.success('Venue diagram ready to edit')
+  } catch (err: any) {
+    toast.error(err?.data?.statusMessage || err?.message || 'Could not create the venue diagram')
+  }
+}
+
 // ── Shop directory (venue map) ──────────────────────────────
 const showVenueImport = ref(false)
+const showVenueDiagram = ref(false)
 const currentVenue = computed(() => (isVenueData(current.value?.venue) && current.value!.venue!.places.length ? current.value!.venue! : null))
 
 // Mall → "Find a shop"; restaurant, hotel, campus… → "Find a place".
@@ -990,6 +1029,11 @@ onBeforeUnmount(() => {
 
 <style scoped>
 .fp-root { position: fixed; inset: 0; background: #0b0d12; color: #fff; }
+.fp-diagram-backdrop { position: fixed; inset: 0; z-index: 120; display: grid; place-items: center; padding: 18px; background: rgba(3,5,8,.74); }
+.fp-diagram-dialog { width: min(1040px, 100%); max-height: calc(100vh - 36px); overflow: auto; padding: 18px; border: 1px solid rgba(255,255,255,.14); border-radius: 14px; background: #15181d; box-shadow: 0 24px 64px rgba(0,0,0,.55); }
+.fp-diagram-dialog__head { display: flex; align-items: center; justify-content: space-between; gap: 14px; margin-bottom: 14px; }
+.fp-diagram-dialog__head strong { display: block; font-size: 15px; }
+.fp-diagram-dialog__head span { display: block; margin-top: 3px; color: rgba(255,255,255,.58); font-size: 12px; }
 .fp-hidden { display: none; }
 .fp-center { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 12px; padding: 24px; text-align: center; }
 .fp-muted { color: rgba(255,255,255,0.5); font-size: 12px; line-height: 1.5; }
@@ -1128,6 +1172,9 @@ onBeforeUnmount(() => {
 .fp-thumb--add small { font-size: 10px; color: rgba(255,255,255,0.6); }
 
 @media (max-width: 768px) {
+  .fp-diagram-backdrop { padding: 0; align-items: end; }
+  .fp-diagram-dialog { max-height: 92vh; border-radius: 14px 14px 0 0; padding: 14px; }
+  .fp-diagram-dialog__head { align-items: flex-start; }
   .fp-stage { top: 100px; right: 12px; left: 12px; bottom: calc(42vh + 96px); }
   .fp-panel { top: auto; left: 12px; right: 12px; bottom: 88px; width: auto; max-height: 42vh; }
   .fp-strip { max-width: calc(100vw - 24px); bottom: 12px; }
