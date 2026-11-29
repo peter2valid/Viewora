@@ -4,6 +4,7 @@ import { readFileSync } from 'node:fs'
 
 const source = readFileSync(new URL('../pages/embed/[slug].vue', import.meta.url), 'utf8')
 const shareModalSource = readFileSync(new URL('../components/ui/ShareModal.vue', import.meta.url), 'utf8')
+const nuxtConfigSource = readFileSync(new URL('../nuxt.config.ts', import.meta.url), 'utf8')
 
 test('embed returns a shell instead of awaiting public tour data during SSR', () => {
   assert.match(source, /server:\s*false/)
@@ -25,4 +26,11 @@ test('dashboard share modal copies the same poster-first embed shell', () => {
   assert.match(shareModalSource, /buildEmbedCode/)
   assert.match(shareModalSource, /embedPosterUrl/)
   assert.doesNotMatch(shareModalSource, /computed\(\(\) => `<iframe/)
+})
+
+test('embed and spin CSP allow the API-hosted poster image', () => {
+  const embedRules = nuxtConfigSource.slice(nuxtConfigSource.indexOf("'/embed/**'"), nuxtConfigSource.indexOf("'/spin/**'"))
+  const spinRules = nuxtConfigSource.slice(nuxtConfigSource.indexOf("'/spin/**'"))
+  assert.match(embedRules, /img-src[^\n]+https:\/\/api\.viewora\.software/)
+  assert.match(spinRules, /img-src[^\n]+https:\/\/api\.viewora\.software/)
 })
