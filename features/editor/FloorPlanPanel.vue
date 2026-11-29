@@ -10,21 +10,27 @@
       <button class="fp-btn" @click="init">Try again</button>
     </div>
 
-    <div v-else-if="!floorPlans.length" class="fp-center fp-empty">
-      <div class="fp-empty__icon">
-        <svg width="30" height="30" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="18" rx="1"/><path d="M3 12h7M14 12h7M12 3v6M12 15v6"/></svg>
+    <div v-else-if="!floorPlans.length" class="fp-center fp-empty fp-empty--workspace">
+      <div class="fp-empty__content">
+        <div class="fp-empty__intro">
+          <div class="fp-empty__icon">
+            <svg width="30" height="30" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="18" rx="1"/><path d="M3 12h7M14 12h7M12 3v6M12 15v6"/></svg>
+          </div>
+          <p class="fp-empty__eyebrow">Map workspace</p>
+          <h2 class="fp-empty__title">Build a map visitors can follow</h2>
+          <p class="fp-empty__text">
+            Start with a floor plan, or sketch an editable venue diagram for a large outdoor site. You will always review every suggested room and route before it reaches visitors.
+          </p>
+        </div>
+        <div class="fp-empty__actions" aria-label="Choose a map starting point">
+          <button class="fp-btn fp-btn--primary" :disabled="uploading" @click="fileInput?.click()">
+            {{ uploading ? 'Uploading…' : 'Upload floor plan' }}
+          </button>
+          <button class="fp-btn" :disabled="uploading" @click="createVenueDiagram">Create venue diagram</button>
+          <button class="fp-btn" :disabled="uploading" @click="showVenueImport = true">Import a mall map</button>
+        </div>
+        <MapIntelligencePanel :space-id="spaceId" />
       </div>
-      <p class="fp-empty__title">Floor plan or venue diagram</p>
-      <p class="fp-empty__text">
-        Upload a floor plan (PNG or JPG) and mark where each 360° photo was taken.
-        Or start a clean venue diagram and draw the site edge, buildings, paths and visitor locations yourself.
-      </p>
-      <button class="fp-btn fp-btn--primary" :disabled="uploading" @click="fileInput?.click()">
-        {{ uploading ? 'Uploading…' : 'Upload floor plan' }}
-      </button>
-      <button class="fp-btn" :disabled="uploading" @click="createVenueDiagram">Create venue diagram</button>
-      <button class="fp-btn" :disabled="uploading" @click="showVenueImport = true">Import a mall map (Mapplic)</button>
-      <MapIntelligencePanel :space-id="spaceId" />
     </div>
 
     <template v-else>
@@ -1028,7 +1034,7 @@ onBeforeUnmount(() => {
 </script>
 
 <style scoped>
-.fp-root { position: fixed; inset: 0; background: #0b0d12; color: #fff; }
+.fp-root { position: fixed; inset: 0; overflow: hidden; background: #0b0d12; color: #fff; }
 .fp-diagram-backdrop { position: fixed; inset: 0; z-index: 120; display: grid; place-items: center; padding: 18px; background: rgba(3,5,8,.74); }
 .fp-diagram-dialog { width: min(1040px, 100%); max-height: calc(100vh - 36px); overflow: auto; padding: 18px; border: 1px solid rgba(255,255,255,.14); border-radius: 14px; background: #15181d; box-shadow: 0 24px 64px rgba(0,0,0,.55); }
 .fp-diagram-dialog__head { display: flex; align-items: center; justify-content: space-between; gap: 14px; margin-bottom: 14px; }
@@ -1036,6 +1042,14 @@ onBeforeUnmount(() => {
 .fp-diagram-dialog__head span { display: block; margin-top: 3px; color: rgba(255,255,255,.58); font-size: 12px; }
 .fp-hidden { display: none; }
 .fp-center { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 12px; padding: 24px; text-align: center; }
+.fp-empty--workspace { display: block; max-width: none; margin: 0; overflow-y: auto; overscroll-behavior: contain; padding: clamp(28px, 6vh, 72px) 20px 120px; }
+.fp-empty--workspace .fp-empty__content { width: min(760px, 100%); margin: 0 auto; }
+.fp-empty--workspace .fp-empty__intro { display: grid; justify-items: start; max-width: 590px; margin: 0 auto 20px; text-align: left; }
+.fp-empty--workspace .fp-empty__eyebrow { margin: 18px 0 6px; color: #84e6b0; font-size: 11px; font-weight: 800; letter-spacing: .1em; text-transform: uppercase; }
+.fp-empty--workspace .fp-empty__title { margin: 0; color: #f8fafc; font-size: clamp(24px, 4vw, 34px); letter-spacing: -.035em; line-height: 1.05; }
+.fp-empty--workspace .fp-empty__text { max-width: 57ch; margin: 12px 0 0; color: rgba(255,255,255,.68); font-size: 14px; line-height: 1.55; }
+.fp-empty--workspace .fp-empty__actions { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; max-width: 590px; margin: 0 auto; }
+.fp-empty--workspace .fp-empty__actions .fp-btn { min-height: 44px; }
 .fp-muted { color: rgba(255,255,255,0.5); font-size: 12px; line-height: 1.5; }
 .fp-spin { width: 28px; height: 28px; border-radius: 50%; border: 3px solid rgba(255,255,255,0.15); border-top-color: #fff; animation: fp-rot 0.8s linear infinite; }
 .fp-spin--sm { width: 18px; height: 18px; border-width: 2px; }
@@ -1179,5 +1193,7 @@ onBeforeUnmount(() => {
   .fp-panel { top: auto; left: 12px; right: 12px; bottom: 88px; width: auto; max-height: 42vh; }
   .fp-strip { max-width: calc(100vw - 24px); bottom: 12px; }
   .fp-thumb { width: 72px; height: 52px; }
+  .fp-empty--workspace { padding: 26px 16px 100px; }
+  .fp-empty--workspace .fp-empty__actions { grid-template-columns: 1fr; }
 }
 </style>
