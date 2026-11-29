@@ -183,7 +183,7 @@ const embedPosterUrl = computed(() => {
   if (!props.space) return ''
   const slug = props.space.slug || props.space.id
   const base = String(runtimeConfig.public.apiBaseUrl || '').replace(/\/$/, '')
-  return `${base || 'https://api.viewora.software'}/embed/${encodeURIComponent(slug)}/poster.jpg`
+  return `${base || 'https://api.viewora.software'}/embed/${encodeURIComponent(slug)}/poster-v1.jpg`
 })
 const shareEmbedCode = computed(() => buildEmbedCode({
   embedUrl: embedUrl.value,

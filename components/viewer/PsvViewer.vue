@@ -2187,7 +2187,7 @@ const embedPosterUrl = computed(() => {
     const slug = target.pathname.split('/').filter(Boolean).pop() || ''
     if (!slug) return ''
     const base = apiBase.replace(/\/$/, '') || 'https://api.viewora.software'
-    return `${base}/embed/${encodeURIComponent(slug)}/poster.jpg`
+    return `${base}/embed/${encodeURIComponent(slug)}/poster-v1.jpg`
   } catch {
     return ''
   }
