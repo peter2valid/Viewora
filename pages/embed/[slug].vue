@@ -1,17 +1,19 @@
 <template>
   <div class="embed-viewer" data-fullscreen-root>
+    <img
+      v-if="!firstFrameReady && !fetchError"
+      class="embed-poster"
+      :src="embedPosterUrl"
+      alt=""
+      aria-hidden="true"
+      width="1200"
+      height="630"
+      loading="eager"
+      fetchpriority="high"
+      decoding="async"
+    />
+
     <div v-if="pending" class="embed-center">
-      <img
-        class="embed-poster"
-        :src="embedPosterUrl"
-        alt=""
-        aria-hidden="true"
-        width="1200"
-        height="630"
-        loading="eager"
-        fetchpriority="high"
-        decoding="async"
-      />
       <div class="embed-loader" aria-hidden="true"></div>
     </div>
 
@@ -318,14 +320,16 @@ useHead(computed(() => {
 .embed-poster {
   position: absolute;
   inset: 0;
+  z-index: 30;
   width: 100%;
   height: 100%;
   object-fit: cover;
+  pointer-events: none;
 }
 
 .embed-loader {
   position: relative;
-  z-index: 1;
+  z-index: 31;
   width: 30px;
   height: 30px;
   border: 2px solid rgba(255,255,255,0.2);
