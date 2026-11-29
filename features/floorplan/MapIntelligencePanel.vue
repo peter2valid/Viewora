@@ -8,6 +8,21 @@
       <span v-if="summary" class="mi-count" aria-label="Scenes reviewed">{{ summary }}</span>
     </div>
 
+    <div v-if="loading" class="mi-state mi-state--loading" aria-live="polite">
+      <span class="mi-spin mi-spin--muted" aria-hidden="true" />
+      <p>Checking map intelligence…</p>
+    </div>
+
+    <div v-else-if="unavailable" class="mi-unavailable" role="status">
+      <div class="mi-unavailable__mark" aria-hidden="true">!</div>
+      <div>
+        <h3>Map intelligence is not ready</h3>
+        <p>{{ unavailableMessage }}</p>
+      </div>
+      <button type="button" class="mi-button mi-button--primary" @click="retry">Try again</button>
+    </div>
+
+    <template v-else>
     <p v-if="error" class="mi-error" role="status">{{ error }}</p>
 
     <form v-if="!plan || editingPlan" class="mi-setup" @submit.prevent="savePlan">
@@ -32,8 +47,8 @@
         <label class="mi-choice"><input v-model="planDraft.connect_buildings" type="radio" :value="false" /> <span>No, keep them separate</span></label>
       </fieldset>
       <div class="mi-setup__actions">
-        <button type="submit" class="mi-action" :disabled="savingPlan">{{ savingPlan ? 'Saving…' : 'Save map setup' }}</button>
-        <button v-if="plan" type="button" class="mi-action mi-action--quiet" :disabled="savingPlan" @click="editingPlan = false">Cancel</button>
+        <button type="submit" class="mi-button mi-button--primary" :disabled="savingPlan">{{ savingPlan ? 'Saving…' : 'Continue to scene review' }}</button>
+        <button v-if="plan" type="button" class="mi-button" :disabled="savingPlan" @click="editingPlan = false">Cancel</button>
       </div>
     </form>
 
@@ -42,11 +57,7 @@
       <button type="button" class="mi-text-button" @click="startEditingPlan">Change</button>
     </div>
 
-    <div v-if="!configured && !loading" class="mi-state">
-      <p>Map intelligence is not available for this workspace yet.</p>
-    </div>
-    <div v-else-if="loading && !analyses.length" class="mi-state"><p>Loading scene review…</p></div>
-    <div v-else-if="!analyses.length" class="mi-state">
+    <div v-if="!analyses.length" class="mi-state">
       <p>{{ plan ? 'Analyse your ready 360° scenes to identify indoor rooms, outdoor areas and likely venue types.' : 'Set up the map first. We only ask a second question when this is a multi-building tour.' }}</p>
     </div>
 
@@ -96,13 +107,14 @@
     <button
       type="button"
       class="mi-run"
-      :disabled="running || loading || !configured || !plan || savingPlan"
+      :disabled="running || !plan || savingPlan"
       @click="analyse"
     >
       <span v-if="running" class="mi-spin" aria-hidden="true" />
       {{ running ? 'Queuing scenes…' : !plan ? 'Set up map first' : analyses.length ? 'Analyse again' : 'Review scenes' }}
     </button>
     <p class="mi-note">Suggestions never change your published tour. Confirm each one before using it in a map.</p>
+    </template>
   </section>
 </template>
 
@@ -137,6 +149,8 @@ const configured = ref(true)
 const loading = ref(true)
 const running = ref(false)
 const saving = ref<string | null>(null)
+const unavailable = ref(false)
+const unavailableMessage = ref('Map intelligence is not available in this deployment yet.')
 const plan = ref<MapPlan | null>(null)
 const editingPlan = ref(false)
 const savingPlan = ref(false)
@@ -159,7 +173,8 @@ function normalise(item: any): Row {
   return { ...item, scene: Array.isArray(item.scenes) ? item.scenes[0] : item.scenes }
 }
 function message(err: any, fallback: string) {
-  return err?.data?.statusMessage || err?.data?.message || err?.message || fallback
+  const candidate = err?.data?.statusMessage || err?.data?.message || err?.message || ''
+  return /the route .* was not found|not found on this server/i.test(candidate) ? fallback : candidate || fallback
 }
 function room(value: string) { return value.replace(/-/g, ' ') }
 function venue(value: string) { return value === 'uncertain' ? 'venue needs review' : value.replace(/-/g, ' ') }
@@ -177,7 +192,7 @@ function reviewLabel(value: Row['review_status']) {
 }
 
 async function load() {
-  loading.value = !analyses.value.length
+  loading.value = true
   try {
     const result: any = await apiFetch(`/spaces/${props.spaceId}/map-intelligence`)
     analyses.value = (result?.analyses ?? []).map(normalise)
@@ -186,12 +201,20 @@ async function load() {
       planDraft.value = { scope: plan.value.scope, connect_buildings: plan.value.connect_buildings }
     }
     configured.value = result?.configured !== false
+    unavailable.value = !configured.value
+    if (unavailable.value) unavailableMessage.value = 'Map intelligence has not been connected to this workspace yet.'
     error.value = ''
   } catch (err: any) {
-    error.value = message(err, 'Could not load map intelligence.')
+    unavailable.value = true
+    unavailableMessage.value = 'This deployment cannot reach map intelligence yet. Deploy the matching backend, then try again.'
+    error.value = ''
   } finally {
     loading.value = false
   }
+}
+
+function retry() {
+  void load()
 }
 
 function startEditingPlan() {
@@ -305,24 +328,52 @@ onBeforeUnmount(() => { if (poller) clearInterval(poller) })
 </script>
 
 <style scoped>
-.mi { display: grid; gap: 10px; margin-top: 18px; padding-top: 18px; border-top: 1px solid var(--border, rgba(255,255,255,.12)); color: var(--text-main); }
+.mi {
+  --surface: #15171c;
+  --surface-alt: #22252c;
+  --text-main: #f7f8fa;
+  --text-muted: #b3b8c2;
+  --text-dim: #8c939f;
+  --border: rgba(255,255,255,.16);
+  --accent: #22c55e;
+  --accent-foreground: #07120b;
+  --danger: #ff9797;
+  --danger-bg: rgba(185, 28, 28, .2);
+  --success: #65d995;
+  display: grid; gap: 12px; margin-top: 18px; padding-top: 18px;
+  border-top: 1px solid var(--border); color: var(--text-main);
+}
 .mi-head { display: flex; justify-content: space-between; gap: 12px; align-items: flex-start; }
-.mi h2 { margin: 0; font-size: 13px; letter-spacing: -.01em; color: inherit; }
-.mi-head p, .mi-note, .mi-state p { margin: 4px 0 0; font-size: 11.5px; line-height: 1.45; color: var(--text-muted); }
+.mi h2 { margin: 0; font-size: 14px; letter-spacing: -.01em; color: inherit; }
+.mi-head p, .mi-note, .mi-state p { max-width: 44ch; margin: 4px 0 0; font-size: 12px; line-height: 1.45; color: var(--text-muted); }
 .mi-count { min-width: 34px; padding: 3px 6px; border: 1px solid var(--border); border-radius: var(--vo-radius-sm); font-size: 11px; font-variant-numeric: tabular-nums; text-align: center; color: var(--text-muted); }
 .mi-error { margin: 0; padding: 8px 10px; border-left: 3px solid var(--danger); background: var(--danger-bg); color: var(--danger); font-size: 11.5px; line-height: 1.4; }
-.mi-setup { display: grid; gap: 10px; padding: 10px 0; border-top: 1px solid var(--border); border-bottom: 1px solid var(--border); }
-.mi-setup fieldset { display: grid; gap: 6px; min-width: 0; margin: 0; padding: 0; border: 0; }
-.mi-setup legend { padding: 0; font-size: 11.5px; font-weight: 750; color: var(--text-main); }
-.mi-follow-up { padding-top: 8px !important; border-top: 1px solid var(--border) !important; }
-.mi-choice { display: flex; gap: 7px; align-items: center; min-height: 30px; color: var(--text-muted); font-size: 11.5px; cursor: pointer; }
-.mi-choice input { width: 15px; height: 15px; accent-color: var(--accent); }
+.mi-setup { display: grid; gap: 12px; padding: 14px; border: 1px solid var(--border); border-radius: var(--vo-radius-sm); background: var(--surface); }
+.mi-setup fieldset { display: grid; gap: 3px; min-width: 0; margin: 0; padding: 0; border: 0; }
+.mi-setup legend { padding: 0 0 5px; font-size: 12px; font-weight: 750; color: var(--text-main); }
+.mi-follow-up { padding-top: 10px !important; border-top: 1px solid var(--border) !important; }
+.mi-choice { display: flex; gap: 9px; align-items: center; min-height: 38px; padding: 0 8px; border-radius: 5px; color: var(--text-main); font-size: 12px; cursor: pointer; }
+.mi-choice:hover { background: var(--surface-alt); }
+.mi-choice input { width: 16px; height: 16px; margin: 0; accent-color: var(--accent); }
 .mi-setup__actions { display: flex; gap: 6px; }
+.mi-button { min-height: 36px; padding: 0 11px; border: 1px solid var(--border); border-radius: var(--vo-radius-sm); background: var(--surface-alt); color: var(--text-main); font-size: 12px; font-weight: 750; cursor: pointer; }
+.mi-button--primary { background: var(--accent); border-color: var(--accent); color: var(--accent-foreground); }
+.mi-button:hover:not(:disabled) { border-color: #7f8998; }
+.mi-button--primary:hover:not(:disabled) { background: #4ade80; border-color: #4ade80; }
+.mi-button:disabled { opacity: .55; cursor: not-allowed; }
+.mi-button:focus-visible { outline: 2px solid #fff; outline-offset: 2px; }
 .mi-plan { display: flex; align-items: baseline; justify-content: space-between; gap: 10px; padding: 8px 0; border-top: 1px solid var(--border); border-bottom: 1px solid var(--border); color: var(--text-muted); font-size: 10.5px; line-height: 1.4; }
 .mi-plan strong { color: var(--text-main); }
 .mi-text-button { margin: 0; padding: 0; border: 0; background: transparent; color: var(--accent); font: inherit; font-weight: 750; cursor: pointer; }
 .mi-text-button:focus-visible { outline: 2px solid var(--text-main); outline-offset: 2px; }
-.mi-state { padding: 4px 0; }
+.mi-state { display: flex; gap: 9px; align-items: center; padding: 12px 0; }
+.mi-state--loading { min-height: 66px; }
+.mi-state--loading p { margin: 0; }
+.mi-unavailable { display: grid; grid-template-columns: 30px minmax(0,1fr); gap: 10px; align-items: start; padding: 14px; border: 1px solid var(--border); border-radius: var(--vo-radius-sm); background: var(--surface); }
+.mi-unavailable__mark { display: grid; width: 28px; height: 28px; place-items: center; border: 1px solid var(--danger); border-radius: 50%; color: var(--danger); font-size: 15px; font-weight: 800; }
+.mi-unavailable h3 { margin: 1px 0 0; color: var(--text-main); font-size: 12px; }
+.mi-unavailable p { margin: 4px 0 0; color: var(--text-muted); font-size: 12px; line-height: 1.45; }
+.mi-unavailable .mi-button { grid-column: 2; justify-self: start; margin-top: 2px; }
 .mi-list { display: grid; gap: 0; margin: 0; padding: 0; list-style: none; border-top: 1px solid var(--border); }
 .mi-item { display: grid; grid-template-columns: 42px minmax(0,1fr) auto; gap: 9px; align-items: center; min-height: 64px; padding: 8px 0; border-bottom: 1px solid var(--border); }
 .mi-thumb { display: block; width: 42px; height: 42px; object-fit: cover; background: var(--surface-alt); }
@@ -337,7 +388,7 @@ onBeforeUnmount(() => { if (poller) clearInterval(poller) })
 .mi-review--accepted { color: var(--success); }
 .mi-review--rejected { color: var(--danger); }
 .mi-actions { display: grid; gap: 3px; }
-.mi-action, .mi-run { min-height: 34px; border: 1px solid var(--border); border-radius: var(--vo-radius-sm); background: var(--surface); color: var(--text-main); font-size: 11px; font-weight: 750; cursor: pointer; }
+.mi-action, .mi-run { min-height: 34px; border: 1px solid var(--border); border-radius: var(--vo-radius-sm); background: var(--surface-alt); color: var(--text-main); font-size: 11px; font-weight: 750; cursor: pointer; }
 .mi-action { min-width: 50px; }
 .mi-action--quiet { color: var(--text-muted); font-weight: 600; }
 .mi-action:hover:not(:disabled), .mi-run:hover:not(:disabled) { border-color: var(--text-muted); }
@@ -357,6 +408,7 @@ onBeforeUnmount(() => { if (poller) clearInterval(poller) })
 .mi-path-list small { color: var(--text-muted); font-size: inherit; }
 .mi-note { margin: 0; }
 .mi-spin { width: 13px; height: 13px; border: 2px solid color-mix(in srgb, var(--accent-foreground) 35%, transparent); border-top-color: var(--accent-foreground); border-radius: 50%; animation: mi-spin .8s linear infinite; }
+.mi-spin--muted { border-color: rgba(255,255,255,.22); border-top-color: var(--accent); }
 @keyframes mi-spin { to { transform: rotate(360deg); } }
 @media (prefers-reduced-motion: reduce) { .mi-spin { animation: none; } }
 </style>
