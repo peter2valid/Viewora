@@ -1,7 +1,18 @@
 <template>
   <div class="embed-viewer" data-fullscreen-root>
     <div v-if="pending" class="embed-center">
-      <div class="embed-loader"></div>
+      <img
+        class="embed-poster"
+        :src="embedPosterUrl"
+        alt=""
+        aria-hidden="true"
+        width="1200"
+        height="630"
+        loading="eager"
+        fetchpriority="high"
+        decoding="async"
+      />
+      <div class="embed-loader" aria-hidden="true"></div>
     </div>
 
     <div v-else-if="fetchError" class="embed-center">
@@ -24,7 +35,7 @@
 
       <!-- PSV Viewer — Photo Sphere Viewer integration via ViewerPsvViewer -->
       <div v-else-if="tour.scenes?.length" class="relative h-full w-full">
-        <ViewerPsvViewer
+        <LazyViewerPsvViewer
           :tour="tour"
           :share-url="shareUrl"
           :is-embed="true"
@@ -85,9 +96,8 @@
 <script setup lang="ts">
 // /spin/<slug>: a car's spin on its own page, to send as a link (Share > Spin only).
 definePageMeta({ layout: false, alias: ['/spin/:slug'] })
-import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
+import { computed, defineAsyncComponent, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useHead, useSeoMeta } from '#imports'
-import CarTour from '~/features/viewer/car/CarTour.vue'
 import { buildCarTourItems, vehicleName } from '~/shared/utils/carTour'
 import { cleanOrigins, withFrameAncestors } from '~/shared/utils/embedPolicy'
 import { getResponseHeader, setResponseHeader } from 'h3'
@@ -97,6 +107,14 @@ const { apiFetch } = useApiFetch()
 const runtimeConfig = useRuntimeConfig()
 const route = useRoute()
 const slug = route.params.slug as string
+const CarTour = defineAsyncComponent(() => import('~/features/viewer/car/CarTour.vue'))
+const embedPosterUrl = computed(() => {
+  const base = String(runtimeConfig.public.apiBaseUrl || '').replace(/\/+$/, '')
+  const path = `/embed/${encodeURIComponent(slug)}/poster`
+  return base ? `${base}${path}` : `/api${path}`
+})
+
+if (import.meta.client) performance.mark('viewora:embed-boot')
 
 // Partner tours may only be framed by the partner's own sites. Started now so
 // it runs alongside the tour fetch. If it fails, the embed is not restricted.
@@ -108,11 +126,13 @@ const embedPolicy = import.meta.server
     ).catch(() => null)
   : null
 
-// SSR fetch — data embedded in HTML payload, no client re-fetch on hydration
+// The host page already has the real poster. Return the iframe shell without
+// blocking its first byte on the full public-tour request, then fetch behind
+// that poster as soon as hydration starts.
 const { data: _payload, error: _error, pending } = await useAsyncData(
   `embed:${slug}`,
   () => apiFetch<any>(`/p/${encodeURIComponent(slug)}`),
-  { server: true, lazy: false }
+  { server: false, lazy: true, default: () => null }
 )
 
 if (import.meta.server && embedEvent && embedPolicy) {
@@ -131,8 +151,13 @@ const fetchError = computed(() => {
 const tour = computed(() => _payload.value?.tour || _payload.value || null)
 const chromeHidden = ref(false)
 const firstFrameReady = ref(false)
+let dataTimingSent = false
 
 function announceFirstFrame() {
+  if (!firstFrameReady.value && import.meta.client) {
+    performance.mark('viewora:embed-first-frame')
+    performance.measure('viewora:embed-to-first-frame', 'viewora:embed-boot', 'viewora:embed-first-frame')
+  }
   firstFrameReady.value = true
   if (typeof window === 'undefined' || window.parent === window) return
   try { window.parent.postMessage({ source: 'viewora', type: 'first-frame' }, '*') } catch { /* ignore */ }
@@ -146,6 +171,12 @@ function answerHostHello(event: MessageEvent) {
 
 onMounted(() => window.addEventListener('message', answerHostHello))
 onBeforeUnmount(() => window.removeEventListener('message', answerHostHello))
+watch(tour, (value) => {
+  if (!value || dataTimingSent || !import.meta.client) return
+  dataTimingSent = true
+  performance.mark('viewora:embed-data-ready')
+  performance.measure('viewora:embed-to-data', 'viewora:embed-boot', 'viewora:embed-data-ready')
+}, { immediate: true })
 const space = computed(() => tour.value?.space ?? null)
 // A car with anything to show (a spin, an interior 360 or a detail photo) embeds as the car tour.
 const isCarTour = computed(() => space.value?.space_type === 'automotive' && buildCarTourItems(tour.value).length > 0)
@@ -184,6 +215,7 @@ function trackWatermarkClick() {
 // White-label tours carry no Viewora name in the title or description.
 const whiteLabel = computed(() => !!space.value?.branding_enabled)
 const seoTitle = computed(() => {
+  if (!space.value) return 'Virtual Tour'
   const t = (spinOnly && space.value ? vehicleName(space.value) : '') || space.value?.title
   if (whiteLabel.value) return t || 'Virtual Tour'
   return t ? `${t} — Viewora` : 'Virtual Tour — Viewora'
@@ -198,7 +230,7 @@ useSeoMeta({
   robots: 'index, follow',
   // Link previews: the API's cached 1200×630 picture (a car's front exterior frame).
   ogType: 'website',
-  ogSiteName: computed(() => (whiteLabel.value ? undefined : 'Viewora')),
+  ogSiteName: computed(() => (!space.value || whiteLabel.value ? undefined : 'Viewora')),
   ogUrl: shareUrl,
   ogTitle: seoTitle,
   ogDescription: seoDescription,
@@ -223,6 +255,7 @@ useSeoMeta({
 useHead(computed(() => {
   const scripts: any[] = []
   const gaId = runtimeConfig.public.gaMeasurementId
+  const apiOrigin = String(runtimeConfig.public.apiBaseUrl || '').replace(/\/+$/, '')
   if (gaId) {
     scripts.push(
       {
@@ -245,6 +278,7 @@ useHead(computed(() => {
   return {
     link: [
       { rel: 'canonical', href: `${runtimeConfig.public.appUrl}/p/${slug}` },
+      ...(apiOrigin ? [{ rel: 'preconnect', href: apiOrigin, crossorigin: '' }] : []),
       // Tiles and thumbnails come from here: open the connection before the first request needs it.
       { rel: 'preconnect', href: 'https://media.viewora.software', crossorigin: '' },
     ],
@@ -281,7 +315,17 @@ useHead(computed(() => {
   color: #fff;
 }
 
+.embed-poster {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
 .embed-loader {
+  position: relative;
+  z-index: 1;
   width: 30px;
   height: 30px;
   border: 2px solid rgba(255,255,255,0.2);

@@ -117,8 +117,10 @@ import type { Space } from '~/composables/useSpaces'
 import { resolvePublicTourUrl, resolveSpinUrl } from '~/utils/publicTourUrl'
 import { usePlanStore } from '~/stores/plan'
 import { copyText, warmSharePreview } from '~/shared/utils/copyText'
+import { buildEmbedCode } from '~/shared/utils/embedCode'
 
 const planStore = usePlanStore()
+const runtimeConfig = useRuntimeConfig()
 const canEmbed = computed(() => planStore.can('embeds_enabled'))
 
 const props = withDefaults(defineProps<{
@@ -177,7 +179,18 @@ const shareText = computed(() => (isCar.value
 const shareWhatsappHref = computed(() => `https://wa.me/?text=${encodeURIComponent(shareText.value)}`)
 const shareXHref = computed(() => `https://twitter.com/intent/tweet?text=${encodeURIComponent(shareText.value)}`)
 const shareGmailHref = computed(() => `https://mail.google.com/mail/?view=cm&fs=1&su=${encodeURIComponent('Viewora virtual tour')}&body=${encodeURIComponent(shareText.value)}`)
-const shareEmbedCode = computed(() => `<iframe src="${embedUrl.value}" width="100%" height="600" frameborder="0" allowfullscreen allow="fullscreen; clipboard-write; accelerometer; gyroscope; magnetometer; xr-spatial-tracking; screen-wake-lock" style="border-radius:8px; border:none;"></iframe>`)
+const embedPosterUrl = computed(() => {
+  if (!props.space) return ''
+  const slug = props.space.slug || props.space.id
+  const base = String(runtimeConfig.public.apiBaseUrl || '').replace(/\/$/, '')
+  return `${base || 'https://api.viewora.software'}/embed/${encodeURIComponent(slug)}/poster`
+})
+const shareEmbedCode = computed(() => buildEmbedCode({
+  embedUrl: embedUrl.value,
+  title: props.space?.title || (props.space?.branding_enabled ? 'Virtual tour' : 'Viewora tour'),
+  posterUrl: embedPosterUrl.value,
+  brandingEnabled: !!props.space?.branding_enabled,
+}))
 
 async function copyShareUrl() {
   if (await copyText(shareUrl.value)) {

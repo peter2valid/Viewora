@@ -4,8 +4,6 @@
    ============================================================ */
 
 /* Photo Sphere Viewer — must precede @tailwind */
-@import '@photo-sphere-viewer/core/index.css';
-@import '@photo-sphere-viewer/markers-plugin/index.css';
 
 @tailwind base;
 @tailwind components;

@@ -2,6 +2,8 @@ import * as THREE from 'three'
 import { isInteriorLink } from '~/shared/utils/interiorLinks'
 import { Viewer, Cache } from '@photo-sphere-viewer/core'
 import { MarkersPlugin } from '@photo-sphere-viewer/markers-plugin'
+import '@photo-sphere-viewer/core/index.css'
+import '@photo-sphere-viewer/markers-plugin/index.css'
 import { AutorotatePlugin } from '@photo-sphere-viewer/autorotate-plugin'
 import { SettingsPlugin } from '@photo-sphere-viewer/settings-plugin'
 import {
