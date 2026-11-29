@@ -12,7 +12,7 @@ test('embed returns a shell instead of awaiting public tour data during SSR', ()
   assert.match(source, /class="embed-poster"/)
   assert.match(source, /v-if="!firstFrameReady && !fetchError"/)
   assert.match(source, /fetchpriority="high"/)
-  assert.match(source, /\/embed\/\$\{encodeURIComponent\(slug\)\}\/poster/)
+  assert.match(source, /\/embed\/\$\{encodeURIComponent\(slug\)\}\/poster\.jpg/)
   assert.doesNotMatch(source, /server:\s*true,\s*lazy:\s*false/)
 })
 

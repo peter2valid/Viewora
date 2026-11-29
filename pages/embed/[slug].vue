@@ -112,7 +112,7 @@ const slug = route.params.slug as string
 const CarTour = defineAsyncComponent(() => import('~/features/viewer/car/CarTour.vue'))
 const embedPosterUrl = computed(() => {
   const base = String(runtimeConfig.public.apiBaseUrl || '').replace(/\/+$/, '')
-  const path = `/embed/${encodeURIComponent(slug)}/poster`
+  const path = `/embed/${encodeURIComponent(slug)}/poster.jpg`
   return base ? `${base}${path}` : `/api${path}`
 })
 
