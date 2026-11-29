@@ -19,6 +19,7 @@
         :title="hasBrandingDetails ? '' : (vehicleName(space) || space.title)"
         :top-offset="hasBrandingDetails ? 'var(--embed-car-top)' : '16px'"
         :dock="spinOnly ? 'open' : 'closed'"
+        @loaded="announceFirstFrame"
       />
 
       <!-- PSV Viewer — Photo Sphere Viewer integration via ViewerPsvViewer -->
@@ -29,6 +30,7 @@
           :is-embed="true"
           :track-visits="true"
           @chrome-toggle="chromeHidden = $event"
+          @loaded="announceFirstFrame"
         />
       </div>
 
@@ -42,7 +44,8 @@
           height="450"
           format="webp"
           quality="80"
-          loading="lazy"
+          loading="eager"
+          @load="announceFirstFrame"
         />
         <div class="embed-overlay">          <h1 class="embed-title">{{ space.title }}</h1>
           <a :href="`/p/${space.slug}`" target="_blank" class="embed-link">View Full Tour</a>
@@ -82,7 +85,7 @@
 <script setup lang="ts">
 // /spin/<slug>: a car's spin on its own page, to send as a link (Share > Spin only).
 definePageMeta({ layout: false, alias: ['/spin/:slug'] })
-import { computed, ref } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import { useHead, useSeoMeta } from '#imports'
 import CarTour from '~/features/viewer/car/CarTour.vue'
 import { buildCarTourItems, vehicleName } from '~/shared/utils/carTour'
@@ -127,6 +130,22 @@ const fetchError = computed(() => {
 
 const tour = computed(() => _payload.value?.tour || _payload.value || null)
 const chromeHidden = ref(false)
+const firstFrameReady = ref(false)
+
+function announceFirstFrame() {
+  firstFrameReady.value = true
+  if (typeof window === 'undefined' || window.parent === window) return
+  try { window.parent.postMessage({ source: 'viewora', type: 'first-frame' }, '*') } catch { /* ignore */ }
+}
+
+function answerHostHello(event: MessageEvent) {
+  if (!firstFrameReady.value || event.source !== window.parent) return
+  const message = event.data
+  if (message?.source === 'viewora-host' && message?.type === 'hello') announceFirstFrame()
+}
+
+onMounted(() => window.addEventListener('message', answerHostHello))
+onBeforeUnmount(() => window.removeEventListener('message', answerHostHello))
 const space = computed(() => tour.value?.space ?? null)
 // A car with anything to show (a spin, an interior 360 or a detail photo) embeds as the car tour.
 const isCarTour = computed(() => space.value?.space_type === 'automotive' && buildCarTourItems(tour.value).length > 0)

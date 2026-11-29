@@ -737,6 +737,7 @@ import { createVisitEvents } from '~/composables/useVisitEvents'
 import { socialIcons } from '~/shared/utils/socialLinks'
 import { useBesideBrandHeading } from '~/composables/useBesideBrandHeading'
 import { copyText, warmSharePreview } from '~/shared/utils/copyText'
+import { buildEmbedCode } from '~/shared/utils/embedCode'
 import LeadForm from '~/components/viewer/LeadForm.vue'
 import { buildSceneGraph, buildVenueFloors, scenePath, venueKindOf, venueWords } from '~/shared/utils/venue'
 import {
@@ -2180,14 +2181,25 @@ const embedUrl = computed(() => {
     return publicUrl.value.replace('/p/', '/embed/')
   }
 })
+const embedPosterUrl = computed(() => {
+  try {
+    const target = new URL(embedUrl.value)
+    const slug = target.pathname.split('/').filter(Boolean).pop() || ''
+    if (!slug) return ''
+    const base = apiBase.replace(/\/$/, '') || 'https://api.viewora.software'
+    return `${base}/embed/${encodeURIComponent(slug)}/poster`
+  } catch {
+    return ''
+  }
+})
 const shareEmbedCode = computed(() => {
   const title = props.tour?.space?.title || (props.tour?.space?.branding_enabled ? 'Virtual tour' : 'Viewora tour')
-  const brandingEnabled = props.tour?.space?.branding_enabled || false
-  const backlink = brandingEnabled
-    ? ''
-    : `\n<div style="text-align: center; margin-top: 6px; font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; font-size: 11px; color: #64748b;">\n  Created with <a href="https://viewora.software/?utm_source=embed&utm_medium=virtual_tour&utm_campaign=platform_branding" target="_blank" rel="noopener" style="color: #3b82f6; text-decoration: none; font-weight: 600;">Viewora Virtual Tour Software</a>\n</div>`
-  const origin = (() => { try { return new URL(embedUrl.value).origin } catch { return 'https://app.viewora.software' } })()
-  return `<iframe src="${embedUrl.value}" title="${title.replace(/"/g, '&quot;')}" width="100%" height="600" loading="lazy" frameborder="0" allowfullscreen allow="fullscreen; clipboard-write; accelerometer; gyroscope; magnetometer; xr-spatial-tracking; screen-wake-lock" style="border-radius:8px; border:none; max-width:100%;"></iframe>\n<script async src="${origin}/embed.js"><\/script>${backlink}`
+  return buildEmbedCode({
+    embedUrl: embedUrl.value,
+    title,
+    posterUrl: embedPosterUrl.value,
+    brandingEnabled: !!props.tour?.space?.branding_enabled,
+  })
 })
 
 function sceneImageUrl(scene: any): string {

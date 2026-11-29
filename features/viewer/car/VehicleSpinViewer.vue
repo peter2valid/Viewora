@@ -305,6 +305,8 @@ const emit = defineEmits<{
   (e: 'popover', open: boolean): void
   /** Every photo of the spin is in: the network is free for whatever the host wants to load next. */
   (e: 'ready'): void
+  /** The first real frame reached the canvas. */
+  (e: 'first-paint'): void
 }>()
 
 // ── Camera heights ──
@@ -646,7 +648,10 @@ function draw() {
     if (k < 1 && fd && from) { paint(fd, from, 1 - k); requestDraw() } else fade = null
   }
   ctx.globalAlpha = 1
-  if (!painted.value) painted.value = true
+  if (!painted.value) {
+    painted.value = true
+    emit('first-paint')
+  }
 }
 
 // ── Pins ──

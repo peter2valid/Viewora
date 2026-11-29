@@ -25,6 +25,7 @@
       @popover="pinOpen = $event"
       @zoom="zoomedIn = $event"
       @ready="preloadPano"
+      @first-paint="emitLoaded"
     />
     <!-- The interior loads quietly behind the spin once the spin's photos are in, so tapping Interior
          opens the 360 straight away. Hidden with visibility, not display, so the viewer has a size to
@@ -59,6 +60,7 @@
       hide-bar
       :hide-zoom="compact || (narrow && ribbonOpen)"
       :zoom-bottom="zoomBottom"
+      @first-paint="emitLoaded"
     />
     <div class="ct__fade" :class="{ 'is-on': fading }" aria-hidden="true" />
 
@@ -216,7 +218,16 @@ const props = withDefaults(defineProps<{
   dock?: 'open' | 'closed' | 'fixed'
 }>(), { embed: false, shareUrl: undefined, topOffset: '16px', bottomOffset: '16px', title: '', dock: 'open' })
 
-const emit = defineEmits<{ (e: 'item-change', item: CarTourItem): void }>()
+const emit = defineEmits<{
+  (e: 'item-change', item: CarTourItem): void
+  (e: 'loaded'): void
+}>()
+let loadedSent = false
+function emitLoaded() {
+  if (loadedSent) return
+  loadedSent = true
+  emit('loaded')
+}
 
 const img = useImage()
 const thumbOf = (url: string) => (url ? img(url, { width: 240, format: 'webp', quality: 72 }) : '')
@@ -332,6 +343,7 @@ function openPano(sceneId: string) {
 }
 function onPanoLoaded() {
   panoReady.value = true
+  emitLoaded()
   if (pendingScene) psvRef.value?.goToScene(pendingScene)
 }
 /** Start loading the interior behind the spin: when the spin's photos are all in, or after a while anyway. */
