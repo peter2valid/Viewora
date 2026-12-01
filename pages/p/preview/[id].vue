@@ -747,4 +747,13 @@ useHead({
   color: #ffffff;
   line-height: 1;
 }
+
+/* Phones: logo and name only. Phone, email and the description are one tap away
+   (WhatsApp / enquiry), and five lines over the photo crowded the tour. */
+@media (max-width: 640px) {
+  .brand-card { gap: 4px; max-width: min(160px, calc(100vw - 20px - var(--brand-clear-right, 0px))); }
+  .brand-card__logo { max-width: 104px; max-height: 36px; }
+  .brand-card__name { font-size: 12px; }
+  .brand-card__desc, .brand-card__line { display: none; }
+}
 </style>

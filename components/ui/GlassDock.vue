@@ -5,7 +5,7 @@
         v-if="isMounted && visible && (items.length || showAdd)"
         ref="dockEl"
         class="glass-dock-container pointer-events-none"
-        :class="[isCollapsed ? 'glass-dock-container--collapsed' : '']"
+        :class="[isCollapsed ? 'glass-dock-container--collapsed' : '', dense ? 'glass-dock-container--dense' : '']"
         :style="{
           bottom: `${bottomPx}px`,
           maxWidth: `calc(100vw - ${edgeInsetPx}px)`,
@@ -290,6 +290,8 @@ const props = withDefaults(defineProps<{
   liftPx?: number
   collapsed?: boolean
   showControls?: boolean
+  /** Smaller cards with two-line labels on phones (the public tour). */
+  dense?: boolean
   /** Shown next to the chevron while collapsed (e.g. the current floor). */
   collapsedLabel?: string
   /** Group cards under their category name (the editor dock). */
@@ -322,6 +324,7 @@ const props = withDefaults(defineProps<{
   liftPx: 12,
   collapsed: undefined,
   showControls: true,
+  dense: false,
   collapsedLabel: '',
   branches: false,
   combinable: false,
@@ -1406,4 +1409,28 @@ onBeforeUnmount(() => {
    shadow and lift were cut off at its box. Room inside the clip box, cancelled
    by the negative margin so the layout does not move. */
 .dock-magnet .glass-dock__strip { padding-block: 8px 14px; margin-block: -8px -14px; }
+
+/* Dense (public tour on phones): smaller cards, labels cut to two lines. */
+@media (max-width: 639px) {
+  .glass-dock-container--dense .glass-dock--padded { padding: 6px; }
+  .glass-dock-container--dense .glass-dock__strip,
+  .glass-dock-container--dense .glass-dock__sectionItems { gap: 6px; }
+  .glass-dock-container--dense .glass-dock__section { --item-w: 84px; }
+  .glass-dock-container--dense .glass-dock__item {
+    --thumb-w: 72px;
+    --thumb-h: 40px;
+    width: 84px; min-width: 84px; max-width: 84px;
+    padding: 6px 6px 7px;
+    gap: 5px;
+    border-radius: 12px;
+  }
+  .glass-dock-container--dense .glass-dock__label {
+    font-size: 10.5px;
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+    line-clamp: 2;
+    overflow: hidden;
+  }
+}
 </style>

@@ -228,8 +228,10 @@
          Chat CTA) and this would just duplicate it. -->
     <div v-if="!props.hideOwnChrome" ref="controlStackEl" class="viewer-control-stack">
 
-      <!-- Always-visible chrome toggle (lives outside the rail so opacity:0 never touches it) -->
+      <!-- Always-visible chrome toggle (lives outside the rail so opacity:0 never touches it).
+           Phones: only while hidden, to bring the controls back; "Hide controls" is in the ⋯ menu. -->
       <button
+        v-if="!isPhone || chromeHidden"
         class="viewer-rail__btn viewer-rail__chrome-toggle"
         :class="{ 'viewer-rail__btn--active': chromeHidden }"
         type="button"
@@ -250,16 +252,54 @@
            tour, not fullscreen) in favor of just the fullscreen button below
            plus the scene dock for navigation. Reappears once fullscreen. -->
       <template v-if="!compactNavActive">
+        <!-- Phones: Share and a ⋯ menu instead of the full rail -->
+        <template v-if="isPhone">
+          <button class="viewer-rail__btn" type="button" aria-label="Share tour" data-tooltip="Share" @click.stop="shareTour">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M16 8a3 3 0 1 0-2.83-4" />
+            <path d="M8 12l8-4" />
+            <path d="M8 12l8 4" />
+            <circle cx="6" cy="12" r="2.5" />
+            <circle cx="18" cy="6" r="2.5" />
+            <circle cx="18" cy="18" r="2.5" />
+          </svg>
+        </button>
+          <button
+            class="viewer-rail__btn"
+            :class="{ 'viewer-rail__btn--active': moreOpen }"
+            type="button"
+            aria-label="More options"
+            aria-haspopup="menu"
+            aria-controls="viewer-more-menu"
+            :aria-expanded="moreOpen"
+            @click.stop="moreOpen = !moreOpen"
+          >
+            <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><circle cx="5" cy="12" r="1.9" /><circle cx="12" cy="12" r="1.9" /><circle cx="19" cy="12" r="1.9" /></svg>
+          </button>
+        </template>
+
+        <!-- Desktop: these sit in the rail (display: contents). Phones: the ⋯ menu. -->
+        <div
+          v-show="!isPhone || moreOpen"
+          id="viewer-more-menu"
+          class="viewer-rail__group"
+          :class="{ 'viewer-more': isPhone }"
+          :role="isPhone ? 'menu' : undefined"
+          :aria-label="isPhone ? 'More options' : undefined"
+          @click.capture="onMoreChoice"
+        >
         <!-- VR Mode -->
-        <button v-if="gyroscopeSupported" class="viewer-rail__btn" :class="{ 'viewer-rail__btn--active': stereoActive }" type="button" aria-label="VR mode" :aria-pressed="stereoActive" data-tooltip="VR Mode" @click.stop="toggleStereoView">
+        <button v-if="gyroscopeSupported" :role="isPhone ? 'menuitemcheckbox' : undefined" class="viewer-rail__btn" :class="{ 'viewer-rail__btn--active': stereoActive }" type="button" aria-label="VR mode" :aria-pressed="stereoActive" :aria-checked="isPhone ? stereoActive : undefined" data-tooltip="VR Mode" @click.stop="toggleStereoView">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
             <path d="M4.5 8.5h4a2.5 2.5 0 0 1 2.5 2.5v2a2.5 2.5 0 0 1-2.5 2.5h-4V8.5Z" />
             <path d="M19.5 8.5h-4a2.5 2.5 0 0 0-2.5 2.5v2a2.5 2.5 0 0 0 2.5 2.5h4V8.5Z" />
             <path d="M11 13h2" />
           </svg>
+          <span class="viewer-rail__label">VR headset</span>
         </button>
 
-        <!-- Share -->
+        <!-- Share (phones: next to the ⋯ button) -->
+        <template v-if="!isPhone">
         <button class="viewer-rail__btn" type="button" aria-label="Share tour" data-tooltip="Share" @click.stop="shareTour">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
             <path d="M16 8a3 3 0 1 0-2.83-4" />
@@ -270,37 +310,53 @@
             <circle cx="18" cy="18" r="2.5" />
           </svg>
         </button>
+        </template>
 
         <!-- Guided Tour (multi-scene only) -->
-        <button v-if="sceneCount > 1 && hasTourData" class="viewer-rail__btn viewer-rail__btn--guided" :class="{ 'viewer-rail__btn--active': autoplaying }" type="button" aria-label="Guided tour" :aria-pressed="autoplaying" data-tooltip="Guided Tour" @click.stop="toggleAutoplay">
+        <button v-if="sceneCount > 1 && hasTourData" :role="isPhone ? 'menuitemcheckbox' : undefined" class="viewer-rail__btn viewer-rail__btn--guided" :class="{ 'viewer-rail__btn--active': autoplaying }" type="button" aria-label="Guided tour" :aria-pressed="autoplaying" :aria-checked="isPhone ? autoplaying : undefined" data-tooltip="Guided Tour" @click.stop="toggleAutoplay">
           <svg v-if="!autoplaying" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
             <path d="M8 5v14l11-7z" />
           </svg>
           <svg v-else viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
             <path d="M6 6h4v12H6zM14 6h4v12h-4z" />
           </svg>
+          <span class="viewer-rail__label">{{ autoplaying ? 'Stop guided tour' : 'Guided tour' }}</span>
         </button>
 
         <!-- Auto Rotate -->
-        <button class="viewer-rail__btn" :class="{ 'viewer-rail__btn--active': autoRotateActive }" type="button" aria-label="Toggle auto rotate" :aria-pressed="autoRotateActive" data-tooltip="Auto Rotate" @click.stop="toggleAutoRotate">
+        <button :role="isPhone ? 'menuitemcheckbox' : undefined" class="viewer-rail__btn" :class="{ 'viewer-rail__btn--active': autoRotateActive }" type="button" aria-label="Toggle auto rotate" :aria-pressed="autoRotateActive" :aria-checked="isPhone ? autoRotateActive : undefined" data-tooltip="Auto Rotate" @click.stop="toggleAutoRotate">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
             <path d="M21.5 2v6h-6" />
             <path d="M21.5 8A10 10 0 1 1 8 2.5" />
           </svg>
+          <span class="viewer-rail__label">Auto-rotate</span>
         </button>
 
         <!-- Gyroscope (shown only on touch/motion capable devices) -->
-        <button v-if="gyroscopeSupported" class="viewer-rail__btn" :class="{ 'viewer-rail__btn--active': gyroscopeActive }" type="button" aria-label="Look around by moving your phone" :aria-pressed="gyroscopeActive" :data-tooltip="gyroscopeActive ? 'Motion on' : 'Move to look'" @click.stop="handleGyroscopeToggle">
+        <button v-if="gyroscopeSupported" :role="isPhone ? 'menuitemcheckbox' : undefined" class="viewer-rail__btn" :class="{ 'viewer-rail__btn--active': gyroscopeActive }" type="button" aria-label="Look around by moving your phone" :aria-pressed="gyroscopeActive" :aria-checked="isPhone ? gyroscopeActive : undefined" :data-tooltip="gyroscopeActive ? 'Motion on' : 'Move to look'" @click.stop="handleGyroscopeToggle">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
             <ellipse cx="12" cy="12" rx="10" ry="4" />
             <ellipse cx="12" cy="12" rx="4" ry="10" />
             <circle cx="12" cy="12" r="2" fill="currentColor" stroke="none" />
           </svg>
+          <span class="viewer-rail__label">Move phone to look</span>
         </button>
+
+        <template v-if="isPhone">
+          <button v-if="fullscreenUseful" role="menuitem" class="viewer-rail__btn" type="button" aria-label="Fullscreen" @click.stop="toggleFullscreen">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 3H3v5" /><path d="M16 3h5v5" /><path d="M21 16v5h-5" /><path d="M3 16v5h5" /></svg>
+            <span class="viewer-rail__label">Fullscreen</span>
+          </button>
+          <button role="menuitem" class="viewer-rail__btn" type="button" aria-label="Hide controls" @click.stop="hideControlsFromMenu">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 3l18 18" /><path d="M10.6 5.1A10 10 0 0 1 12 5c6 0 9.5 7 9.5 7a17 17 0 0 1-2.9 3.7M6.1 6.6A17 17 0 0 0 2.5 12s3.5 7 9.5 7a9.6 9.6 0 0 0 4.3-1" /><path d="M9.9 9.9a3 3 0 0 0 4.2 4.2" /></svg>
+            <span class="viewer-rail__label">Hide controls</span>
+          </button>
+        </template>
+        </div>
       </template>
 
-      <!-- Fullscreen — always visible, including in compact embed mode -->
-      <button class="viewer-rail__btn" type="button" aria-label="Fullscreen" data-tooltip="Fullscreen" @click.stop="toggleFullscreen">
+      <!-- Fullscreen — always visible on desktop and in compact embed mode; phones: in the ⋯ menu -->
+      <button v-if="!isPhone || compactNavActive" class="viewer-rail__btn" type="button" aria-label="Fullscreen" data-tooltip="Fullscreen" @click.stop="toggleFullscreen">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
           <path d="M8 3H3v5" />
           <path d="M16 3h5v5" />
@@ -686,6 +742,8 @@
       :sigma-px="80"
       :lift-px="10"
       :collapsed-label="dockCollapsedLabel"
+      :show-controls="!isPhone"
+      dense
       :branches="hasInteriorLinks"
       :ungrouped-label="null"
       @select="onDockSelect"
@@ -3040,6 +3098,40 @@ function toggleChrome() {
   emit('chrome-toggle', chromeHidden.value)
 }
 
+// ── Phones: Share + a "⋯ More" menu instead of seven rail buttons ─────────
+// VR, guided tour, auto-rotate, motion, fullscreen and "Hide controls" live in
+// the menu; the scene strip loses its ‹ ˅ › arrows (the cards do the same).
+const isPhone = ref(false)
+const moreOpen = ref(false)
+/** iPhone Safari can't fullscreen a page element; outside an iframe the tour page already fills the screen. */
+const fullscreenUseful = ref(true)
+let phoneMq: MediaQueryList | null = null
+const onPhoneMq = () => { isPhone.value = !!phoneMq?.matches; if (!isPhone.value) moreOpen.value = false }
+const onMoreOutside = (e: Event) => {
+  if (moreOpen.value && !controlStackEl.value?.contains(e.target as Node)) moreOpen.value = false
+}
+const onMoreKey = (e: KeyboardEvent) => { if (e.key === 'Escape' && moreOpen.value) moreOpen.value = false }
+/** Any choice in the menu closes it, after the button's own handler has run. */
+function onMoreChoice() { if (isPhone.value) setTimeout(() => { moreOpen.value = false }, 0) }
+function hideControlsFromMenu() { moreOpen.value = false; if (!chromeHidden.value) toggleChrome() }
+onMounted(() => {
+  if (typeof window === 'undefined') return
+  phoneMq = window.matchMedia('(max-width: 640px)')
+  onPhoneMq()
+  phoneMq.addEventListener?.('change', onPhoneMq)
+  const root: any = document.documentElement
+  fullscreenUseful.value = !!(root.requestFullscreen || root.webkitRequestFullscreen) || inIframe()
+  document.addEventListener('pointerdown', onMoreOutside, true)
+  document.addEventListener('keydown', onMoreKey)
+})
+onUnmounted(() => {
+  phoneMq?.removeEventListener?.('change', onPhoneMq)
+  if (typeof document === 'undefined') return
+  document.removeEventListener('pointerdown', onMoreOutside, true)
+  document.removeEventListener('keydown', onMoreKey)
+})
+watch(chromeHidden, (h) => { if (h) moreOpen.value = false })
+
 function toggleAutoRotate() {
   if (hasTourData.value) {
     if (vtHandle.value) {
@@ -4008,9 +4100,9 @@ watch(() => vtTransitioning.value, (loading) => {
   }
 
   .viewer-rail__btn {
-    width: 38px;
-    height: 38px;
-    border-radius: 12px;
+    width: 44px;
+    height: 44px;
+    border-radius: 13px;
   }
 
   .viewer-action-badge {
@@ -5616,4 +5708,47 @@ watch(() => vtTransitioning.value, (loading) => {
 :global(.device-tier-mid .vhs-info__pin-ring) {
   animation-duration: 3.5s !important;
 }
+
+/* Rail group: invisible on desktop (its buttons sit in the rail as before). */
+.viewer-rail__group { display: contents; }
+.viewer-rail__label { display: none; }
+
+/* Phones: the ⋯ menu, opening to the left of the rail. */
+.viewer-more {
+  position: absolute;
+  right: calc(100% + 10px);
+  bottom: 0;
+  z-index: 2;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 210px;
+  padding: 6px;
+  border-radius: 14px;
+  background: rgba(12, 14, 22, 0.94);
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  box-shadow: 0 10px 28px rgba(0, 0, 0, 0.4);
+}
+.viewer-more .viewer-rail__btn {
+  width: 100%;
+  height: 48px;
+  justify-content: flex-start;
+  gap: 12px;
+  padding: 0 12px;
+  border: 0;
+  border-radius: 10px;
+  background: transparent;
+  box-shadow: none;
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+  color: rgba(255, 255, 255, 0.86);
+  transform: none;
+}
+.viewer-more .viewer-rail__btn svg { width: 20px; height: 20px; flex-shrink: 0; }
+.viewer-more .viewer-rail__btn:active { background: rgba(255, 255, 255, 0.08); }
+.viewer-more .viewer-rail__btn:focus-visible { outline: 2px solid #fff; outline-offset: -2px; }
+.viewer-more .viewer-rail__btn--active { color: #fff; background: rgba(255, 255, 255, 0.1); }
+.viewer-more .viewer-rail__btn::before,
+.viewer-more .viewer-rail__btn::after { display: none; }
+.viewer-more .viewer-rail__label { display: inline; font-size: 14px; font-weight: 600; letter-spacing: -0.01em; }
 </style>
