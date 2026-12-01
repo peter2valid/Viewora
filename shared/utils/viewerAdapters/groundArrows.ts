@@ -51,6 +51,10 @@ const CSS = `
   opacity: 0; transition: opacity 120ms ease; }
 .vo-ga__label--on { opacity: 1; }
 @media (max-width: 640px) { .vo-ga { bottom: max(25%, 188px); } }
+@media (min-width: 641px) {
+  .vo-ga__btn { left: -64px; top: -64px; width: 128px; height: 128px; }
+  .vo-ga__chev { left: 8px; top: 38px; width: 112px; height: 63px; }
+}
 @media (prefers-reduced-motion: reduce) {
   .vo-ga__plane, .vo-ga__chev, .vo-ga__top path, .vo-ga__label { transition: none; }
 }
@@ -70,7 +74,7 @@ function layer(cls: string, fill: string): string {
 
 /** Ring radius (px) for a viewport: a bit wider on big screens. */
 function ringRadius(width: number): number {
-  return width < 640 ? 74 : 84
+  return width < 640 ? 74 : 104
 }
 
 export function attachGroundArrows(

@@ -426,8 +426,7 @@
         </div>
       </template>
       <!-- One way only (usually WhatsApp): the button itself, as before. -->
-      <template v-else> 3 }"
-      >
+      <template v-else>
       <a
         v-if="whatsappHref"
         :href="whatsappHref"
