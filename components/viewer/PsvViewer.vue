@@ -78,9 +78,9 @@
         <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><ellipse cx="12" cy="12" rx="10" ry="4"/><path d="M12 2a10 10 0 0 1 0 20 10 10 0 0 1 0-20"/></svg>
         360°<span class="mode-switch__long">&nbsp;Tour</span>
       </button>
-      <button type="button" role="tab" class="mode-switch__btn" :class="{ 'mode-switch__btn--on': showPhotos }" :aria-selected="showPhotos" @click="setPhotosOpen(true)">
+      <button type="button" role="tab" class="mode-switch__btn" :class="{ 'mode-switch__btn--on': showPhotos }" :aria-selected="showPhotos" :aria-label="`Photos, ${galleryPhotos.length}`" @click="setPhotosOpen(true)">
         <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="5" width="18" height="14" rx="2.5"/><circle cx="9" cy="10.5" r="1.6"/><path d="m21 16-5-5-8 8"/></svg>
-        Photos
+        <span class="mode-switch__word">Photos</span>
         <span class="mode-switch__count">{{ galleryPhotos.length }}</span>
       </button>
     </div>
@@ -374,9 +374,59 @@
          logic (measureDockLift) moves them together. -->
     <Transition name="wa-btn">
       <div
-        v-if="(whatsappHref || socialLinks.length || leadFormOn) && !chromeHidden && !props.hideOwnChrome"
+        v-if="contactCount > 0 && !chromeHidden && !props.hideOwnChrome"
+        ref="contactEl"
         class="viewer-contact"
-        :class="{ 'viewer-contact--dense': socialLinks.length > 3 }"
+        :class="{ 'viewer-contact--dense': socialLinks.length > 3 && contactCount <= 1 }"
+      >
+      <!-- More than one way to get in touch: one Contact button, options on tap. -->
+      <template v-if="contactCount > 1">
+        <button
+          type="button"
+          class="viewer-contact-btn"
+          :class="{ 'viewer-contact-btn--open': contactOpen }"
+          aria-label="Contact"
+          aria-haspopup="menu"
+          aria-controls="viewer-contact-menu"
+          :aria-expanded="contactOpen"
+          data-tooltip="Contact"
+          @click.stop="contactOpen = !contactOpen"
+        >
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="3" /><circle cx="12" cy="10.5" r="2.6" /><path d="M7.5 17a5 5 0 0 1 9 0" /></svg>
+        </button>
+        <div v-show="contactOpen" id="viewer-contact-menu" class="viewer-contact-menu" role="menu" aria-label="Contact" @click.capture="closeContactSoon">
+          <a v-if="whatsappHref" role="menuitem" :href="whatsappHref" class="viewer-contact-menu__item" target="_blank" rel="noopener noreferrer" @click.stop="onWhatsappClick">
+            <span class="viewer-contact-menu__icon" style="background:#25d366"><svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12.04 2C6.49 2 2 6.48 2 12c0 1.89.52 3.66 1.42 5.18L2 22l4.98-1.39A9.96 9.96 0 0 0 12.04 22C17.56 22 22 17.52 22 12S17.56 2 12.04 2Zm5.8 14.16c-.24.68-1.44 1.32-1.98 1.39-.52.07-1.2.1-1.95-.12-.46-.14-1.05-.33-1.81-.66-3.18-1.38-5.24-4.6-5.39-4.81-.14-.21-1.3-1.73-1.3-3.3s.79-2.34 1.07-2.66c.28-.32.61-.4.82-.4h.58c.19 0 .45-.07.7.53.24.6.82 2.07.89 2.22.07.15.12.33.02.54-.1.21-.15.34-.3.52-.15.18-.31.4-.45.53-.15.16-.3.33-.13.63.16.31.71 1.17 1.52 1.9 1.04.92 1.9 1.21 2.22 1.37.31.16.49.14.67-.08.18-.22.77-.9.98-1.2.2-.31.4-.26.67-.16.28.1 1.74.82 2.04.97.3.14.5.22.58.34.08.12.08.74-.17 1.42Z"/></svg></span>
+            <span class="viewer-contact-menu__text">WhatsApp</span>
+          </a>
+          <a v-if="callHref" role="menuitem" :href="callHref" class="viewer-contact-menu__item" @click.stop="onContactClick('call')">
+            <span class="viewer-contact-menu__icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M22 16.9v3a2 2 0 0 1-2.2 2 19.8 19.8 0 0 1-8.6-3.1 19.5 19.5 0 0 1-6-6A19.8 19.8 0 0 1 2.1 4.2 2 2 0 0 1 4.1 2h3a2 2 0 0 1 2 1.7c.1.9.4 1.8.7 2.7a2 2 0 0 1-.5 2.1L8 9.8a16 16 0 0 0 6 6l1.3-1.3a2 2 0 0 1 2.1-.4c.9.3 1.8.6 2.7.7a2 2 0 0 1 1.7 2Z"/></svg></span>
+            <span class="viewer-contact-menu__text">Call<small>{{ contactPhone }}</small></span>
+          </a>
+          <a v-if="emailHref" role="menuitem" :href="emailHref" class="viewer-contact-menu__item" @click.stop="onContactClick('email')">
+            <span class="viewer-contact-menu__icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="5" width="18" height="14" rx="2" /><path d="m3 7 9 6 9-6" /></svg></span>
+            <span class="viewer-contact-menu__text">Email<small>{{ contactEmail }}</small></span>
+          </a>
+          <button v-if="leadFormOn" type="button" role="menuitem" class="viewer-contact-menu__item" @click.stop="openLeadForm">
+            <span class="viewer-contact-menu__icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2Z" /></svg></span>
+            <span class="viewer-contact-menu__text">Send an enquiry</span>
+          </button>
+          <a
+            v-for="sl in socialLinks" :key="sl.key"
+            role="menuitem"
+            :href="sl.href"
+            class="viewer-contact-menu__item"
+            target="_blank"
+            rel="noopener noreferrer"
+            @click.stop="onSocialClick(sl.key)"
+          >
+            <span class="viewer-contact-menu__icon" :style="{ background: sl.color }"><svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path :d="sl.path" /></svg></span>
+            <span class="viewer-contact-menu__text">{{ sl.label }}</span>
+          </a>
+        </div>
+      </template>
+      <!-- One way only (usually WhatsApp): the button itself, as before. -->
+      <template v-else> 3 }"
       >
       <a
         v-if="whatsappHref"
@@ -415,6 +465,7 @@
       >
         <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path :d="sl.path" /></svg>
       </a>
+      </template>
       </div>
     </Transition>
 
@@ -1542,6 +1593,41 @@ function openLeadForm() {
 const whatsappNumber = computed<string | null>(() =>
   toIntlPhoneDigits((props.tour?.space as any)?.phone as string | undefined) || null
 )
+
+// ── Contact: one button with the options on tap, once there's more than WhatsApp ──
+const contactEl = ref<HTMLElement | null>(null)
+const contactOpen = ref(false)
+const contactPhone = computed(() => (((props.tour?.space as any)?.phone as string) || '').trim())
+const contactEmail = computed(() => (((props.tour?.space as any)?.email as string) || '').trim())
+const callHref = computed(() => (whatsappNumber.value ? `tel:+${whatsappNumber.value}` : null))
+const emailHref = computed(() => (/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(contactEmail.value) ? `mailto:${contactEmail.value}` : null))
+/** Ways to reach the owner besides a phone call (a phone already means WhatsApp). */
+const contactChannels = computed(() =>
+  (whatsappHref.value ? 1 : 0) + (emailHref.value ? 1 : 0) + (leadFormOn.value ? 1 : 0) + socialLinks.value.length)
+/** >1 → the Contact button and its menu; 1 → that one button, as before (email alone uses the menu, it has no button of its own). */
+const contactCount = computed(() => {
+  const n = contactChannels.value
+  if (n === 1 && emailHref.value) return 2
+  return n
+})
+function onContactClick(method: 'call' | 'email') {
+  $posthog?.capture('contact_clicked', { method, space_id: (props.tour?.space as any)?.id })
+}
+function closeContactSoon() { setTimeout(() => { contactOpen.value = false }, 0) }
+const onContactOutside = (e: Event) => {
+  if (contactOpen.value && !contactEl.value?.contains(e.target as Node)) contactOpen.value = false
+}
+const onContactKey = (e: KeyboardEvent) => { if (e.key === 'Escape') contactOpen.value = false }
+onMounted(() => {
+  if (typeof document === 'undefined') return
+  document.addEventListener('pointerdown', onContactOutside, true)
+  document.addEventListener('keydown', onContactKey)
+})
+onUnmounted(() => {
+  if (typeof document === 'undefined') return
+  document.removeEventListener('pointerdown', onContactOutside, true)
+  document.removeEventListener('keydown', onContactKey)
+})
 
 /** Social icons: only the links the owner filled in (see socialLinks.ts). */
 const socialLinks = computed(() => socialIcons((props.tour?.space as any)?.social_links))
@@ -5181,16 +5267,12 @@ watch(() => vtTransitioning.value, (loading) => {
   @keyframes mode-switch-in { from { opacity: 0; transform: translateY(-8px); } }
   .mode-switch__btn { height: 32px; padding: 0 12px; font-size: 12.5px; }
   .mode-switch__long { display: none; }
-  /* Stacked (360° over Photos) so it fits beside the tour's logo. */
-  .mode-switch { grid-template-columns: 1fr; grid-template-rows: 1fr 1fr; border-radius: 20px; }
-  .mode-switch__btn { justify-content: flex-start; border-radius: 16px; }
-  .mode-switch__pill { top: 4px; bottom: auto; left: 4px; right: 4px; width: auto; height: calc(50% - 4px); border-radius: 16px; }
-  .mode-switch--photos .mode-switch__pill { transform: translateY(100%); }
-  /* The taller switch: things under it drop down to clear it. */
-  .public-viewer--mode-switch .venue-map-btn { margin-top: 42px; }
-  .public-viewer--mode-switch .scene-toast { top: 100px; }
-  .public-viewer--mode-switch .plot-map-btn,
-  .public-viewer--mode-switch .plot-legend { margin-top: 48px; }
+  /* One short pill, icons and numbers: "◎ 360°  ▣ 23". The brand card is
+     logo + name only on phones, so this fits beside it at 360 px. */
+  .mode-switch__word { display: none; }
+  .mode-switch__btn { height: 36px; padding: 0 12px; gap: 5px; }
+  .mode-switch__count { background: transparent; padding: 0; min-width: 0; font-size: 12.5px; }
+  .mode-switch__btn--on .mode-switch__count { background: transparent; }
 }
 @media (hover: none) and (pointer: coarse) {
   .mode-switch { backdrop-filter: none; -webkit-backdrop-filter: none; background: rgba(10, 12, 18, 0.88); }
@@ -5752,4 +5834,66 @@ watch(() => vtTransitioning.value, (loading) => {
 .viewer-more .viewer-rail__btn::before,
 .viewer-more .viewer-rail__btn::after { display: none; }
 .viewer-more .viewer-rail__label { display: inline; font-size: 14px; font-weight: 600; letter-spacing: -0.01em; }
+
+/* ── Contact button (more than one way to get in touch) + its menu ── */
+.viewer-contact-btn {
+  width: 46px; height: 46px;
+  display: grid; place-items: center;
+  border-radius: 14px;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  background: rgba(10, 12, 20, 0.82);
+  color: #fff;
+  cursor: pointer;
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.3), 0 8px 18px rgba(0, 0, 0, 0.3);
+  transition: background 140ms ease, transform 140ms ease;
+}
+.viewer-contact-btn svg { width: 22px; height: 22px; }
+.viewer-contact-btn:active { transform: scale(0.96); }
+.viewer-contact-btn:focus-visible { outline: 2px solid #fff; outline-offset: 2px; }
+.viewer-contact-btn--open { background: #fff; color: #0b0d12; }
+.viewer-contact-menu {
+  position: absolute;
+  left: calc(100% + 10px);
+  top: 50%;
+  transform: translateY(-50%);
+  z-index: 2;
+  display: flex; flex-direction: column; gap: 2px;
+  min-width: 220px; max-width: min(280px, calc(100vw - 90px));
+  padding: 6px;
+  border-radius: 14px;
+  background: rgba(12, 14, 22, 0.94);
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  box-shadow: 0 10px 28px rgba(0, 0, 0, 0.4);
+}
+.viewer-contact-menu__item {
+  display: flex; align-items: center; gap: 12px;
+  min-height: 48px; padding: 0 10px;
+  border: 0; border-radius: 10px; background: transparent;
+  color: #fff; text-decoration: none; text-align: left; cursor: pointer;
+  font: inherit;
+}
+.viewer-contact-menu__item:hover, .viewer-contact-menu__item:active { background: rgba(255, 255, 255, 0.08); }
+.viewer-contact-menu__item:focus-visible { outline: 2px solid #fff; outline-offset: -2px; }
+.viewer-contact-menu__icon {
+  width: 30px; height: 30px; flex-shrink: 0;
+  display: grid; place-items: center;
+  border-radius: 9px;
+  background: rgba(255, 255, 255, 0.12);
+  color: #fff;
+}
+.viewer-contact-menu__icon svg { width: 17px; height: 17px; }
+.viewer-contact-menu__text {
+  display: flex; flex-direction: column; min-width: 0;
+  font-size: 14px; font-weight: 600; letter-spacing: -0.01em;
+}
+.viewer-contact-menu__text small {
+  font-size: 11.5px; font-weight: 500; color: rgba(255, 255, 255, 0.62);
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+  font-variant-numeric: tabular-nums;
+}
+/* Phones: the contact button sits above the scene strip, so the menu opens upward. */
+@media (max-width: 640px) {
+  .viewer-contact-btn { width: 44px; height: 44px; border-radius: 13px; }
+  .viewer-contact-menu { left: 0; top: auto; bottom: calc(100% + 10px); transform: none; }
+}
 </style>

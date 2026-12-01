@@ -56,13 +56,28 @@
           role="navigation"
           aria-label="Scene navigation"
         >
+          <!-- Dense (phones): how many scenes there are, and a fold button. -->
+          <div v-if="dense && items.length > 1" class="glass-dock__summary">
+            <span class="glass-dock__summaryText">
+              {{ activeIndex >= 0 ? `${activeIndex + 1} of ${items.length}` : `${items.length}` }} scenes<template v-if="canRight"> · swipe for more</template>
+            </span>
+            <button
+              v-if="collapsible"
+              type="button"
+              class="glass-dock__summaryFold"
+              aria-label="Hide scenes"
+              @click="isCollapsed = true"
+            >
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg>
+            </button>
+          </div>
           <!-- Optional row above the thumbnails (the public viewer's floor tabs). -->
           <div v-if="$slots.header" class="glass-dock__header" :style="{ maxWidth: `min(${maxStripVw}vw, ${maxStripPx}px)` }">
             <slot name="header" />
           </div>
           <!-- Strip scrolls; "Add scene" sits outside it so it stays put. -->
           <div v-if="items.length" class="glass-dock__row">
-          <div ref="stripEl" class="glass-dock__strip" :style="{ maxWidth: stripMaxWidth }">
+          <div ref="stripEl" class="glass-dock__strip" :class="{ 'glass-dock__strip--fadeL': dense && canLeft, 'glass-dock__strip--fadeR': dense && canRight }" :style="{ maxWidth: stripMaxWidth }" @scroll.passive="updateEdges">
             <!-- One section per category when `branches` is on: the category
                  name is the branch, a line runs over its scenes, and a stem
                  drops to each card. The name sticks to the strip's left edge
@@ -408,7 +423,19 @@ watch([() => props.activeId, itemSetKey], ([id, key], prev) => {
   centreActive(id, prev && prev[1] === key ? 'smooth' : 'auto')
 }, { immediate: true })
 // The strip appears again after being collapsed: open on the active card.
-watch(stripEl, (el) => { if (el) centreActive(props.activeId, 'auto') })
+watch(stripEl, (el) => { if (el) centreActive(props.activeId, 'auto'); nextTick(updateEdges) })
+
+// Dense: fade an edge while there are more cards that way, so a strip showing
+// three cards tells the visitor there are more.
+const canLeft = ref(false)
+const canRight = ref(false)
+function updateEdges() {
+  const el = stripEl.value
+  if (!el) { canLeft.value = canRight.value = false; return }
+  canLeft.value = el.scrollLeft > 4
+  canRight.value = el.scrollLeft + el.clientWidth < el.scrollWidth - 4
+}
+watch(itemSetKey, () => nextTick(updateEdges))
 
 type DockSection = { key: string; label: string | null; items: DockItem[] }
 
@@ -736,6 +763,8 @@ function scheduleFit() {
 }
 watch([stripEl, addEl, () => props.items.length, () => props.showAdd, () => props.maxStripVw, () => props.maxStripPx], () => nextTick(scheduleFit))
 onMounted(() => window.addEventListener('resize', scheduleFit, { passive: true }))
+onMounted(() => { window.addEventListener('resize', updateEdges, { passive: true }); setTimeout(updateEdges, 400) })
+onBeforeUnmount(() => window.removeEventListener('resize', updateEdges))
 onBeforeUnmount(() => {
   window.removeEventListener('resize', scheduleFit)
   cancelAnimationFrame(fitRaf)
@@ -1432,5 +1461,30 @@ onBeforeUnmount(() => {
     line-clamp: 2;
     overflow: hidden;
   }
+}
+
+/* Dense summary row (phones only): "2 of 12 scenes · swipe for more" + fold. */
+.glass-dock__summary { display: none; }
+@media (max-width: 639px) {
+  .glass-dock-container--dense .glass-dock--padded { flex-direction: column; align-items: stretch; gap: 4px; }
+  .glass-dock-container--dense .glass-dock__summary {
+    display: flex; align-items: center; justify-content: space-between; gap: 8px;
+    min-height: 28px; padding: 0 0 0 6px;
+  }
+  .glass-dock__summaryText {
+    font-size: 11px; font-weight: 600; color: rgba(255, 255, 255, 0.7);
+    font-variant-numeric: tabular-nums; white-space: nowrap;
+  }
+  .glass-dock__summaryFold {
+    width: 44px; height: 28px; margin: -4px -4px 0 0;
+    display: grid; place-items: center;
+    border: 0; border-radius: 10px; background: transparent;
+    color: rgba(255, 255, 255, 0.8); cursor: pointer;
+  }
+  .glass-dock__summaryFold:active { background: rgba(255, 255, 255, 0.1); }
+  .glass-dock__summaryFold:focus-visible { outline: 2px solid #fff; outline-offset: -2px; }
+  .glass-dock-container--dense .glass-dock__strip--fadeR { -webkit-mask-image: linear-gradient(90deg, #000 82%, transparent); mask-image: linear-gradient(90deg, #000 82%, transparent); }
+  .glass-dock-container--dense .glass-dock__strip--fadeL { -webkit-mask-image: linear-gradient(270deg, #000 82%, transparent); mask-image: linear-gradient(270deg, #000 82%, transparent); }
+  .glass-dock-container--dense .glass-dock__strip--fadeL.glass-dock__strip--fadeR { -webkit-mask-image: linear-gradient(90deg, transparent, #000 18%, #000 82%, transparent); mask-image: linear-gradient(90deg, transparent, #000 18%, #000 82%, transparent); }
 }
 </style>
