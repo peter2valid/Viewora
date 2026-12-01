@@ -756,7 +756,8 @@ import {
   type FloorPlanMapController,
 } from '~/shared/utils/viewerAdapters/floorPlanMap'
 import { attachFloorCursor, type FloorCursorController } from '~/shared/utils/viewerAdapters/floorCursor'
-import { attachSpotlights, setSpotlightUrls, spotlightWeakDevice, type SpotlightController } from '~/shared/spotlight'
+import { attachSpotlights, setSpotlightUrls, spotlightWeakDevice, type SpotlightController, type SpotlightObject } from '~/shared/spotlight'
+import { SPOT_TEXT } from '~/shared/spotlight/strings'
 import { resolveNadirCover } from '~/shared/utils/viewerAdapters/nadirCover'
 import { floorGlyph, isFloorIcon } from '~/shared/utils/hotspotIcons'
 import { buildDockFloors, dockFloorOf, withInteriorsTab, INTERIORS_TAB_ID, OTHER_FLOOR_ID } from '~/shared/utils/dockFloors'
@@ -2103,6 +2104,19 @@ const plotLegend = computed(() => {
     .map(k => ({ key: k, count: counts[k], ...PLOT_STATUS_META[k] }))
 })
 
+// ── Object Spotlight: "Ask about this" (the panel's button) ──
+// WhatsApp to the owner naming the object, recorded as a WhatsApp lead like the
+// contact button. Analytics get the object's id only, never the visitor.
+function onSpotlightAsk(obj: SpotlightObject) {
+  const number = whatsappNumber.value
+  if (!number) return
+  const space = props.tour?.space as any
+  const msg = SPOT_TEXT.askMessage(obj.title, (space?.title as string) || 'this place', props.shareUrl || publicUrl.value)
+  $posthog?.capture('spotlight_ask', { space_id: space?.id, object: obj.id })
+  if (space?.id) apiFetch('/leads', { method: 'POST', body: { spaceId: space.id, source: 'whatsapp' } }).catch(() => {})
+  window.open(`https://wa.me/${number}?text=${encodeURIComponent(msg)}`, '_blank', 'noopener,noreferrer')
+}
+
 // ── Land: "Enquire about this plot" (fired by the plot card in landMarkers.ts) ──
 function onPlotEnquire(e: Event) {
   const d = (e as CustomEvent<PlotEnquiryDetail>).detail
@@ -2565,6 +2579,9 @@ async function initVT() {
         onStart: () => { holdAutorotate(true); dismissHint() },
         onEnd: () => holdAutorotate(journeyOn.value && journeys.value.length > 0),
         lite: () => isLiteMode.value || spotlightWeakDevice(),
+        // "Ask about this": only when the owner has a WhatsApp number (free on every plan).
+        canAsk: () => !!whatsappNumber.value,
+        ask: onSpotlightAsk,
       })
       if (vtActiveNodeId.value) spotlightCtl.setScene(vtActiveNodeId.value)
     } catch (err) {

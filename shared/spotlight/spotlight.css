@@ -170,3 +170,43 @@
 /* Folded: the outline that follows the view (full view size). */
 .vw-spot__track { overflow: visible; visibility: hidden; opacity: 0; }
 .vw-spot__track path { fill: none; stroke-linejoin: round; stroke-linecap: round; }
+
+/* Phones: the panel as a bottom sheet. Its box is the sheet's cap; the panel
+   sits at its bottom and scrolls inside it if the text is longer. */
+.vw-spot__wrap--sheet .vw-spot__panel {
+  width: 100%;
+  border-radius: 14px;
+  padding: 12px 16px 14px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  touch-action: pan-y;
+}
+
+/* "Ask about this": the panel's one action. */
+.vw-spot__ask {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  width: 100%;
+  min-height: 44px;
+  box-sizing: border-box;
+  margin-top: 12px;
+  padding: 0 14px;
+  border: 0;
+  border-radius: 10px;
+  background: #fff;
+  color: #0b1220;
+  font: inherit;
+  font-size: 14px;
+  font-weight: 700;
+  cursor: pointer;
+  transition: background-color 150ms ease, transform 100ms ease;
+}
+.vw-spot__ask:hover { background: #e9eef3; }
+.vw-spot__ask:active { transform: scale(0.98); }
+.vw-spot__ask:focus-visible { outline: 2px solid var(--vw-spot-ink); outline-offset: 2px; }
+.vw-spot__wrap--sheet .vw-spot__ask { min-height: 48px; }
+@media (prefers-reduced-motion: reduce) {
+  .vw-spot__ask { transition: none; }
+}

@@ -3,12 +3,19 @@
 //
 //   camera eases to the object (PSV animate) → the rest of the scene dims →
 //   the outline traces the object → a leader line draws out to a small panel →
-//   title and lines type in, finishing with the voice → it closes on a tap,
-//   ✕, Esc, any drag or zoom, a scene change or the tab going hidden.
+//   title and lines type in, finishing with the voice → it closes on ✕, Esc,
+//   a tap (on a phone the first tap folds it), a scene change or the tab
+//   going hidden. A drag or zoom folds it: the panel steps aside into a small
+//   label and a thin outline follows the object, so a visitor can look along
+//   something wider than the screen without losing it. The label opens it again.
+//
+// Phones (under 640 px wide): the panel is a bottom sheet instead of a box
+// beside the object, and the camera frames the object in the view above it.
 //
 // Frame-rate rules (the panorama must not lose a frame):
 // - The overlay is built ONCE after the camera lands: the outline is projected
-//   to the screen a single time. Nothing follows the view; a drag or zoom closes it.
+//   to the screen a single time. Only the folded outline (one thin path)
+//   follows the view, redrawn at most once a frame.
 // - Only opacity and transform are animated, plus stroke-dashoffset on SVGs
 //   no bigger than the object (the full-screen dim layer only fades).
 // - No filters, blurs or box-shadows. The glow is a wider faint stroke.
@@ -17,6 +24,7 @@
 import { gsap } from 'gsap'
 import { cameraMoveMs } from '~/shared/utils/viewerAdapters/psvAdapter'
 import type { SpotlightEndReason, SpotlightObject, SpotlightRun } from './types'
+import { SPOT_TEXT } from './strings'
 import './spotlight.css'
 
 export interface RunOptions {
@@ -29,6 +37,8 @@ export interface RunOptions {
    * panel never goes under it.
    */
   bottomInset?: number
+  /** "Ask about this" (WhatsApp to the owner). Absent: no button. */
+  ask?: () => void
 }
 
 const SVGNS = 'http://www.w3.org/2000/svg'
@@ -43,6 +53,25 @@ const MAX_CPS = 60
 /** A drag or zoom smaller than this is PSV settling, not the visitor. */
 const MOVE_EPS = 0.002
 const ZOOM_EPS = 0.5
+/** Narrower than this, the panel is a bottom sheet. */
+const SHEET_MAX_W = 640
+/** The sheet never covers more than this share of the view's height (it scrolls). */
+const SHEET_MAX_SHARE = 0.46
+const SHEET_GAP = 12
+
+/**
+ * The panel's height from its text (never measured: a read would force a
+ * layout in the middle of the effect). Errs on the tall side.
+ */
+function panelHeight(obj: SpotlightObject, panelW: number, ask: boolean): number {
+  const cpl = (px: number) => Math.max(8, Math.floor((panelW - 28) / px))
+  const rows = (t: string, px: number) => Math.max(1, Math.ceil(t.length / cpl(px)))
+  return 22 + 26 + rows(obj.title, 8.6) * 20 + 6
+    + obj.lines.reduce((n, l) => n + rows(l, 6.6) * 20 + 4, 0)
+    + (ask ? 58 : 0)
+}
+
+const sheetWidth = (w: number) => Math.min(w - SHEET_GAP * 2, 480)
 
 /**
  * The pitch to aim at so obj sits in the middle of the view above a covered
@@ -64,7 +93,7 @@ function framedPitch(viewer: any, obj: SpotlightObject, inset: number, zoom: num
  * up off screen. Both directions are checked, with some room round it (and
  * only the part of the view above a covered band counts).
  */
-function fitZoom(viewer: any, obj: SpotlightObject, inset: number): number {
+function fitZoom(viewer: any, obj: SpotlightObject, inset: number, sheet: boolean): number {
   const size = viewer.state?.size
   const w: number = size?.width || viewer.container?.clientWidth || 0
   const h: number = (size?.height || viewer.container?.clientHeight || 0) - Math.min(inset, (size?.height || 0) * 0.6)
@@ -79,8 +108,9 @@ function fitZoom(viewer: any, obj: SpotlightObject, inset: number): number {
     pMin = Math.min(pMin, pitch); pMax = Math.max(pMax, pitch)
   }
   // Half-angles it needs either side of the centre, plus room for the brackets
-  // (on a phone the panel sits above or below, so height gets more room).
-  const ROOM_X = 1.18, ROOM_Y = w < h ? 1.9 : 1.3
+  // (a panel above or below the object needs more height; a bottom sheet is
+  // already left out of h through the inset).
+  const ROOM_X = 1.18, ROOM_Y = w < h && !sheet ? 1.9 : 1.3
   const halfX = Math.max(-yMin, yMax) * ROOM_X
   const halfY = Math.max(obj.pitch - pMin, pMax - obj.pitch) * ROOM_Y
   // Vertical fov (degrees) that shows those: PSV's fov is vertical.
@@ -219,8 +249,17 @@ export function runSpotlight(viewer: any, obj: SpotlightObject, opts: RunOptions
   // and the sharper tiles for the zoomed view wait until the outline is drawn:
   // their uploads made the landing frames 40-150 ms at 4x CPU throttle. ──
   const inset = Math.max(0, opts.bottomInset ?? 0)
-  const zoomTo = fitZoom(viewer, obj, inset)
-  const to = { yaw: obj.yaw, pitch: framedPitch(viewer, obj, inset, zoomTo) }
+  // Phones: the sheet's estimated height is covered too, so the object is
+  // framed in the view above it.
+  const size0 = viewer.state?.size
+  const w0: number = size0?.width || container.clientWidth || 0
+  const h0: number = size0?.height || container.clientHeight || 0
+  const sheet0 = w0 > 0 && w0 < SHEET_MAX_W
+  const frameInset = sheet0
+    ? inset + SHEET_GAP + Math.min(Math.round(h0 * SHEET_MAX_SHARE), panelHeight(obj, sheetWidth(w0), !!opts.ask)) + 8
+    : inset
+  const zoomTo = fitZoom(viewer, obj, frameInset, sheet0)
+  const to = { yaw: obj.yaw, pitch: framedPitch(viewer, obj, frameInset, zoomTo) }
   let tilesHeld = true
   const releaseTiles = () => { if (tilesHeld) { tilesHeld = false; adapter?.vwHoldTiles?.(false) } }
   adapter?.vwHoldTiles?.(true)
@@ -266,7 +305,8 @@ export function runSpotlight(viewer: any, obj: SpotlightObject, opts: RunOptions
 
     root = document.createElement('div')
     root.className = 'vw-spot' + (lite ? ' vw-spot--lite' : '')
-    small = w < 640
+    small = w < SHEET_MAX_W
+    const useSheet = small
 
     // Dim layer: the whole view with the object cut out. Static; only fades.
     const dim = svg('svg', { class: 'vw-spot__dim', width: w, height: h, viewBox: `0 0 ${w} ${h}`, 'aria-hidden': 'true' })
@@ -328,7 +368,7 @@ export function runSpotlight(viewer: any, obj: SpotlightObject, opts: RunOptions
     const close = document.createElement('button')
     close.type = 'button'
     close.className = 'vw-spot__x'
-    close.setAttribute('aria-label', 'Close')
+    close.setAttribute('aria-label', SPOT_TEXT.close)
     close.innerHTML = '<svg viewBox="0 0 24 24" width="14" height="14" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>'
     head.append(label, close)
     const sr = document.createElement('p')
@@ -337,68 +377,96 @@ export function runSpotlight(viewer: any, obj: SpotlightObject, opts: RunOptions
     const title = typedLine('vw-spot__title', obj.title)
     const lines = obj.lines.map(t => typedLine('vw-spot__ln', t))
     panel.append(head, sr, title.el, ...lines.map(l => l.el))
-    const panelW = Math.min(280, w - 32)
+    // "Ask about this": not typed, it's there with the panel.
+    if (opts.ask) {
+      const ask = document.createElement('button')
+      ask.type = 'button'
+      ask.className = 'vw-spot__ask'
+      ask.setAttribute('aria-label', SPOT_TEXT.askAria(obj.title))
+      ask.innerHTML = '<svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path d="M4 5.5A1.5 1.5 0 0 1 5.5 4h13A1.5 1.5 0 0 1 20 5.5v9a1.5 1.5 0 0 1-1.5 1.5H10l-4.5 4v-4h0A1.5 1.5 0 0 1 4 14.5z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/></svg>'
+      const askText = document.createElement('span')
+      askText.textContent = SPOT_TEXT.ask
+      ask.append(askText)
+      on(ask, 'click', (e: Event) => { e.stopPropagation(); opts.ask?.() })
+      panel.append(ask)
+    }
+    const panelW = useSheet ? sheetWidth(w) : Math.min(280, w - 32)
     wrapEl.style.width = `${panelW}px`
     wrapEl.appendChild(panel)
-    // The panel's height, from the text (never measured: a read here would
-    // force a layout in the middle of the effect). Errs on the tall side, so
-    // the panel is never pushed off the bottom edge.
-    const cpl = (px: number) => Math.max(8, Math.floor((panelW - 28) / px))
-    const rows = (t: string, px: number) => Math.max(1, Math.ceil(t.length / cpl(px)))
-    const ph = 22 + 26 + rows(obj.title, 8.6) * 20 + 6 + lines.reduce((n, l) => n + rows(l.text, 6.6) * 20 + 4, 0)
+    const ph = panelHeight(obj, panelW, !!opts.ask)
 
-    // Where the panel goes: beside the object if there's room, else under or over it.
-    const gap = 56
-    const margin = 16
-    let side: 'right' | 'left' | 'below' | 'above'
-    if (bx1 + gap + panelW <= w - margin) side = 'right'
-    else if (bx0 - gap - panelW >= margin) side = 'left'
-    else side = (hv - by1 >= by0) ? 'below' : 'above'
     const clamp = (v: number, a: number, b: number) => Math.max(a, Math.min(b, v))
     let px: number; let py: number
-    let anchor: { x: number; y: number }
-    let attach: { x: number; y: number }
-    const pick = (score: (q: { x: number; y: number }) => number) => pts.reduce((best, q) => (score(q) > score(best) ? q : best), pts[0]!)
-    if (side === 'right' || side === 'left') {
-      px = side === 'right' ? bx1 + gap : bx0 - gap - panelW
-      py = clamp(cy - ph / 2 - 24, margin, hv - ph - margin)
-      anchor = side === 'right' ? pick(q => q.x - (q.y - by0) * 0.6) : pick(q => -q.x - (q.y - by0) * 0.6)
-      attach = { x: side === 'right' ? px : px + panelW, y: py + 30 }
+    let dir = 1
+    let leader: SVGSVGElement | null = null
+    let lpath: SVGPathElement | null = null
+    let dot: SVGCircleElement | null = null
+    let llen = 0
+    if (useSheet) {
+      // A bottom sheet, the full text always readable (it scrolls past its cap).
+      // The box is the cap's height with the panel pinned to its bottom, so
+      // nothing needs measuring.
+      const maxH = Math.round(h * SHEET_MAX_SHARE)
+      px = (w - panelW) / 2
+      py = h - inset - SHEET_GAP - maxH
+      wrapEl.style.height = `${maxH}px`
+      wrapEl.classList.add('vw-spot__wrap--up', 'vw-spot__wrap--sheet')
+      panel.style.maxHeight = `${maxH}px`
     } else {
-      px = clamp((bx0 + bx1) / 2 - panelW / 2, margin, w - panelW - margin)
-      py = side === 'below' ? Math.min(by1 + gap, hv - ph - margin) : Math.max(by0 - gap - ph, margin)
-      anchor = side === 'below' ? pick(q => q.y) : pick(q => -q.y)
-      attach = { x: clamp(anchor.x, px + 20, px + panelW - 20), y: side === 'below' ? py : py + ph }
+      // Where the panel goes: beside the object if there's room, else under or over it.
+      const gap = 56
+      const margin = 16
+      let side: 'right' | 'left' | 'below' | 'above'
+      if (bx1 + gap + panelW <= w - margin) side = 'right'
+      else if (bx0 - gap - panelW >= margin) side = 'left'
+      else side = (hv - by1 >= by0) ? 'below' : 'above'
+      let anchor: { x: number; y: number }
+      let attach: { x: number; y: number }
+      const pick = (score: (q: { x: number; y: number }) => number) => pts.reduce((best, q) => (score(q) > score(best) ? q : best), pts[0]!)
+      if (side === 'right' || side === 'left') {
+        px = side === 'right' ? bx1 + gap : bx0 - gap - panelW
+        py = clamp(cy - ph / 2 - 24, margin, hv - ph - margin)
+        anchor = side === 'right' ? pick(q => q.x - (q.y - by0) * 0.6) : pick(q => -q.x - (q.y - by0) * 0.6)
+        attach = { x: side === 'right' ? px : px + panelW, y: py + 30 }
+      } else {
+        px = clamp((bx0 + bx1) / 2 - panelW / 2, margin, w - panelW - margin)
+        py = side === 'below' ? Math.min(by1 + gap, hv - ph - margin) : Math.max(by0 - gap - ph, margin)
+        anchor = side === 'below' ? pick(q => q.y) : pick(q => -q.y)
+        attach = { x: clamp(anchor.x, px + 20, px + panelW - 20), y: side === 'below' ? py : py + ph }
+      }
+      dir = side === 'left' ? -1 : 1
+      // Over the object, the leader meets the panel's bottom edge: pin the panel
+      // to the bottom of a box of the estimated height so that edge is exact.
+      if (side === 'above') { wrapEl.style.height = `${ph}px`; wrapEl.classList.add('vw-spot__wrap--up') }
+
+      // Leader line: anchor → elbow → panel, in its own small SVG.
+      const elbow = side === 'right' || side === 'left'
+        ? { x: attach.x - dir * 22, y: attach.y }
+        : { x: attach.x, y: attach.y }
+      const lp = [anchor, elbow, attach]
+      const lx0 = Math.min(...lp.map(q => q.x)) - 6
+      const ly0 = Math.min(...lp.map(q => q.y)) - 6
+      const lw = Math.ceil(Math.max(...lp.map(q => q.x)) - lx0) + 6
+      const lh = Math.ceil(Math.max(...lp.map(q => q.y)) - ly0) + 6
+      leader = svg('svg', { class: 'vw-spot__leader', width: lw, height: lh, viewBox: `0 0 ${lw} ${lh}`, 'aria-hidden': 'true' })
+      leader.style.transform = `translate(${fmt(lx0)}px, ${fmt(ly0)}px)`
+      llen = perimeter(lp, false)
+      lpath = svg('path', {
+        d: 'M' + lp.map(q => `${fmt(q.x - lx0)} ${fmt(q.y - ly0)}`).join('L'),
+        'stroke-dasharray': llen, 'stroke-dashoffset': llen,
+      })
+      dot = svg('circle', { cx: fmt(anchor.x - lx0), cy: fmt(anchor.y - ly0), r: 3, opacity: 0 })
+      leader.append(lpath, dot)
     }
-    const dir = side === 'left' ? -1 : 1
     wrapEl.style.transform = `translate(${fmt(px)}px, ${fmt(py)}px)`
-    // Over the object, the leader meets the panel's bottom edge: pin the panel
-    // to the bottom of a box of the estimated height so that edge is exact.
-    if (side === 'above') { wrapEl.style.height = `${ph}px`; wrapEl.classList.add('vw-spot__wrap--up') }
+    root.append(dim, outline, ...(leader ? [leader] : []), wrapEl)
+    /** What steps aside when it folds: the panel and its leader. */
+    const aside: Element[] = leader ? [panel, leader] : [panel]
 
-    // Leader line: anchor → elbow → panel, in its own small SVG.
-    const elbow = side === 'right' || side === 'left'
-      ? { x: attach.x - dir * 22, y: attach.y }
-      : { x: attach.x, y: attach.y }
-    const lp = [anchor, elbow, attach]
-    const lx0 = Math.min(...lp.map(q => q.x)) - 6
-    const ly0 = Math.min(...lp.map(q => q.y)) - 6
-    const lw = Math.ceil(Math.max(...lp.map(q => q.x)) - lx0) + 6
-    const lh = Math.ceil(Math.max(...lp.map(q => q.y)) - ly0) + 6
-    const leader = svg('svg', { class: 'vw-spot__leader', width: lw, height: lh, viewBox: `0 0 ${lw} ${lh}`, 'aria-hidden': 'true' })
-    leader.style.transform = `translate(${fmt(lx0)}px, ${fmt(ly0)}px)`
-    const llen = perimeter(lp, false)
-    const lpath = svg('path', {
-      d: 'M' + lp.map(q => `${fmt(q.x - lx0)} ${fmt(q.y - ly0)}`).join('L'),
-      'stroke-dasharray': llen, 'stroke-dashoffset': llen,
-    })
-    const dot = svg('circle', { cx: fmt(anchor.x - lx0), cy: fmt(anchor.y - ly0), r: 3, opacity: 0 })
-    leader.append(lpath, dot)
-    root.append(dim, outline, leader, wrapEl)
-
-    // Phones: the small label a tap folds the panel into. Tapping it opens the
-    // panel again; the outline stays up the whole time.
-    if (small) {
+    // The small label the panel folds into (a drag or zoom anywhere, or a
+    // tap on a phone). Tapping it opens the panel again; the outline stays
+    // up the whole time and follows the view while folded.
+    {
       const pill = document.createElement('button')
       pill.type = 'button'
       pill.className = 'vw-spot__pill'
@@ -410,15 +478,15 @@ export function runSpotlight(viewer: any, obj: SpotlightObject, opts: RunOptions
       // Wider than the screen (a car park on a phone): say it can be looked along.
       if (bx0 < -4 || bx1 > w + 4) {
         const hint = document.createElement('small')
-        hint.textContent = 'Drag to see all of it'
+        hint.textContent = SPOT_TEXT.dragHint
         name.append(hint)
       }
       pill.append(name)
       const more = document.createElement('span')
       more.className = 'vw-spot__pill-more'
-      more.textContent = 'Read'
+      more.textContent = SPOT_TEXT.read
       pill.append(more)
-      pill.setAttribute('aria-label', `${obj.title}: show the description`)
+      pill.setAttribute('aria-label', SPOT_TEXT.showDescription(obj.title))
       for (const t of ['pointerdown', 'mousedown', 'touchstart', 'wheel']) on(pill, t, (e: Event) => e.stopPropagation(), t === 'touchstart' || t === 'wheel' ? { passive: true } : undefined)
       on(pill, 'click', (e: Event) => { e.stopPropagation(); fold?.(false) })
       root.append(pill)
@@ -459,6 +527,9 @@ export function runSpotlight(viewer: any, obj: SpotlightObject, opts: RunOptions
       fold = (on: boolean) => {
         if (state !== 'open' || on === mini || returning) return
         if (on) {
+          // A drag during the intro: finish it at once, or its tweens would
+          // bring the panel back over the fold (the text is all there on Read).
+          if (tl?.isActive()) tl.progress(1)
           mini = true
           lastLook = performance.now()
           root?.classList.add('vw-spot--mini')
@@ -467,7 +538,7 @@ export function runSpotlight(viewer: any, obj: SpotlightObject, opts: RunOptions
           gsap.set(outline, { autoAlpha: 0 })
           gsap.set(track, { autoAlpha: 1 })
           // The panel, its leader and the dim step aside; the outline stays.
-          gsap.to([panel, leader], { autoAlpha: 0, duration: 0.2, overwrite: 'auto' })
+          gsap.to(aside, { autoAlpha: 0, duration: 0.2, overwrite: 'auto' })
           gsap.to(dim, { opacity: 0, duration: 0.25, overwrite: 'auto' })
           gsap.fromTo(pill, { autoAlpha: 0, y: 8 }, { autoAlpha: 1, y: 0, duration: 0.2 })
           pill.focus({ preventScroll: true })
@@ -481,7 +552,7 @@ export function runSpotlight(viewer: any, obj: SpotlightObject, opts: RunOptions
           root?.classList.remove('vw-spot--mini')
           gsap.set(track, { autoAlpha: 0 })
           gsap.set(outline, { autoAlpha: 1 })
-          gsap.to([panel, leader], { autoAlpha: 1, duration: 0.2, overwrite: 'auto' })
+          gsap.to(aside, { autoAlpha: 1, duration: 0.2, overwrite: 'auto' })
           gsap.to(dim, { opacity: 1, duration: 0.25, overwrite: 'auto' })
           gsap.to(pill, { autoAlpha: 0, y: 8, duration: 0.2 })
         }
@@ -546,10 +617,10 @@ export function runSpotlight(viewer: any, obj: SpotlightObject, opts: RunOptions
       if (state !== 'open') return
       if (reduce) {
         // No tracing, no typing: it's simply there, with the voice.
-        gsap.set([dim, corners, leader], { opacity: 1 })
-        gsap.set(panel, { opacity: 1, x: 0 })
-        gsap.set([line, lpath], { attr: { 'stroke-dashoffset': 0 } })
-        dot.setAttribute('opacity', '1')
+        gsap.set(leader ? [dim, corners, leader] : [dim, corners], { opacity: 1 })
+        gsap.set(panel, { opacity: 1, x: 0, y: 0 })
+        gsap.set(lpath ? [line, lpath] : line, { attr: { 'stroke-dashoffset': 0 } })
+        dot?.setAttribute('opacity', '1')
         showUpTo(weight)
         releaseTiles()
         playVoice?.play().catch(() => {})
@@ -569,10 +640,14 @@ export function runSpotlight(viewer: any, obj: SpotlightObject, opts: RunOptions
         tl.fromTo(scan, { opacity: 0.9, attr: { y: pad - 3 } }, { attr: { y: oh - pad }, duration: 0.9, ease: 'none', immediateRender: false }, 0.3)
         tl.to(scan, { opacity: 0, duration: 0.2 }, 1.1)
       }
-      tl.fromTo(leader, { opacity: 0 }, { opacity: 1, duration: 0.01, immediateRender: false }, 0.8 * D)
-      tl.fromTo(lpath, { attr: { 'stroke-dashoffset': llen } }, { attr: { 'stroke-dashoffset': 0 }, duration: 0.35 * D, ease: 'power1.out' }, 0.8 * D)
-      tl.fromTo(dot, { attr: { opacity: 0 } }, { attr: { opacity: 1 }, duration: 0.2 * D }, 0.8 * D)
-      tl.fromTo(panel, { opacity: 0, x: dir * 10 }, { opacity: 1, x: 0, duration: 0.3 * D, ease: 'power2.out' }, 1.05 * D)
+      if (leader && lpath && dot) {
+        tl.fromTo(leader, { opacity: 0 }, { opacity: 1, duration: 0.01, immediateRender: false }, 0.8 * D)
+        tl.fromTo(lpath, { attr: { 'stroke-dashoffset': llen } }, { attr: { 'stroke-dashoffset': 0 }, duration: 0.35 * D, ease: 'power1.out' }, 0.8 * D)
+        tl.fromTo(dot, { attr: { opacity: 0 } }, { attr: { opacity: 1 }, duration: 0.2 * D }, 0.8 * D)
+      }
+      // The sheet rises a little; the side panel slides in from the object.
+      if (useSheet) tl.fromTo(panel, { opacity: 0, y: 12 }, { opacity: 1, y: 0, duration: 0.2 * D, ease: 'power2.out' }, 0.8 * D)
+      else tl.fromTo(panel, { opacity: 0, x: dir * 10 }, { opacity: 1, x: 0, duration: 0.3 * D, ease: 'power2.out' }, 1.05 * D)
       tl.call(releaseTiles, undefined, 1.2 * D)
       tl.call(() => { dim.style.willChange = ''; panel.style.willChange = '' }, undefined, 1.4 * D)
       const counter = { n: 0 }
@@ -580,11 +655,14 @@ export function runSpotlight(viewer: any, obj: SpotlightObject, opts: RunOptions
       playVoice?.play().catch(() => { /* no sound allowed: the text still runs */ })
     }
 
-    // Anything the visitor does to the view closes it (nothing tracks the view).
-    // Folded on a phone, looking around is allowed: the outline follows.
+    // Looking around folds it (it doesn't close): the panel steps aside and the
+    // outline follows the object, so something wider than the screen can be
+    // looked along. The label brings the panel back.
     const moved = () => {
       if (mini) { lastLook = performance.now(); trackRedraw?.(); return }
-      if (awayFromLanding()) dismiss('moved')
+      if (!awayFromLanding()) return
+      if (fold) fold(true)
+      else dismiss('moved')
     }
     on(viewer, 'position-updated', moved)
     on(viewer, 'zoom-updated', moved)

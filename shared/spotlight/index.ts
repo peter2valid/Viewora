@@ -10,6 +10,7 @@
 import type { PsvViewerHandle } from '~/shared/utils/viewerAdapters/psvAdapter'
 import { SPOTLIGHT_SCENES } from './scenes.generated'
 import './hint.css'
+import { SPOT_TEXT } from './strings'
 import type { SpotlightEndReason, SpotlightObject, SpotlightRun, SpotlightScene } from './types'
 
 export type { SpotlightObject, SpotlightScene } from './types'
@@ -27,6 +28,12 @@ export interface SpotlightHost {
    * one, say). Each drop is announced with SPOTLIGHT_RING_EVENT on window.
    */
   editRings?: boolean
+  /**
+   * "Ask about this": opens WhatsApp to the owner about the object. Absent (or
+   * returning false from canAsk) when the tour has no WhatsApp number.
+   */
+  ask?: (obj: SpotlightObject) => void
+  canAsk?: () => boolean
 }
 
 /** Fired on window when a ring is dropped in the editor: { sceneId, key, yaw, pitch } (radians). */
@@ -231,11 +238,21 @@ export function attachSpotlights(handle: PsvViewerHandle, host: SpotlightHost): 
     for (const o of objects) {
       if (o.obj.hint === false) continue
       const id = HINT_PREFIX + o.obj.id
+      // A label tag: a dot on the object and its name beside it, so visitors
+      // know what they'd open. The marker is the dot's box; the name hangs out of it.
       const el = document.createElement('button')
       el.type = 'button'
       el.className = 'vw-spot-hint' + (host.editRings ? ' vw-spot-hint--edit' : '')
-      el.setAttribute('aria-label', o.obj.title)
-      if (host.editRings) el.title = `${o.obj.title}: drag to move the ring, click to play`
+      el.setAttribute('aria-label', SPOT_TEXT.tagAria(o.obj.title))
+      const name = document.createElement('span')
+      name.className = 'vw-spot-hint__name'
+      name.setAttribute('aria-hidden', 'true')
+      name.textContent = o.obj.title
+      const dot = document.createElement('span')
+      dot.className = 'vw-spot-hint__dot'
+      dot.setAttribute('aria-hidden', 'true')
+      el.append(name, dot)
+      if (host.editRings) el.title = SPOT_TEXT.editTag(o.obj.title)
       // The panorama must not turn or click under the ring.
       const stop = (e: Event) => e.stopPropagation()
       let dragged = false
@@ -336,7 +353,8 @@ export function attachSpotlights(handle: PsvViewerHandle, host: SpotlightHost): 
       .then(({ runSpotlight }) => {
         if (opening !== token || destroyed) { voice?.removeAttribute('src'); end('cancelled'); return }
         opening = null
-        run = runSpotlight(viewer, o.obj, { voice, lite: host.lite(), onEnd: end, bottomInset: forced?.bottomInset })
+        const ask = host.ask && (host.canAsk?.() ?? true) ? () => host.ask!(o.obj) : undefined
+        run = runSpotlight(viewer, o.obj, { voice, lite: host.lite(), onEnd: end, bottomInset: forced?.bottomInset, ask })
       })
       .catch(() => {
         // The chunk didn't load (offline): nothing opened, nothing to undo.

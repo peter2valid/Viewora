@@ -1,11 +1,12 @@
-/* Object Spotlight hint ring: marks an object that opens a spotlight.
+/* Object Spotlight label tag: marks an object that opens a spotlight.
    Loaded with shared/spotlight/index.ts, so every viewer that attaches
    spotlights (the tour, the editor) has it. The effect's own styles load
    with its lazy chunk (spotlight.css).
 
-   A thick hollow ring in the hotspots' red (the floor pin's #e53935) that
-   breathes, with a halo spreading out from it so it catches the eye. Only
-   transform and opacity animate: the compositor does the work, no layout. */
+   A red dot sits on the object (the hotspots' red, the floor pin's #e53935)
+   with the object's name in a dark tag beside it, so a visitor knows what a
+   tap opens. The marker is the dot's 34 px box; the name hangs out to the
+   right. Only the dot's halo animates (transform and opacity). */
 .vw-spot-hint {
   --vw-spot-red: #e53935;
   position: relative;
@@ -16,50 +17,82 @@
   border-radius: 50%;
   background: none;
   cursor: pointer;
+  font: inherit;
+  color: #fff;
 }
-/* The ring: red, a touch lighter at the top, with a dark inner edge like a cut-out. */
+/* Larger tap area than the dot (48 px tall), covering the tag as well. */
 .vw-spot-hint::before {
   content: '';
   position: absolute;
-  inset: 3px;
-  border-radius: 50%;
-  border: 6px solid var(--vw-spot-red);
-  background: radial-gradient(circle, transparent 58%, rgba(0, 0, 0, 0.18) 60%, transparent 66%);
-  box-shadow:
-    inset 0 0 0 1px rgba(80, 0, 0, 0.45),
-    0 2px 8px rgba(0, 0, 0, 0.45);
-  animation: vw-spot-breathe 1.6s ease-in-out infinite;
+  left: -7px;
+  top: -7px;
+  bottom: -7px;
+  right: auto;
+  width: calc(100% + 14px);
 }
-/* The halo: a red ring spreading out and fading. */
-.vw-spot-hint::after {
+.vw-spot-hint__dot {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 14px;
+  height: 14px;
+  margin: -7px 0 0 -7px;
+  border-radius: 50%;
+  background: var(--vw-spot-red);
+  box-shadow: 0 0 0 2px #fff, 0 1px 4px rgba(0, 0, 0, 0.45);
+}
+/* One soft halo from the dot, every few seconds: enough to be noticed. */
+.vw-spot-hint__dot::after {
   content: '';
   position: absolute;
-  inset: 3px;
+  inset: -2px;
   border-radius: 50%;
-  border: 3px solid var(--vw-spot-red);
+  border: 2px solid var(--vw-spot-red);
   opacity: 0;
-  animation: vw-spot-halo 1.6s ease-out infinite;
+  animation: vw-spot-halo 2.8s ease-out infinite;
   pointer-events: none;
 }
-@keyframes vw-spot-breathe {
-  0%, 100% { transform: scale(1); }
-  50%      { transform: scale(1.12); }
+.vw-spot-hint__name {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  height: 28px;
+  margin-top: -14px;
+  display: flex;
+  align-items: center;
+  max-width: 180px;
+  padding: 0 11px 0 17px;
+  border-radius: 0 999px 999px 0;
+  background: rgba(5, 11, 19, 0.8);
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 1;
+  letter-spacing: 0.005em;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  box-sizing: border-box;
+}
+.vw-spot-hint:hover .vw-spot-hint__name { background: rgba(5, 11, 19, 0.92); }
+.vw-spot-hint:active .vw-spot-hint__dot { transform: scale(0.9); }
+.vw-spot-hint:focus-visible { outline: none; }
+.vw-spot-hint:focus-visible .vw-spot-hint__name { outline: 2px solid #fff; outline-offset: 2px; }
+@media (max-width: 480px) {
+  .vw-spot-hint__name { max-width: 172px; font-size: 12px; }
 }
 @keyframes vw-spot-halo {
-  0%   { transform: scale(1);    opacity: 0.85; }
-  80%  { transform: scale(1.9);  opacity: 0; }
-  100% { transform: scale(1.9);  opacity: 0; }
+  0%   { transform: scale(1);   opacity: 0.8; }
+  45%  { transform: scale(2.4); opacity: 0; }
+  100% { transform: scale(2.4); opacity: 0; }
 }
-.vw-spot-hint:hover::before { border-color: #f0524f; }
 @media (prefers-reduced-motion: reduce) {
-  .vw-spot-hint::before { animation: none; }
-  .vw-spot-hint::after { animation: none; opacity: 0; }
+  .vw-spot-hint__dot::after { animation: none; }
 }
+.device-tier-low .vw-spot-hint__dot::after { animation: none; }
 /* Editor: grab it and drag it somewhere clearer. */
 .vw-spot-hint--edit { cursor: grab; touch-action: none; }
 .vw-spot-hint--edit.is-dragging { cursor: grabbing; }
-.vw-spot-hint--edit.is-dragging::before,
-.vw-spot-hint--edit.is-dragging::after { animation: none; }
-.vw-spot-hint--edit.is-dragging::before { transform: scale(1.15); }
+.vw-spot-hint--edit.is-dragging .vw-spot-hint__dot::after { animation: none; }
+.vw-spot-hint--edit.is-dragging .vw-spot-hint__dot { transform: scale(1.15); }
 /* Hidden while its spotlight is open (the outline marks the object then). */
 .vw-spot-on .vw-spot-hint { visibility: hidden; }
