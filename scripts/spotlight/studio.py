@@ -42,7 +42,9 @@ APP = os.environ.get("VIEWORA_APP", "https://app.viewora.software").rstrip("/")
 UA = "viewora-spotlight-studio/1.0"
 PANO_W = 4096                      # the flat panorama you pick the object on
 SPHERE_W = 8192                    # the 360 view you click dots and areas on (sharp when zoomed)
-VENDOR = sp.APP / "node_modules"   # the tour's own viewer, served to the page
+# The tour's own 360 viewer, served to the page: from the app's node_modules,
+# or from vendor/ next to this file in the stand-alone pack (pack-studio.sh).
+VENDOR = sp.HERE / "vendor" if (sp.HERE / "vendor").is_dir() else sp.APP / "node_modules"
 VENDOR_OK = ("three/build/", "@photo-sphere-viewer/core/", "@photo-sphere-viewer/markers-plugin/")
 CONN_FILE = sp.CACHE / "studio-connection.json"
 VOICE_DIR = sp.CACHE / "studio-voices"

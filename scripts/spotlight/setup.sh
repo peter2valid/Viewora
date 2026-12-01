@@ -15,7 +15,7 @@ command -v espeak-ng >/dev/null || need+=(espeak-ng)
 if [ ${#need[@]} -gt 0 ]; then
   echo "Installing ${need[*]} (system packages)…"
   if command -v dnf >/dev/null; then sudo dnf install -y "${need[@]}"
-  elif command -v apt-get >/dev/null; then sudo apt-get install -y "${need[@]}"
+  elif command -v apt-get >/dev/null; then sudo apt-get update && sudo apt-get install -y "${need[@]}"
   elif command -v brew >/dev/null; then brew install "${need[@]}"
   else echo "Install ${need[*]} yourself, then run this again."; exit 1; fi
 fi

@@ -1,0 +1,67 @@
+SPOTLIGHT STUDIO (Windows)
+==========================
+
+Adds Object Spotlights to Viewora tours: click an object in a 360 photo, the
+AI traces its outline, you type the text, and it is recorded and published
+to the tour. The AI runs on this computer.
+
+Needs: Windows 10 (version 2004 or newer) or Windows 11, about 6 GB free
+disk space, 8 GB of memory or more, and an internet connection.
+
+
+ONE-TIME SETUP
+--------------
+1. Unzip this whole folder somewhere, e.g. Documents.
+   (Right-click the zip > Extract All. Don't run the files from inside the zip.)
+
+2. Double-click "Install Spotlight Studio".
+
+   - The first time, it installs Ubuntu (WSL) and asks for permission.
+     Restart the computer when it's done, open "Ubuntu" from the Start menu
+     once, and pick a username and password (the password stays hidden as you
+     type it). Then double-click "Install Spotlight Studio" again.
+
+   - The second run installs the AI tools: about 3 GB, 10-20 minutes. Ubuntu
+     asks for the password you just chose. Leave the window open until it
+     says "All set".
+
+
+EVERY TIME
+----------
+1. Double-click "Start Spotlight Studio". The Studio opens in your browser
+   (http://127.0.0.1:8765). Keep the black window open while you work.
+
+2. The first time only: press "Connect to Viewora". Viewora opens in the
+   browser: sign in with the Viewora account Cosmas gives you and press
+   Allow. This lasts 90 days.
+
+3. Pick a tour, then a scene. Click the object: the outline is traced by
+   itself (10-20 s; the very first one also downloads the AI, so give it a
+   few minutes).
+
+4. Fix the outline if needed:
+   - Something missing? Click on it.
+   - Took too much? Right-click (or Shift-click) what isn't part of it.
+   - "Draw an area" for things that aren't one object (a parking bay, a
+     stretch of wall): click the corners, then the first corner again.
+
+5. Type the tag, title and lines, pick a voice, and press
+   "Publish & record voice". It's live on the tour.
+
+To stop: close the black window.
+
+
+UPDATES
+-------
+When Cosmas sends a newer zip: unzip it and double-click
+"Install Spotlight Studio" again. It's quick the second time.
+
+
+IF SOMETHING GOES WRONG
+-----------------------
+- The browser says the page can't be reached: wait a few seconds and
+  refresh. The Studio is still starting.
+- After Allow, the browser says the page can't be reached: check the black
+  window is still open (start the Studio again if not), go back to
+  http://127.0.0.1:8765 and press "Connect to Viewora" again.
+- Anything else: send a photo of the black window to Cosmas.
