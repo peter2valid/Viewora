@@ -42,6 +42,8 @@
           :share-url="shareUrl"
           :is-embed="true"
           :track-visits="true"
+          :powered-by="!space.branding_enabled"
+          :powered-by-href="watermarkUrl"
           @chrome-toggle="chromeHidden = $event"
           @loaded="announceFirstFrame"
         />
@@ -87,8 +89,9 @@
         </div>
       </div>
 
-      <!-- Watermark -->
-      <a v-if="!space.branding_enabled" :href="watermarkUrl" @click="trackWatermarkClick" target="_blank" rel="noopener" class="embed-watermark" title="Viewora Virtual Tour Software">
+      <!-- Watermark: the photo gallery only (the 360 viewer shows its own
+           "Powered by Viewora" badge). -->
+      <a v-if="!space.branding_enabled && !tour?.scenes?.length" :href="watermarkUrl" @click="trackWatermarkClick" target="_blank" rel="noopener" class="embed-watermark" title="Viewora Virtual Tour Software">
         Viewora
       </a>
     </template>

@@ -470,6 +470,22 @@
     </Transition>
 
     <!-- Floating CTA button (bottom-left, always above dock) -->
+    <!-- "Powered by Viewora": the lowest item of the bottom-left column (see
+         measureDockLift). Phones show the globe and name only. -->
+    <a
+      v-if="props.poweredBy && !props.hideOwnChrome"
+      :href="props.poweredByHref || 'https://viewora.software'"
+      class="vo-powered"
+      target="_blank"
+      rel="noopener"
+      aria-label="Powered by Viewora. Opens viewora.software"
+      @click.stop="onPoweredByClick"
+    >
+      <span class="vo-powered__by" aria-hidden="true">Powered by</span>
+      <img src="/globe-icon-160.png" width="18" height="18" alt="" class="vo-powered__globe" aria-hidden="true" />
+      <span class="vo-powered__name" aria-hidden="true">Viewora</span>
+    </a>
+
     <Transition name="viewer-cta-fade">
       <a
         v-if="ctaEnabled && !chromeHidden && !props.hideOwnChrome"
@@ -927,6 +943,10 @@ const props = defineProps<{
   // Public tour pages: report what visitors do (guided visits, areas,
   // directions, photos seen) to the owner's dashboard. Tours with guided visits only.
   trackVisits?: boolean
+  // "Powered by Viewora" badge, bottom left (pages pass it for every tour
+  // that isn't white-label) and where it links (with the page's UTM tags).
+  poweredBy?: boolean
+  poweredByHref?: string
 }>()
 
 const img = useImage()
@@ -1393,8 +1413,8 @@ function browseDockFloor(floorId: string) {
 // position, which slides while the dock animates open/closed).
 const dockTabsOnScreen = computed(() =>
   dockFloors.value.length > 0 && !dockCollapsed.value && sceneCount.value > 0 && !chromeHidden.value && !props.hideOwnChrome)
-type DockLift = { map: number | null; cta: number | null; wa: number | null; rail: number | null; railTight: boolean; intro: number | null }
-const NO_LIFT: DockLift = { map: null, cta: null, wa: null, rail: null, railTight: false, intro: null }
+type DockLift = { map: number | null; cta: number | null; wa: number | null; rail: number | null; railTight: boolean; intro: number | null; powered: number | null }
+const NO_LIFT: DockLift = { map: null, cta: null, wa: null, rail: null, railTight: false, intro: null, powered: null }
 const dockLift = ref<DockLift>({ ...NO_LIFT })
 const dockLiftStyle = computed(() => ({
   ...(dockLift.value.intro !== null ? { '--vt-intro-bottom': `${dockLift.value.intro}px` } : {}),
@@ -1402,7 +1422,12 @@ const dockLiftStyle = computed(() => ({
   ...(dockLift.value.cta !== null ? { '--viewer-cta-bottom': `${dockLift.value.cta}px` } : {}),
   ...(dockLift.value.wa !== null ? { '--viewer-wa-bottom': `${dockLift.value.wa}px` } : {}),
   ...(dockLift.value.rail !== null ? { '--viewer-rail-bottom': `${dockLift.value.rail}px` } : {}),
+  ...(dockLift.value.powered !== null ? { '--viewer-powered-bottom': `${dockLift.value.powered}px` } : {}),
 }))
+
+function onPoweredByClick() {
+  $posthog?.capture('powered_by_click', { space_id: (props.tour?.space as any)?.id })
+}
 const DOCK_GAP_PX = 12
 const EDGE_GAP_PX = 16        // phone left column with nothing under it
 const TOP_RESERVED_PX = 110   // branding block, top left (when it can't be measured)
@@ -1451,6 +1476,9 @@ function measureDockLift() {
 
   const cta = root.querySelector('.viewer-cta-btn') as HTMLElement | null
   const wa = root.querySelector('.viewer-contact') as HTMLElement | null
+  // "Powered by Viewora": the lowest item on the left; everything else stacks above it.
+  const powered = root.querySelector('.vo-powered') as HTMLElement | null
+  let poweredBottom: number | null = null
   const hasMap = !!root.querySelector('.psv-map')
   const mapSize = floorMapSize(floorMapCompact.value)
   const mapRight = 10 + mapSize
@@ -1460,7 +1488,8 @@ function measureDockLift() {
   let mapBottom: number | null = null
   if (phone) {
     // Phones: one column, bottom-up, always stacked.
-    let y = underDock(0, Math.max(rightOf(cta), rightOf(wa), hasMap ? mapRight : 0)) ? clear + DOCK_GAP_PX : EDGE_GAP_PX
+    let y = underDock(0, Math.max(rightOf(powered), rightOf(cta), rightOf(wa), hasMap ? mapRight : 0)) ? clear + DOCK_GAP_PX : EDGE_GAP_PX
+    if (powered) { poweredBottom = y; y += powered.offsetHeight + DOCK_GAP_PX }
     if (cta) { ctaBottom = y; y += cta.offsetHeight + DOCK_GAP_PX }
     if (wa) {
       // Line the column's middle up with the rail's Guided Tour button, so the
@@ -1473,11 +1502,17 @@ function measureDockLift() {
   } else {
     // Larger screens: the CTA and map only move when the dock reaches them;
     // WhatsApp stays mid-left unless the map would come up under it.
+    // The badge sits in the corner unless the dock reaches it; the CTA and the
+    // map keep clear above it.
+    if (powered) poweredBottom = underDock(0, rightOf(powered)) ? clear + DOCK_GAP_PX : EDGE_GAP_PX
+    const poweredTop = powered && poweredBottom !== null ? poweredBottom + powered.offsetHeight : 0
     const liftCta = !!cta && underDock(0, rightOf(cta))
     if (liftCta) ctaBottom = clear + DOCK_GAP_PX
-    const ctaTop = liftCta && cta ? clear + DOCK_GAP_PX + cta.offsetHeight : 0
+    if (cta && powered) ctaBottom = Math.max(ctaBottom ?? 26, poweredTop + DOCK_GAP_PX)
+    const ctaTop = cta && ctaBottom !== null ? ctaBottom + cta.offsetHeight : 0
     const baseMapBottom = 96
     if (underDock(0, mapRight)) mapBottom = Math.max(baseMapBottom, clear + DOCK_GAP_PX, ctaTop + DOCK_GAP_PX)
+    if (hasMap && (ctaTop || poweredTop)) mapBottom = Math.max(mapBottom ?? baseMapBottom, ctaTop + DOCK_GAP_PX, poweredTop + DOCK_GAP_PX)
     if (wa && hasMap) {
       const mapTop = (mapBottom ?? baseMapBottom) + mapSize
       if (rootH / 2 - wa.offsetHeight / 2 < mapTop + DOCK_GAP_PX) waBottom = mapTop + DOCK_GAP_PX
@@ -1511,6 +1546,7 @@ function measureDockLift() {
     rail: railBottom,
     railTight,
     intro: obstacle && !dockCollapsed.value ? clear + DOCK_GAP_PX : null,
+    powered: poweredBottom,
   }
   floorMapCrowded.value = crowded
 }
@@ -5367,6 +5403,71 @@ watch(() => vtTransitioning.value, (loading) => {
   .scene-toast { font-size: 11px; padding: 6px 12px 6px 10px; top: 12px; }
   /* Long messages wrap instead of running off the screen. */
   .scene-toast { max-width: calc(100% - 24px); box-sizing: border-box; white-space: normal; text-align: center; }
+}
+
+/* ── "Powered by Viewora" badge ───────────────────────────
+   Bottom left, the lowest item of the left column (measureDockLift lifts it
+   above the dock when the dock reaches it). A small mono "POWERED BY" and the
+   wordmark in heavy, tight Inter: both fonts are already the app's own. Phones
+   drop the "Powered by" and keep the globe and name. */
+.vo-powered {
+  position: absolute;
+  left: calc(16px + env(safe-area-inset-left, 0px));
+  bottom: var(--viewer-powered-bottom, calc(16px + env(safe-area-inset-bottom, 0px)));
+  z-index: 34;
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  height: 32px;
+  padding: 0 12px 0 11px;
+  border-radius: 999px;
+  background: rgba(8, 10, 16, 0.62);
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  color: #fff;
+  text-decoration: none;
+  line-height: 1;
+  -webkit-tap-highlight-color: transparent;
+  transition: background-color 150ms ease, opacity 150ms ease, transform 100ms ease;
+}
+.vo-powered:hover { background: rgba(8, 10, 16, 0.82); }
+.vo-powered:active { transform: scale(0.97); }
+.vo-powered:focus-visible { outline: 2px solid #fff; outline-offset: 2px; }
+.vo-powered__by {
+  font-family: ui-monospace, 'JetBrains Mono', SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 9.5px;
+  font-weight: 500;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  color: rgba(255, 255, 255, 0.62);
+}
+.vo-powered__globe { width: 18px; height: 18px; flex-shrink: 0; margin-left: 1px; }
+.vo-powered__name {
+  font-family: var(--font-display, 'Inter', system-ui, sans-serif);
+  font-size: 15px;
+  font-weight: 800;
+  letter-spacing: -0.035em;
+}
+/* A 48 px tap area round the smaller pill. */
+.vo-powered::before { content: ''; position: absolute; inset: -8px -4px; }
+.public-viewer--chrome-hidden .vo-powered,
+.public-viewer--vr .vo-powered { opacity: 0; pointer-events: none; }
+@media (max-width: 640px) {
+  .vo-powered { height: 28px; gap: 5px; padding: 0 10px 0 8px; left: calc(12px + env(safe-area-inset-left, 0px)); }
+  .vo-powered__by { display: none; }
+  .vo-powered__globe { width: 16px; height: 16px; }
+  .vo-powered__name { font-size: 13px; }
+}
+/* Tours with an area list down the left (AreaRail): keep right of it. */
+@media (min-width: 901px) and (min-height: 521px) {
+  :global(:root[data-area-rail] .vo-powered) { left: 176px; }
+}
+/* Short landscape phones: as small as it goes. */
+@media (max-height: 420px) {
+  .vo-powered { height: 26px; }
+  .vo-powered__by { display: none; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .vo-powered { transition: none; }
 }
 
 /* ── Floating CTA button ──────────────────────────────── */

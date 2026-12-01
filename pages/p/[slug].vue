@@ -52,33 +52,15 @@
         :tour="tour"
         :share-url="shareUrl"
         :track-visits="true"
+        :powered-by="!tour.space?.branding_enabled"
+        :powered-by-href="watermarkUrl"
         @chrome-toggle="viewerChromeHidden = $event"
         @loaded="viewerLoaded = true"
       />
 
-      <!-- Free/Standard tier: Viewora branding -->
-      <a
-        v-if="!hasBrandingDetails && !viewerChromeHidden"
-        :href="watermarkUrl"
-        @click="trackWatermarkClick"
-        target="_blank"
-        rel="noopener"
-        class="viewora-free-brand"
-        aria-label="Viewora Virtual Tours - Visit our website"
-        title="Viewora Virtual Tours"
-      >
-        <NuxtImg
-          src="/globe-icon-160.png"
-          width="76"
-          height="76"
-          class="viewora-free-brand__logo"
-          alt="Viewora Virtual Tour Software Logo"
-        />
-        <span class="viewora-free-brand__name">Viewora Virtual Tours</span>
-      </a>
-
-      <!-- Premium tier: User's custom branding -->
-      <div v-else-if="!viewerChromeHidden" class="brand-card" :class="{ 'brand-card--intro': !viewerLoaded }" aria-label="Tour branding">
+      <!-- The owner's branding, top left. Viewora's own credit is the small
+           "Powered by Viewora" badge inside the viewer (bottom left). -->
+      <div v-if="hasBrandingDetails && !viewerChromeHidden" class="brand-card" :class="{ 'brand-card--intro': !viewerLoaded }" aria-label="Tour branding">
         <NuxtImg
           v-if="tour.space?.logo_url"
           :src="tour.space.logo_url"
@@ -135,15 +117,6 @@ const watermarkUrl = computed(() => {
   return `${cleanBase}/?utm_source=viewer&utm_medium=watermark&utm_campaign=platform_branding`
 })
 
-function trackWatermarkClick() {
-  if (typeof window !== 'undefined' && (window as any).gtag) {
-    (window as any).gtag('event', 'click', {
-      event_category: 'outbound',
-      event_label: watermarkUrl.value,
-      transport_type: 'beacon'
-    })
-  }
-}
 const requestURL = useRequestURL()
 const slug = route.params.slug as string
 
@@ -919,34 +892,6 @@ useHead(computed(() => {
   margin: 0;
 }
 
-.viewora-free-brand {
-  position: fixed;
-  top: 20px;
-  left: 20px;
-  z-index: 30;
-  display: flex;
-  align-items: center;
-  gap: 0px;
-  padding: 0;
-  background: transparent;
-  border: none;
-  backdrop-filter: none;
-  -webkit-backdrop-filter: none;
-  border-radius: 0;
-  color: #ffffff;
-  text-decoration: none;
-  font-family: 'Inter', -apple-system, sans-serif;
-  box-shadow: none;
-  pointer-events: auto;
-  transition: opacity 150ms ease, transform 150ms ease;
-  filter: drop-shadow(0 2px 4px rgba(0, 0, 0, 0.6));
-}
-
-.viewora-free-brand:hover {
-  opacity: 0.8;
-  transform: translateY(-1px);
-}
-
 /* Phones: the viewer's 360° / Photos switch takes the top-right corner. */
 @media (max-width: 640px) {
   .owner-edit-fab.owner-edit-fab--below-switch { top: 62px; right: 12px; }
@@ -974,35 +919,15 @@ useHead(computed(() => {
 }
 .owner-edit-fab:hover { opacity: 0.85; transform: translateY(-1px); }
 
-.viewora-free-brand__logo {
-  width: 76px;
-  height: 76px;
-  object-fit: contain;
-  margin-top: 3px;
-  margin-left: -15px;
-  margin-right: -12px;
-}
-
-.viewora-free-brand__name {
-  font-size: 1.25rem; /* 20px */
-  font-weight: 900;
-  letter-spacing: -0.05em;
-  color: #ffffff;
-  line-height: 1;
-}
-
 /* Hospital tours: the list of areas runs down the left (components/viewer/AreaRail.vue). */
 @media (min-width: 901px) and (min-height: 521px) {
   :root[data-area-rail] .brand-card,
-  :root[data-area-rail] .viewora-free-brand,
   :root[data-area-rail] .embed-watermark { left: 176px; }
 }
 /* Phones: a viewer button top right (Areas, Guided visit) sets
    --brand-clear-right to the width it takes (useBesideBrandHeading), so the
    brand keeps left of it and wraps. Unset, nothing changes. */
-.viewora-free-brand { max-width: calc(100vw - 20px - var(--brand-clear-right, 0px)); }
 .brand-card { max-width: min(200px, calc(100vw - 20px - var(--brand-clear-right, 0px))); }
-.viewora-free-brand__name { min-width: 0; line-height: 1.1; }
 
 /* Phones: logo and name only. Phone, email and the description are one tap away
    (WhatsApp / enquiry), and five lines over the photo crowded the tour. */

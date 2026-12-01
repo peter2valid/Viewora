@@ -59,29 +59,12 @@
       <LazyViewerPsvViewer
         :tour="tour"
         :share-url="shareUrl"
+        :powered-by="!tour.space?.branding_enabled"
+        :powered-by-href="marketingUrl || 'https://viewora.software/'"
       />
 
-      <!-- Free/Standard tier: Viewora branding -->
-      <a
-        v-if="!hasBrandingDetails"
-        :href="marketingUrl || 'https://viewora.software/'"
-        target="_blank"
-        rel="noopener noreferrer"
-        class="viewora-free-brand"
-        aria-label="Visit Viewora"
-      >
-        <NuxtImg
-          src="/globe-icon-160.png"
-          width="76"
-          height="76"
-          class="viewora-free-brand__logo"
-          alt=""
-        />
-        <span class="viewora-free-brand__name">Viewora</span>
-      </a>
-
-      <!-- Premium tier: User's custom branding -->
-      <div v-else class="brand-card" aria-label="Tour branding">
+      <!-- The owner's branding, top left; Viewora's credit is the viewer's badge. -->
+      <div v-if="hasBrandingDetails" class="brand-card" aria-label="Tour branding">
         <NuxtImg
           v-if="tour.space?.logo_url"
           :src="tour.space.logo_url"
@@ -150,17 +133,6 @@
             </svg>
             Use hotspots or scene dock to navigate
           </div>
-
-          <!-- Viewora watermark -->
-          <a
-            :href="marketingUrl"
-            target="_blank"
-            rel="noopener noreferrer"
-            class="preview-watermark"
-            aria-label="Powered by Viewora"
-          >
-            Powered by <strong>Viewora</strong>
-          </a>
         </div>
       </div>
 
@@ -599,11 +571,13 @@ useHead({
   pointer-events: none;
 }
 
+/* The hint sits right: the viewer's "Powered by Viewora" badge is bottom left.
+   Nothing here is clickable, so taps go through to the viewer. */
 .preview-bottombar__inner {
   display: flex;
   align-items: center;
-  justify-content: space-between;
-  pointer-events: auto;
+  justify-content: flex-end;
+  pointer-events: none;
 }
 
 .preview-scene-chip {
@@ -619,28 +593,6 @@ useHead({
   font-weight: 600;
   backdrop-filter: blur(8px);
   letter-spacing: 0.02em;
-}
-
-.preview-watermark {
-  font-size: 10px;
-  font-weight: 500;
-  color: rgba(255,255,255,0.3);
-  text-decoration: none;
-  letter-spacing: 0.04em;
-  transition: color 0.15s ease;
-}
-
-.preview-watermark strong {
-  font-weight: 800;
-  color: rgba(255,255,255,0.5);
-}
-
-.preview-watermark:hover {
-  color: rgba(255,255,255,0.6);
-}
-
-.preview-watermark:hover strong {
-  color: rgba(255,255,255,0.8);
 }
 
 /* ── Brand card (top-left of viewer) ───────────────────── */
@@ -701,51 +653,6 @@ useHead({
   text-shadow: 0 1px 6px rgba(0,0,0,0.7);
   line-height: 1.4;
   margin: 0;
-}
-
-.viewora-free-brand {
-  position: fixed;
-  top: 20px;
-  left: 20px;
-  z-index: 30;
-  display: flex;
-  align-items: center;
-  gap: 0px;
-  padding: 0;
-  background: transparent;
-  border: none;
-  backdrop-filter: none;
-  -webkit-backdrop-filter: none;
-  border-radius: 0;
-  color: #ffffff;
-  text-decoration: none;
-  font-family: 'Inter', -apple-system, sans-serif;
-  box-shadow: none;
-  pointer-events: auto;
-  transition: opacity 150ms ease, transform 150ms ease;
-  filter: drop-shadow(0 2px 4px rgba(0, 0, 0, 0.6));
-}
-
-.viewora-free-brand:hover {
-  opacity: 0.8;
-  transform: translateY(-1px);
-}
-
-.viewora-free-brand__logo {
-  width: 76px;
-  height: 76px;
-  object-fit: contain;
-  margin-top: 3px;
-  margin-left: -15px;
-  margin-right: -12px;
-}
-
-.viewora-free-brand__name {
-  font-size: 1.25rem; /* 20px */
-  font-weight: 900;
-  letter-spacing: -0.05em;
-  color: #ffffff;
-  line-height: 1;
 }
 
 /* Phones: logo and name only. Phone, email and the description are one tap away
