@@ -2,6 +2,7 @@ import { EquirectangularTilesAdapter } from '@photo-sphere-viewer/equirectangula
 import { utils } from '@photo-sphere-viewer/core'
 import { MeshBasicMaterial } from 'three'
 import { buildDenseSphere, disposeDenseSphere, mirrorPieceUvs, sphereDetail, type DenseSphere } from './sphereDetail'
+import { TILE_ANISOTROPY } from './tileLevel'
 
 /**
  * EquirectangularTilesAdapter that never paints one scene's tiles onto another
@@ -321,6 +322,11 @@ export class SceneSafeTilesAdapter extends EquirectangularTilesAdapter {
       // @ts-ignore
       const mipmaps = this.config.antialias && tile.config.level > 0
       const texture = utils.createTexture(source, mipmaps)
+      if (mipmaps) {
+        // PSV sets 2×; floors and ceilings are seen at a slant, where more helps.
+        const max = viewer.renderer?.renderer?.capabilities?.getMaxAnisotropy?.() ?? 1
+        texture.anisotropy = Math.max(texture.anisotropy, Math.min(TILE_ANISOTROPY, max))
+      }
       if (bitmap) {
         // WebGL ignores UNPACK_FLIP_Y for bitmaps: they were flipped when created.
         texture.flipY = false

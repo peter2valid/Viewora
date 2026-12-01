@@ -13,6 +13,7 @@ import {
 } from './motionControls'
 import { VirtualTourPlugin } from '@photo-sphere-viewer/virtual-tour-plugin'
 import { SceneSafeTilesAdapter } from './SceneSafeTilesAdapter'
+import { tileLevelSizeScale } from './tileLevel'
 import {
   KtxEquirectangularTilesAdapter,
   initKtx2Loader,
@@ -1023,6 +1024,20 @@ export interface InitViewerOptions {
 
 const MEDIUM_TILE_WIDTH = 4096
 
+function isCoarsePointer(): boolean {
+  return typeof window !== 'undefined' && window.matchMedia('(pointer: coarse)').matches
+}
+
+/**
+ * Mipmaps (+ anisotropic filtering) on the full-resolution tile level. Desktops
+ * show that level at the default zoom, where the centre of the view is shrunk
+ * several times; without mipmaps fine detail (gates, railings, paving) shimmers.
+ * Costs ~33% more GPU memory per full-res tile, so phones/tablets stay off.
+ */
+function wantsTileMipmaps(): boolean {
+  return !isCoarsePointer()
+}
+
 /**
  * Render at a lower resolution while the user drags or zooms, sharp again 200 ms
  * after the view settles (maps and games do the same). Fewer pixels to shade and
@@ -1085,14 +1100,14 @@ function installDynamicResolution(viewer: any, baseRatio: number): () => void {
  * PSV picks the tile level by comparing it with the viewer size in CSS pixels,
  * but the canvas renders at up to 2× that (setPixelRatio), so on Retina screens
  * the default view stayed on medium tiles stretched ~2×. On desktop/laptop this
- * makes the level check count real pixels, so the full-res level is used whenever
- * the screen can show it. Phones/tablets keep the CSS-pixel check (full-res only
- * once zoomed in): PSV never unloads tiles within a scene, and panning the whole
- * sphere at full-res would hold the entire panorama (~280 MB at 12K) in shared
- * GPU memory.
+ * makes the level check count real pixels plus headroom for the stretched edges
+ * of the view (tileLevel.ts), so the full-res level is used at the default zoom.
+ * Phones/tablets keep the CSS-pixel check (full-res only once zoomed in): PSV
+ * never unloads tiles within a scene, and panning the whole sphere at full-res
+ * would hold the entire panorama (~280 MB at 12K) in shared GPU memory.
  */
 function useDevicePixelsForTileLevels(viewer: any): void {
-  if (window.matchMedia('(pointer: coarse)').matches) return
+  if (isCoarsePointer()) return
   const adapter = viewer.adapter
   // __refresh is a PSV implementation detail (computes visible tiles + level)
   const refresh = adapter?.__refresh
@@ -1101,8 +1116,9 @@ function useDevicePixelsForTileLevels(viewer: any): void {
     const size = viewer.state.size
     // Base ratio: the drag-time resolution drop (installDynamicResolution) must not change the tile level.
     const ratio = viewer.__baseRatio ?? viewer.renderer.renderer.getPixelRatio()
-    if (!size || ratio <= 1) return refresh.call(this)
-    viewer.state.size = { width: size.width * ratio, height: size.height * ratio }
+    const scale = tileLevelSizeScale(ratio, false)
+    if (!size || scale <= 1) return refresh.call(this)
+    viewer.state.size = { width: size.width * scale, height: size.height * scale }
     try { return refresh.call(this) } finally { viewer.state.size = size }
   }
 }
@@ -1271,7 +1287,7 @@ export async function initViewer(
 
   const viewer: any = new Viewer({
     container,
-    adapter: [SceneSafeTilesAdapter, { resolution: sphereResolution(), baseBlur: false, antialias: false }] as any,
+    adapter: [SceneSafeTilesAdapter, { resolution: sphereResolution(), baseBlur: false, antialias: wantsTileMipmaps() }] as any,
     panorama: buildPanorama(scene, resolvedPerformanceMode),
     defaultYaw: scene.settings.yaw_default,
     defaultPitch: scene.settings.pitch_default,
@@ -1998,7 +2014,7 @@ export async function initVirtualTourViewer(
   const adapterClass = ktx2Available ? KtxEquirectangularTilesAdapter : SceneSafeTilesAdapter
   const viewer: any = new Viewer({
     container,
-    adapter: [adapterClass, { resolution: sphereResolution(), baseBlur: false, antialias: false }] as any,
+    adapter: [adapterClass, { resolution: sphereResolution(), baseBlur: false, antialias: wantsTileMipmaps() }] as any,
     defaultYaw: startScene.settings.yaw_default,
     defaultPitch: startScene.settings.pitch_default,
     defaultZoomLvl: 0,
