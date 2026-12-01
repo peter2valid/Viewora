@@ -87,7 +87,10 @@ export function attachGroundArrows(
   ensureStyle()
 
   const root = document.createElement('div')
-  root.className = 'vo-ga vo-ga--hidden'
+  // psv--capture-event: PSV ignores mousedown/touchstart in here. Otherwise it
+  // starts a press on touchstart and calls preventDefault() on touchend, which
+  // cancels the tap's click on phones, so the arrows did nothing when tapped.
+  root.className = 'vo-ga vo-ga--hidden psv--capture-event'
   root.setAttribute('role', 'group')
   root.setAttribute('aria-label', 'Walk to a nearby spot')
   const plane = document.createElement('div')
@@ -136,7 +139,10 @@ export function attachGroundArrows(
         if (!opts.isBlocked()) opts.onWalk(link.targetSceneId, link.yaw)
       })
       // Keep PSV from starting a drag (and the floor cursor from clicking) under the arrow.
-      btn.addEventListener('pointerdown', e => e.stopPropagation())
+      const stop = (e: Event) => e.stopPropagation()
+      btn.addEventListener('pointerdown', stop)
+      btn.addEventListener('mousedown', stop)
+      btn.addEventListener('touchstart', stop, { passive: true })
       btn.addEventListener('mouseenter', () => { hovered = link; showLabel() })
       btn.addEventListener('mouseleave', () => { if (hovered === link) hovered = null; showLabel() })
       btn.addEventListener('focus', () => { hovered = link; showLabel() })
