@@ -1440,6 +1440,14 @@ function onPoweredByClick() {
 const DOCK_GAP_PX = 12
 const EDGE_GAP_PX = 16        // phone left column with nothing under it
 const RAIL_BADGE_GAP_PX = 10  // control rail above the "Powered by" badge
+// Where "Powered by" sits centred under the dock instead of in the right
+// column: phones held either way (narrow, or short with a touch screen).
+// Must match the @media rule on .vo-powered in the styles below. Read live,
+// so turning the phone round can't leave a stale answer behind.
+const BADGE_UNDER_DOCK_MQ = '(max-width: 640px), (pointer: coarse) and (max-height: 500px)'
+function badgeUnderDock(): boolean {
+  return typeof window !== 'undefined' && !!window.matchMedia?.(BADGE_UNDER_DOCK_MQ).matches
+}
 const TOP_RESERVED_PX = 110   // branding block, top left (when it can't be measured)
 let railNaturalH = 0          // control rail height at full button size
 
@@ -1502,8 +1510,10 @@ function measureDockLift() {
   // This keeps the badge clear of both the dock and mobile browser chrome.
   const powered = root.querySelector('.vo-powered') as HTMLElement | null
   let poweredBottom: number | null = null
-  // Phones: the badge sits centred under the dock (CSS), out of the right column.
-  if (powered && !phone) {
+  // Phones: the badge sits centred under the dock (CSS) and never moves; it
+  // is out of the right column, so nothing here measures or lifts it.
+  const badgeFixed = badgeUnderDock()
+  if (powered && !badgeFixed) {
     const pr = powered.getBoundingClientRect()
     const phoneDockOpen = phone && !!obstacle && !dockCollapsed.value
     poweredBottom = phoneDockOpen || underDock(pr.left - rootRect.left, pr.right - rootRect.left)
@@ -5551,11 +5561,16 @@ watch(() => vtTransitioning.value, (loading) => {
   .vo-powered__globe { width: 15px; height: 15px; }
   .vo-powered__name { font-size: 15px; }
 }
-/* Phones: centred at the very bottom, under the dock. The dock moves up by
-   the badge's height plus a gap, so neither crowds the other. */
-@media (max-width: 640px) {
+/* Phones: centred at the very bottom, under the dock, and it never moves.
+   The dock (open or folded) moves up by the badge's height plus a gap, so
+   neither crowds the other. Same query as BADGE_UNDER_DOCK_MQ in the script:
+   narrow screens, and phones on their side (short, touch). */
+@media (max-width: 640px), (pointer: coarse) and (max-height: 500px) {
   .public-viewer--powered :deep(.glass-dock-container),
   .public-viewer--powered :deep(.glass-dock-expand-trigger) { bottom: calc(40px + env(safe-area-inset-bottom, 0px)) !important; }
+  /* Folding: a short drop and fade that stops above the badge, instead of
+     sliding the whole dock off screen across it. */
+  .public-viewer--powered :deep(.glass-dock-container--collapsed) { transform: translate(-50%, 12px) !important; }
   .vo-powered {
     right: auto;
     left: 50%;
