@@ -343,7 +343,7 @@
         </button>
 
         <template v-if="isPhone">
-          <button v-if="fullscreenUseful" role="menuitem" class="viewer-rail__btn" type="button" aria-label="Fullscreen" @click.stop="toggleFullscreen">
+          <button v-if="fullscreenUseful && !fullscreenInRail" role="menuitem" class="viewer-rail__btn" type="button" aria-label="Fullscreen" @click.stop="toggleFullscreen">
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 3H3v5" /><path d="M16 3h5v5" /><path d="M21 16v5h-5" /><path d="M3 16v5h5" /></svg>
             <span class="viewer-rail__label">Fullscreen</span>
           </button>
@@ -355,8 +355,10 @@
         </div>
       </template>
 
-      <!-- Fullscreen — always visible on desktop and in compact embed mode; phones: in the ⋯ menu -->
-      <button v-if="!isPhone || compactNavActive" class="viewer-rail__btn" type="button" aria-label="Fullscreen" data-tooltip="Fullscreen" @click.stop="toggleFullscreen">
+      <!-- Fullscreen — always visible on desktop, in compact embed mode and in
+           any embed (phones: third, under Share and ⋯); a phone on the tour
+           page has it in the ⋯ menu -->
+      <button v-if="fullscreenInRail" class="viewer-rail__btn" type="button" aria-label="Fullscreen" data-tooltip="Fullscreen" @click.stop="toggleFullscreen">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
           <path d="M8 3H3v5" />
           <path d="M16 3h5v5" />
@@ -803,7 +805,7 @@
       :sortable="false"
       :bottom-px="20"
       :edge-inset-px="16"
-      :max-strip-vw="80"
+      :max-strip-vw="dockMaxStripVw"
       :max-strip-px="860"
       :max-scale="1.4"
       :sigma-px="80"
@@ -1425,6 +1427,10 @@ const dockTabsOnScreen = computed(() =>
 type DockLift = { map: number | null; cta: number | null; wa: number | null; rail: number | null; railTight: boolean; intro: number | null; powered: number | null }
 const NO_LIFT: DockLift = { map: null, cta: null, wa: null, rail: null, railTight: false, intro: null, powered: null }
 const dockLift = ref<DockLift>({ ...NO_LIFT })
+/** The dock's strip width cap (vw). Larger screens narrow it so the dock stops
+ *  short of the bottom-right "Powered by" badge (measureDockLift). */
+const DOCK_STRIP_VW = 80
+const dockMaxStripVw = ref(DOCK_STRIP_VW)
 const dockLiftStyle = computed(() => ({
   ...(dockLift.value.intro !== null ? { '--vt-intro-bottom': `${dockLift.value.intro}px` } : {}),
   ...(dockLift.value.map !== null ? { '--fp-map-bottom': `${dockLift.value.map}px` } : {}),
@@ -1505,22 +1511,26 @@ function measureDockLift() {
 
   const cta = root.querySelector('.viewer-cta-btn') as HTMLElement | null
   const wa = root.querySelector('.viewer-contact') as HTMLElement | null
-  // "Powered by Viewora": the lowest item of the right column. On phones the
-  // open dock owns the full bottom edge, even when its visible glass is narrow.
-  // This keeps the badge clear of both the dock and mobile browser chrome.
+  // "Powered by Viewora" never moves: phones have it centred under the dock,
+  // larger screens in the bottom-right corner (both pure CSS). Here larger
+  // screens only keep the dock narrow enough to stop short of it, and the
+  // right rail above it.
   const powered = root.querySelector('.vo-powered') as HTMLElement | null
-  let poweredBottom: number | null = null
-  // Phones: the badge sits centred under the dock (CSS) and never moves; it
-  // is out of the right column, so nothing here measures or lifts it.
-  const badgeFixed = badgeUnderDock()
-  if (powered && !badgeFixed) {
+  const poweredBottom: number | null = null
+  let poweredTop = 0
+  let dockStripVw: number | null = null
+  if (powered && !badgeUnderDock()) {
     const pr = powered.getBoundingClientRect()
-    const phoneDockOpen = phone && !!obstacle && !dockCollapsed.value
-    poweredBottom = phoneDockOpen || underDock(pr.left - rootRect.left, pr.right - rootRect.left)
-      ? clear + DOCK_GAP_PX
-      : EDGE_GAP_PX
+    poweredTop = Math.max(0, Math.round(rootRect.bottom - pr.top))
+    // The dock is centred: keep both its sides this far in from the edges.
+    const reserve = rootRect.right - pr.left + DOCK_GAP_PX
+    const glass = root.querySelector('.glass-dock') as HTMLElement | null
+    const strip = root.querySelector('.glass-dock__strip') as HTMLElement | null
+    const chrome = glass && strip ? Math.max(0, glass.offsetWidth - strip.offsetWidth) : 48
+    const stripPx = rootRect.width - 2 * reserve - chrome
+    dockStripVw = Math.max(25, Math.min(DOCK_STRIP_VW, Math.floor((stripPx / window.innerWidth) * 100)))
   }
-  const poweredTop = powered && poweredBottom !== null ? poweredBottom + powered.offsetHeight : 0
+  dockMaxStripVw.value = dockStripVw ?? DOCK_STRIP_VW
   const hasMap = !!root.querySelector('.psv-map')
   const mapSize = floorMapSize(floorMapCompact.value)
   const mapRight = 10 + mapSize
@@ -3325,6 +3335,10 @@ const isPhone = ref(false)
 const moreOpen = ref(false)
 /** iPhone Safari can't fullscreen a page element; outside an iframe the tour page already fills the screen. */
 const fullscreenUseful = ref(true)
+/** Fullscreen as its own rail button rather than a ⋯ menu item. Embedded on
+ *  someone else's page it matters most, so phones get it under Share and ⋯. */
+const fullscreenInRail = computed(() =>
+  !isPhone.value || compactNavActive.value || (!!props.isEmbed && fullscreenUseful.value))
 let phoneMq: MediaQueryList | null = null
 const onPhoneMq = () => { isPhone.value = !!phoneMq?.matches; if (!isPhone.value) moreOpen.value = false }
 const onMoreOutside = (e: Event) => {
