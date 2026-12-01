@@ -1,4 +1,9 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="256" height="256" viewBox="0 0 256 256">
-  <circle cx="128" cy="128" r="116" fill="#ffffff" fill-opacity="0.75" stroke="#ffffff" stroke-opacity="0.95" stroke-width="10"/>
-  <path d="M128 62 L190 150 L128 124 L66 150 Z" fill="#e53935"/>
+  <circle cx="128" cy="128" r="118" fill="none" stroke="#000" stroke-opacity="0.22" stroke-width="6"/>
+  <circle cx="128" cy="128" r="112" fill="#ffffff" fill-opacity="0.42" stroke="#ffffff" stroke-opacity="0.95" stroke-width="7"/>
+  <g transform="translate(56 84) scale(1.44)">
+    <path d="M4 44 L50 8 L96 44 L80 54 L50 30 L20 54 Z" fill="#000" fill-opacity="0.28" transform="translate(0 5)" stroke-linejoin="round"/>
+    <path d="M4 44 L50 8 L96 44 L80 54 L50 30 L20 54 Z" fill="#9aa1ab" transform="translate(0 3)" stroke-linejoin="round"/>
+    <path d="M4 44 L50 8 L96 44 L80 54 L50 30 L20 54 Z" fill="#ffffff" stroke-linejoin="round"/>
+  </g>
 </svg>

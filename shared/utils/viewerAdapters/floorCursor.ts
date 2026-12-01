@@ -250,6 +250,8 @@ export function attachFloorCursor(
     onWalk: (targetSceneId: string, yaw: number, via: 'floor-pin' | 'floor-cursor') => void
     /** Cursor disc following the mouse (ignored on touch screens). */
     cursor?: boolean
+    /** The hotspot a click would walk to changed (mouse cursor only). */
+    onTarget?: (link: FloorCursorLink | null) => void
   },
 ): FloorCursorController | null {
   const touch = !supportsFloorCursor()
@@ -354,8 +356,16 @@ export function attachFloorCursor(
     hideMarker(HIGHLIGHT_ID)
   }
 
+  let told: FloorCursorLink | null = null
+  function tellTarget() {
+    if (told === target) return
+    told = target
+    try { opts.onTarget?.(target) } catch { /* the cursor must keep working */ }
+  }
+
   function hide() {
     target = null
+    tellTarget()
     label.style.display = 'none'
     container!.classList.remove('psv--floor-cursor')
     hideHighlight()
@@ -446,6 +456,7 @@ export function attachFloorCursor(
     if (shown && shown !== id) hideMarker(shown)
     shown = id
     target = picked?.link ?? null
+    tellTarget()
 
     if (picked) highlight(picked.link, mouse)
     else {

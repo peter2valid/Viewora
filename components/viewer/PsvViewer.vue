@@ -881,6 +881,7 @@ import {
   type FloorPlanMapController,
 } from '~/shared/utils/viewerAdapters/floorPlanMap'
 import { attachFloorCursor, type FloorCursorController } from '~/shared/utils/viewerAdapters/floorCursor'
+import { attachGroundArrows, type GroundArrowsController } from '~/shared/utils/viewerAdapters/groundArrows'
 import { attachSpotlights, setSpotlightUrls, spotlightWeakDevice, type SpotlightController, type SpotlightObject } from '~/shared/spotlight'
 import { SPOT_TEXT } from '~/shared/spotlight/strings'
 import { resolveNadirCover } from '~/shared/utils/viewerAdapters/nadirCover'
@@ -1017,6 +1018,7 @@ function destroyFloorMap() {
 // laptops; phones and tablets get the discs and pins without it.
 // ?floorcursor=0 turns it off (old chevrons; "Floor Pin" hotspots keep theirs).
 let floorCursorCtl: FloorCursorController | null = null
+let groundArrowsCtl: GroundArrowsController | null = null
 // How the visitor moved to the next scene, for scene_navigated (sent on
 // node change). Set when one of our walks starts, cleared if it fails.
 let navVia: string | null = null
@@ -1024,8 +1026,14 @@ function floorNavEnabled(): boolean {
   if (typeof window === 'undefined') return true
   return new URLSearchParams(window.location.search).get('floorcursor') !== '0'
 }
+function groundArrowsEnabled(): boolean {
+  if (typeof window === 'undefined') return true
+  return new URLSearchParams(window.location.search).get('arrows') !== '0'
+}
 function destroyFloorCursor() {
   floorCursorCtl?.destroy()
+  groundArrowsCtl?.destroy()
+  groundArrowsCtl = null
   floorCursorCtl = null
 }
 
@@ -2745,10 +2753,27 @@ async function initVT() {
           isBlocked: () => vtTransitioning.value || vtFocusing.value || stereoActive.value || chromeHidden.value || spotPlacing.value || !!spotlightCtl?.claimsPointer(),
           onWalk: (targetSceneId, yaw, via) => walkThroughFloorCursor(handle, targetSceneId, yaw, via),
           cursor: floorNav,
+          onTarget: (link) => groundArrowsCtl?.highlightYaw(link ? link.yaw : null),
         })
       } catch (err) {
         console.warn('[Viewora] Floor cursor failed to start', err)
         floorCursorCtl = null
+      }
+      // Ring of ground arrows at the bottom of the view (?arrows=0 turns it off).
+      if (floorNav && groundArrowsEnabled()) {
+        try {
+          groundArrowsCtl = attachGroundArrows(handle, {
+            getLinks: (sceneId) => (allHS[sceneId] ?? [])
+              .filter(isFloorLink)
+              .map(h => ({ hotspotId: h.id, targetSceneId: h.targetSceneId!, name: sceneName(h.targetSceneId!), yaw: h.yaw, pitch: h.pitch })),
+            isBlocked: () => vtTransitioning.value || vtFocusing.value || stereoActive.value || chromeHidden.value || spotPlacing.value
+              || journeyRunning.value || !!routeGuide.value || showVenue.value || showPhotos.value,
+            onWalk: (targetSceneId, yaw) => walkThroughFloorCursor(handle, targetSceneId, yaw, 'ground-arrow'),
+          })
+        } catch (err) {
+          console.warn('[Viewora] Ground arrows failed to start', err)
+          groundArrowsCtl = null
+        }
       }
     }
     try {

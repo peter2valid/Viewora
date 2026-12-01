@@ -1,0 +1,206 @@
+// Ground arrows: a ring of thick white chevrons lying on the floor near the
+// bottom of the view, one per direction you can walk, like the arrows in a
+// street-level map viewer. The ring turns as the camera turns (each arrow keeps
+// pointing at its room) and tilts with the camera's pitch. Tap or click one to
+// walk there; keyboard users can Tab to them.
+//
+// Drawn with CSS 3D transforms on real <button>s over the panorama, not in the
+// WebGL scene: crisp at any size, cheap on low-end phones, and accessible.
+// Each chevron has three layers (shadow, grey side, white top) a few pixels
+// apart in depth, so it reads as a solid piece seen from above.
+
+import type { PsvViewerHandle } from './psvAdapter'
+import { angleDiff, groundArrows, MERGE_ANGLE, ringTilt, type ArrowLink } from './groundArrowLayout'
+
+export interface GroundArrowsController {
+  /** Brighten the arrow pointing this way (the mouse cursor's target), or none. */
+  highlightYaw: (yaw: number | null) => void
+  destroy: () => void
+}
+
+const STYLE_ID = 'vo-ground-arrows-style'
+// Our own chevron: wide and flat, 100 × 56 units, pointing up (= away from you).
+const CHEVRON = 'M4 44 L50 8 L96 44 L80 54 L50 30 L20 54 Z'
+const DEPTH_PX = 5
+
+const CSS = `
+.vo-ga { position: absolute; left: 50%; bottom: max(27%, 196px); width: 0; height: 0;
+  z-index: 30; pointer-events: none; perspective: 520px; perspective-origin: 50% -40px; }
+.vo-ga--hidden .vo-ga__plane { opacity: 0; }
+.vo-ga--hidden .vo-ga__btn { pointer-events: none; }
+.vo-ga__plane { position: absolute; left: 0; top: 0; width: 0; height: 0;
+  transform-style: preserve-3d; transition: opacity 160ms ease; }
+.vo-ga__arm { position: absolute; left: 0; top: 0; width: 0; height: 0; transform-style: preserve-3d; }
+.vo-ga__btn { position: absolute; left: -48px; top: -52px; width: 96px; height: 104px;
+  padding: 0; border: 0; background: transparent; cursor: pointer; pointer-events: auto;
+  transform-style: preserve-3d; -webkit-tap-highlight-color: transparent; outline: none; }
+.vo-ga__chev { position: absolute; left: 8px; top: 30px; width: 80px; height: 45px;
+  transform-style: preserve-3d; transition: transform 150ms ease; }
+.vo-ga__chev svg { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; }
+.vo-ga__shadow { transform: translateZ(0); filter: blur(3px); opacity: 0.45; }
+.vo-ga__side { transform: translateZ(${DEPTH_PX / 2}px); }
+.vo-ga__top { transform: translateZ(${DEPTH_PX}px); }
+.vo-ga__top path { fill: #f3f4f6; transition: fill 150ms ease; }
+.vo-ga__btn:hover .vo-ga__chev, .vo-ga__btn--on .vo-ga__chev { transform: scale(1.12); }
+.vo-ga__btn:hover .vo-ga__top path, .vo-ga__btn--on .vo-ga__top path { fill: #fff; }
+.vo-ga__btn:active .vo-ga__chev { transform: scale(0.96); }
+.vo-ga__btn:focus-visible .vo-ga__top path { fill: #fff; stroke: #2563eb; stroke-width: 5; }
+.vo-ga__label { position: absolute; left: 0; bottom: 64px; transform: translateX(-50%);
+  padding: 4px 10px; border-radius: 999px; white-space: nowrap; pointer-events: none;
+  background: rgba(17, 24, 39, 0.82); color: #fff; font: 600 12px/1.4 system-ui, -apple-system, sans-serif;
+  opacity: 0; transition: opacity 120ms ease; }
+.vo-ga__label--on { opacity: 1; }
+@media (max-width: 640px) { .vo-ga { bottom: max(25%, 188px); } }
+@media (prefers-reduced-motion: reduce) {
+  .vo-ga__plane, .vo-ga__chev, .vo-ga__top path, .vo-ga__label { transition: none; }
+}
+`
+
+function ensureStyle() {
+  if (document.getElementById(STYLE_ID)) return
+  const s = document.createElement('style')
+  s.id = STYLE_ID
+  s.textContent = CSS
+  document.head.appendChild(s)
+}
+
+function layer(cls: string, fill: string): string {
+  return `<svg class="${cls}" viewBox="0 0 100 56" aria-hidden="true"><path d="${CHEVRON}" fill="${fill}" stroke-linejoin="round"/></svg>`
+}
+
+/** Ring radius (px) for a viewport: a bit wider on big screens. */
+function ringRadius(width: number): number {
+  return width < 640 ? 74 : 84
+}
+
+export function attachGroundArrows(
+  handle: PsvViewerHandle,
+  opts: {
+    getLinks: (sceneId: string) => ArrowLink[]
+    isBlocked: () => boolean
+    onWalk: (targetSceneId: string, yaw: number) => void
+  },
+): GroundArrowsController | null {
+  const viewer = handle.viewer
+  const vt: any = viewer?.getPlugin?.('virtual-tour')
+  const container: HTMLElement | undefined = viewer?.container
+  if (!viewer || !vt || !container || typeof document === 'undefined') return null
+  ensureStyle()
+
+  const root = document.createElement('div')
+  root.className = 'vo-ga vo-ga--hidden'
+  root.setAttribute('role', 'group')
+  root.setAttribute('aria-label', 'Walk to a nearby spot')
+  const plane = document.createElement('div')
+  plane.className = 'vo-ga__plane'
+  const label = document.createElement('div')
+  label.className = 'vo-ga__label'
+  label.setAttribute('aria-hidden', 'true')
+  root.append(plane, label)
+  container.appendChild(root)
+
+  let arrows: { link: ArrowLink; btn: HTMLButtonElement; arm: HTMLElement }[] = []
+  let hovered: ArrowLink | null = null
+  let highlighted: ArrowLink | null = null
+  let frame = 0
+  let destroyed = false
+
+  function showLabel() {
+    // Only for the arrow under the mouse or keyboard focus: the floor cursor
+    // already names its own target next to the mouse.
+    const l = hovered
+    label.textContent = l?.name ?? ''
+    label.classList.toggle('vo-ga__label--on', !!l)
+  }
+
+  function build(sceneId: string | null | undefined) {
+    plane.textContent = ''
+    hovered = highlighted = null
+    showLabel()
+    const links = sceneId ? groundArrows(opts.getLinks(sceneId)) : []
+    arrows = links.map((link) => {
+      const arm = document.createElement('div')
+      arm.className = 'vo-ga__arm'
+      const btn = document.createElement('button')
+      btn.type = 'button'
+      btn.className = 'vo-ga__btn'
+      btn.setAttribute('aria-label', `Walk to ${link.name}`)
+      const chev = document.createElement('span')
+      chev.className = 'vo-ga__chev'
+      chev.innerHTML = layer('vo-ga__shadow', '#000') + layer('vo-ga__side', '#9aa1ab') + layer('vo-ga__top', '#f3f4f6')
+      btn.appendChild(chev)
+      btn.addEventListener('click', (e) => {
+        e.stopPropagation()
+        if (!opts.isBlocked()) opts.onWalk(link.targetSceneId, link.yaw)
+      })
+      // Keep PSV from starting a drag (and the floor cursor from clicking) under the arrow.
+      btn.addEventListener('pointerdown', e => e.stopPropagation())
+      btn.addEventListener('mouseenter', () => { hovered = link; showLabel() })
+      btn.addEventListener('mouseleave', () => { if (hovered === link) hovered = null; showLabel() })
+      btn.addEventListener('focus', () => { hovered = link; showLabel() })
+      btn.addEventListener('blur', () => { if (hovered === link) hovered = null; showLabel() })
+      arm.appendChild(btn)
+      plane.appendChild(arm)
+      return { link, btn, arm }
+    })
+    place()
+  }
+
+  /** Turn and tilt the ring to match the camera. */
+  function place() {
+    frame = 0
+    if (destroyed) return
+    const pos = viewer.getPosition?.() ?? { yaw: 0, pitch: 0 }
+    const r = ringRadius(container!.clientWidth)
+    plane.style.transform = `rotateX(${ringTilt(pos.pitch).toFixed(2)}deg)`
+    for (const a of arrows) {
+      const rel = angleDiff(a.link.yaw, pos.yaw)
+      a.arm.style.transform = `rotateZ(${((rel * 180) / Math.PI).toFixed(2)}deg) translateY(${-r}px)`
+    }
+    const blocked = opts.isBlocked() || arrows.length === 0
+    root.classList.toggle('vo-ga--hidden', blocked)
+  }
+
+  function schedule() {
+    if (!frame && !destroyed) frame = requestAnimationFrame(() => {
+      try { place() } catch (err) { console.warn('[Viewora] Ground arrows update failed', err) }
+    })
+  }
+
+  const onNodeChanged = (e: any) => {
+    try { build(e?.node?.id ?? vt.getCurrentNode?.()?.id) } catch (err) { console.warn('[Viewora] Ground arrows failed', err) }
+  }
+  viewer.addEventListener('position-updated', schedule)
+  viewer.addEventListener('size-updated', schedule)
+  vt.addEventListener('node-changed', onNodeChanged)
+  // Transitions, VR, hidden controls… aren't events here: check a few times a second.
+  const poll = window.setInterval(schedule, 250)
+
+  if (!vt.state?.loadingNode) build(vt.getCurrentNode?.()?.id)
+
+  return {
+    highlightYaw(yaw) {
+      let best: ArrowLink | null = null
+      if (yaw !== null) {
+        let bestD = MERGE_ANGLE
+        for (const a of arrows) {
+          const d = Math.abs(angleDiff(a.link.yaw, yaw))
+          if (d < bestD) { bestD = d; best = a.link }
+        }
+      }
+      if (best === highlighted) return
+      highlighted = best
+      for (const a of arrows) a.btn.classList.toggle('vo-ga__btn--on', a.link === best)
+      showLabel()
+    },
+    destroy() {
+      destroyed = true
+      if (frame) cancelAnimationFrame(frame)
+      clearInterval(poll)
+      viewer.removeEventListener('position-updated', schedule)
+      viewer.removeEventListener('size-updated', schedule)
+      vt.removeEventListener('node-changed', onNodeChanged)
+      root.remove()
+    },
+  }
+}
