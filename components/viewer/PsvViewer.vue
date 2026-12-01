@@ -2772,7 +2772,7 @@ async function initVT() {
           groundArrowsCtl = attachGroundArrows(handle, {
             getLinks: (sceneId) => (allHS[sceneId] ?? [])
               .filter(isFloorLink)
-              .map(h => ({ hotspotId: h.id, targetSceneId: h.targetSceneId!, name: sceneName(h.targetSceneId!), yaw: h.yaw, pitch: h.pitch })),
+              .map(h => ({ hotspotId: h.id, targetSceneId: h.targetSceneId!, name: mappedScenes.find(sc => sc.id === h.targetSceneId)?.title || 'Next scene', yaw: h.yaw, pitch: h.pitch })),
             isBlocked: () => vtTransitioning.value || vtFocusing.value || stereoActive.value || chromeHidden.value || spotPlacing.value
               || journeyRunning.value || !!routeGuide.value || showVenue.value || showPhotos.value,
             onWalk: (targetSceneId, yaw) => walkThroughFloorCursor(handle, targetSceneId, yaw, 'ground-arrow'),
