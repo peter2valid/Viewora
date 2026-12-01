@@ -16,6 +16,12 @@ export interface SpotlightObject {
   lines: string[]
   /** Recorded voice (Kokoro, same voices as patient journeys). Optional: without it the text runs on a reading time. */
   voiceSrc?: string
+  /**
+   * Focus mode while it's open: the rest of the view dims (painted on the
+   * sphere) and the camera is held on the object. Always on for an object
+   * wider or taller than the screen; this turns it on for any object.
+   */
+  focus?: boolean
   /** No hint ring on the object (it is still opened by a tap or by zooming in on it). */
   hint?: boolean
   /** Where the hint ring sits when the owner moved it (editor), e.g. off a hotspot. Absent: at yaw / pitch. */

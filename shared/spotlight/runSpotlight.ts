@@ -25,6 +25,8 @@ import { gsap } from 'gsap'
 import { cameraMoveMs } from '~/shared/utils/viewerAdapters/psvAdapter'
 import type { SpotlightEndReason, SpotlightObject, SpotlightRun } from './types'
 import { SPOT_TEXT } from './strings'
+import { startFocus, type FocusSession } from '~/shared/focus/focusMode'
+import { focusBox, needsPanning } from '~/shared/focus/geometry'
 import './spotlight.css'
 
 export interface RunOptions {
@@ -268,11 +270,24 @@ export function runSpotlight(viewer: any, obj: SpotlightObject, opts: RunOptions
     anim = viewer.animate({ ...to, zoom: zoomTo, speed: cameraMoveMs({ viewer } as any, to) })
   } catch { anim = null }
   const voiceLen = voiceSeconds(voice)
+  /** Focus mode (shared/focus): the dim painted on the sphere and the camera hold. */
+  let focus: FocusSession | null = null
 
   Promise.resolve(anim).then(async (ok: unknown) => {
     if (state !== 'moving') return
     // Cancelled: the visitor took the camera (or PSV couldn't animate).
     if (ok !== true) { dismiss('cancelled'); return }
+    // Focus for an object that doesn't fit the screen (or one marked focus):
+    // the rest dims and stays dimmed while the visitor looks along it, the
+    // camera can't wander off, and one sweep shows it end to end first.
+    if (wantsFocus()) {
+      focus = startFocus(viewer, [obj.polygon.map(([yaw, pitch]) => ({ yaw, pitch }))], { lite })
+      if (focus.wide && !reduce) {
+        releaseTiles() // the sweep shows the whole object: its tiles are worth loading
+        await focus.sweep()
+        if (state !== 'moving') return
+      }
+    }
     const p = viewer.getPosition?.()
     landed = { yaw: p?.yaw ?? obj.yaw, pitch: p?.pitch ?? obj.pitch, zoom: viewer.getZoomLevel?.() ?? obj.zoom }
     const secs = (await voiceLen) ?? readingSeconds(obj)
@@ -282,6 +297,18 @@ export function runSpotlight(viewer: any, obj: SpotlightObject, opts: RunOptions
     if (state !== 'moving') return
     open(secs, voice && Number.isFinite(voice.duration) ? voice : null)
   })
+
+  /** The object is bigger than the view at the landed zoom, or marked focus. */
+  function wantsFocus(): boolean {
+    if (obj.focus) return true
+    const box = focusBox([obj.polygon.map(([yaw, pitch]) => ({ yaw, pitch }))])
+    if (!box) return false
+    try {
+      const v = viewer.dataHelper.zoomLevelToFov(viewer.getZoomLevel())
+      const hv = viewer.dataHelper.vFovToHFov(v)
+      return needsPanning(box, (hv * Math.PI) / 180, (v * Math.PI) / 180)
+    } catch { return false }
+  }
 
   // ── 2. Build the overlay once, then play it. ──
   function open(totalS: number, playVoice: HTMLAudioElement | null) {
@@ -459,7 +486,9 @@ export function runSpotlight(viewer: any, obj: SpotlightObject, opts: RunOptions
       leader.append(lpath, dot)
     }
     wrapEl.style.transform = `translate(${fmt(px)}px, ${fmt(py)}px)`
-    root.append(dim, outline, ...(leader ? [leader] : []), wrapEl)
+    // Focused, the dim is painted on the sphere (it follows the view); the
+    // screen one would only be right until the first drag.
+    root.append(...(focus ? [] : [dim]), outline, ...(leader ? [leader] : []), wrapEl)
     /** What steps aside when it folds: the panel and its leader. */
     const aside: Element[] = leader ? [panel, leader] : [panel]
 
@@ -679,6 +708,8 @@ export function runSpotlight(viewer: any, obj: SpotlightObject, opts: RunOptions
       try { anim?.cancel?.() } catch { /* finished */ }
     }
     releaseTiles()
+    // Free the camera before anything moves it (the zoom back out below, a walk).
+    focus?.release(); focus = null
     state = 'closed'
     liveRuns--
     for (const off of offs.splice(0)) off()

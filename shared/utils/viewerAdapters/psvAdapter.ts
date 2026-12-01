@@ -5,6 +5,8 @@ import { MarkersPlugin } from '@photo-sphere-viewer/markers-plugin'
 import '@photo-sphere-viewer/core/index.css'
 import '@photo-sphere-viewer/markers-plugin/index.css'
 import { AutorotatePlugin } from '@photo-sphere-viewer/autorotate-plugin'
+// Focus mode's dim (shared/focus/focusMode.ts): an overlay painted on the sphere.
+import { OverlaysPlugin } from '@photo-sphere-viewer/overlays-plugin'
 import { SettingsPlugin } from '@photo-sphere-viewer/settings-plugin'
 import {
   VieworaGyroscopePlugin as GyroscopePlugin,
@@ -1359,6 +1361,8 @@ export async function initViewer(
 
   const plugins: any[] = [
     [MarkersPlugin, { clickEventOnMarker: false }],
+    // Cleared on every panorama change, so a focus never outlives its scene.
+    [OverlaysPlugin, { autoclear: true }],
   ]
 
   plugins.push([SettingsPlugin, {}])
@@ -2041,6 +2045,8 @@ export async function initVirtualTourViewer(
   // Plugin order matters — VirtualTour must be last (depends on MarkersPlugin)
   const plugins: any[] = [
     [MarkersPlugin, { clickEventOnMarker: false }],
+    // Cleared on every panorama change, so a focus never outlives its scene.
+    [OverlaysPlugin, { autoclear: true }],
   ]
 
   plugins.push([AutorotatePlugin, {

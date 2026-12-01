@@ -177,6 +177,41 @@ export function buildArrowOutline(path: SphericalPoint[], widthScale = 1): Spher
 }
 
 /**
+ * The road itself as a band on the ground along its path (no arrow head), for
+ * Focus mode's cut-out. Wider than the painted arrow, which is a mark on the
+ * road, not the road: about a lane either side of it.
+ */
+export function buildRoadRibbon(path: SphericalPoint[], widthScale = 1): SphericalPoint[] | null {
+  if (path.length < 2 || !path.every(isOnGround)) return null
+  const g = path.map(toGround)
+  const meanDist = g.reduce((s, p) => s + Math.hypot(p.x, p.z), 0) / g.length
+  const w = 0.16 * meanDist * Math.max(0.1, widthScale)
+  const normal = (i: number) => {
+    const p0 = g[Math.max(0, i - 1)], p1 = g[Math.min(g.length - 1, i + 1)]
+    const dx = p1.x - p0.x, dz = p1.z - p0.z
+    const len = Math.hypot(dx, dz) || 1
+    return { x: -dz / len, z: dx / len }
+  }
+  const left: GroundPoint[] = [], right: GroundPoint[] = []
+  g.forEach((p, i) => {
+    const nrm = normal(i)
+    left.push({ x: p.x + nrm.x * w / 2, z: p.z + nrm.z * w / 2 })
+    right.push({ x: p.x - nrm.x * w / 2, z: p.z - nrm.z * w / 2 })
+  })
+  return [...left, ...right.reverse()].map(fromGround)
+}
+
+/**
+ * What Focus mode cuts out of the dim for a land hotspot: a plot's or zone's
+ * boundary, or a road's band. Null for pins (beacons) and incomplete shapes.
+ */
+export function focusShapeFor(h: Hotspot): SphericalPoint[] | null {
+  if ((h.kind === 'plot' || h.kind === 'zone') && Array.isArray(h.points) && h.points.length >= 3) return h.points
+  if (h.kind === 'road' && Array.isArray(h.points) && h.points.length >= 2) return buildRoadRibbon(h.points, h.arrowWidth ?? 1)
+  return null
+}
+
+/**
  * The polygon marker for a shaped land hotspot (plot, estate outline, road
  * arrow), or null for pin-only kinds.
  */

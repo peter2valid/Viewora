@@ -872,7 +872,8 @@ import {
 } from '~/shared/utils/sceneGroups'
 import { toIntlPhoneDigits } from '~/utils/phone'
 import { motionLikelySupported, type MotionError } from '~/shared/utils/viewerAdapters/motionControls'
-import { PLOT_ENQUIRE_EVENT, PLOT_POLY_SUFFIX, PLOT_STATUS_META, type PlotEnquiryDetail } from '~/shared/utils/viewerAdapters/landMarkers'
+import { PLOT_ENQUIRE_EVENT, PLOT_POLY_SUFFIX, PLOT_STATUS_META, focusShapeFor, type PlotEnquiryDetail } from '~/shared/utils/viewerAdapters/landMarkers'
+import { releaseFocus, startFocus, type FocusSession } from '~/shared/focus/focusMode'
 import ViewerShell from '~/features/viewer/ViewerShell.vue'
 import {
   attachFloorPlanMap,
@@ -1841,6 +1842,14 @@ const journeyOn = ref(true)
 const journeyState = ref(props.journeyPreview ? 'idle' : 'intro')
 const journeyRunning = computed(() => journeys.value.length > 0 && journeyOn.value && journeyState.value !== 'intro' && journeyState.value !== 'idle')
 
+// Focus holds the camera: let go the moment a walk, a guided visit, a route or
+// autoplay takes it (those animate the camera, and a hold would fight them).
+watch(() => vtTransitioning.value || journeyRunning.value || !!routeGuide.value || autoplaying.value || stereoActive.value, (busy) => {
+  if (!busy) return
+  landFocus?.release(); landFocus = null
+  releaseFocus(vtHandle.value?.viewer)
+})
+
 // Tours turn by themselves after 8 s without a touch. Mid-narration that
 // would swing the camera off what's being described, so it's off while a
 // journey is open and restored after.
@@ -2637,6 +2646,7 @@ async function initVT() {
           vtRetrying.value = false
           activeInfoMarkerId = ''
           preFocusPosition = null
+          landFocus?.release(); landFocus = null
           $posthog?.capture('scene_navigated', {
             from_scene: vtActiveNodeId.value,
             to_scene: nodeId,
@@ -2830,8 +2840,20 @@ function loadFullQuality() {
 
 let activeInfoMarkerId = ''
 let preFocusPosition: { yaw: number; pitch: number; zoom: number } | null = null
+/** Focus mode on an open land card (plot, zone, road): shared/focus/focusMode.ts. */
+let landFocus: FocusSession | null = null
+
+function findHotspot(id: string): Hotspot | null {
+  for (const hotspots of Object.values(buildAllHotspots())) {
+    const h = hotspots.find(x => x.id === id)
+    if (h) return h
+  }
+  return null
+}
 
 function dismissInfoCard(handle: PsvViewerHandle) {
+  // Free the camera before turning it back.
+  landFocus?.release(); landFocus = null
   vtFocusing.value = false
   vtBlur.value = false
   activeInfoMarkerId = ''
@@ -2877,7 +2899,20 @@ async function handleMarkerClick(handle: PsvViewerHandle, markerId: string, type
     vtFocusing.value = true
     vtToggleMarkerActive(handle, markerId, true)
     await focusHotspot(handle, markerId)
-    if (vtFocusing.value && activeInfoMarkerId === markerId) vtBlur.value = true
+    if (!vtFocusing.value || activeInfoMarkerId !== markerId) return
+    // Land shapes: Focus instead of the blur. The rest dims (painted on the
+    // sphere, so it stays put while the visitor looks along a road), the camera
+    // is held on a shape bigger than the view, and one sweep shows all of it.
+    const shape = (() => { const h = findHotspot(markerId); return h ? focusShapeFor(h) : null })()
+    if (shape && handle.viewer) {
+      landFocus?.release()
+      const session = startFocus(handle.viewer, [shape], { lite: isLiteMode.value })
+      landFocus = session
+      $posthog?.capture('focus_opened', { kind: findHotspot(markerId)?.kind ?? null })
+      if (session.wide) void session.sweep()
+      return
+    }
+    vtBlur.value = true
     return
   }
 
