@@ -1,7 +1,8 @@
 // Run with: tsx --test tests/groundArrows.test.ts
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { groundArrows, ringTilt, angleDiff } from '../shared/utils/viewerAdapters/groundArrowLayout.ts'
+import { groundArrowMetrics, groundArrows, ringTilt, angleDiff } from '../shared/utils/viewerAdapters/groundArrowLayout.ts'
+import { GROUND_ARROW_CHEVRON } from '../shared/utils/viewerAdapters/groundArrows.ts'
 
 const L = (id: string, yaw: number, pitch: number, target = id) => ({ hotspotId: id, targetSceneId: target, name: id, yaw, pitch })
 const deg = (d: number) => (d * Math.PI) / 180
@@ -27,4 +28,17 @@ test('ring flattens when looking down and stays in range', () => {
   assert.ok(ringTilt(deg(-45)) < ringTilt(0))
   assert.ok(ringTilt(deg(-90)) >= 28)
   assert.ok(ringTilt(deg(60)) <= 66)
+})
+
+test('every direction uses the one fixed Street View chevron', () => {
+  assert.equal(GROUND_ARROW_CHEVRON, 'M4 44 L50 8 L96 44 L80 54 L50 30 L20 54 Z')
+})
+
+test('ground arrows shrink when crowded and clear a measured dock', () => {
+  const open = groundArrowMetrics(360, 640, 3, 180)
+  const clear = groundArrowMetrics(360, 640, 3, 0)
+  const crowded = groundArrowMetrics(360, 640, 6, 0)
+  assert.ok(open.bottom > clear.bottom)
+  assert.ok(crowded.icon < clear.icon)
+  assert.ok(clear.icon >= 54)
 })

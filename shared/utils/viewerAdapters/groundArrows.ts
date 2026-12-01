@@ -11,7 +11,6 @@
 
 import type { PsvViewerHandle } from './psvAdapter'
 import { angleDiff, groundArrowMetrics, groundArrows, MERGE_ANGLE, ringTilt, type ArrowLink } from './groundArrowLayout'
-import { NAVIGATION_ARROW_PATHS, navigationTurn, type NavigationTurn } from './navigationArrow'
 
 export interface GroundArrowsController {
   /** Brighten the arrow pointing this way (the mouse cursor's target), or none. */
@@ -20,12 +19,15 @@ export interface GroundArrowsController {
 }
 
 const STYLE_ID = 'vo-ground-arrows-style'
+// One permanent Street View-style silhouette. Direction is communicated only
+// by rotating this chevron around the ring; the SVG path never changes.
+export const GROUND_ARROW_CHEVRON = 'M4 44 L50 8 L96 44 L80 54 L50 30 L20 54 Z'
 const DEPTH_PX = 5
 
 const CSS = `
 .vo-ground-arrows-active .psv-virtual-tour-arrows,
 .vo-ground-arrows-active .psv-virtual-tour-arrow { display: none !important; }
-.vo-ga { --vo-ga-icon: 72px; --vo-ga-hit: 96px; position: absolute; left: 50%; bottom: 196px;
+.vo-ga { --vo-ga-icon: 72px; --vo-ga-height: 40px; --vo-ga-hit: 96px; position: absolute; left: 50%; bottom: 196px;
   width: 0; height: 0; z-index: 30; pointer-events: none; perspective: 520px; perspective-origin: 50% -40px; }
 .vo-ga--hidden .vo-ga__plane { opacity: 0; }
 .vo-ga--hidden .vo-ga__btn { pointer-events: none; }
@@ -37,7 +39,7 @@ const CSS = `
   padding: 0; border: 0; background: transparent; cursor: pointer; pointer-events: auto;
   transform-style: preserve-3d; transform-origin: center; -webkit-tap-highlight-color: transparent; outline: none; }
 .vo-ga__chev { position: absolute; left: calc((var(--vo-ga-hit) - var(--vo-ga-icon)) / 2);
-  top: calc((var(--vo-ga-hit) - var(--vo-ga-icon)) / 2); width: var(--vo-ga-icon); height: var(--vo-ga-icon);
+  top: calc((var(--vo-ga-hit) - var(--vo-ga-height)) / 2); width: var(--vo-ga-icon); height: var(--vo-ga-height);
   transform-style: preserve-3d; transition: transform 150ms ease; }
 .vo-ga__chev svg { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; }
 .vo-ga__shadow { transform: translateZ(0); filter: blur(3px); opacity: 0.45; }
@@ -66,9 +68,8 @@ function ensureStyle() {
   document.head.appendChild(s)
 }
 
-function layer(cls: string, fill: string, turn: NavigationTurn): string {
-  const paths = NAVIGATION_ARROW_PATHS[turn]
-  return `<svg class="${cls}" viewBox="0 0 100 100" aria-hidden="true"><path d="${paths.shaft}" fill="${fill}" stroke-linejoin="round"/><path d="${paths.head}" fill="${fill}" stroke-linejoin="round"/></svg>`
+function layer(cls: string, fill: string): string {
+  return `<svg class="${cls}" viewBox="0 0 100 56" aria-hidden="true"><path d="${GROUND_ARROW_CHEVRON}" fill="${fill}" stroke-linejoin="round"/></svg>`
 }
 
 export function attachGroundArrows(
@@ -100,7 +101,7 @@ export function attachGroundArrows(
   // source of the doubled controls whenever the scene dock was collapsed.
   container.classList.add('vo-ground-arrows-active')
 
-  let arrows: { link: ArrowLink; btn: HTMLButtonElement; arm: HTMLElement; turn: NavigationTurn }[] = []
+  let arrows: { link: ArrowLink; btn: HTMLButtonElement; arm: HTMLElement }[] = []
   let hovered: ArrowLink | null = null
   let highlighted: ArrowLink | null = null
   let frame = 0
@@ -128,7 +129,7 @@ export function attachGroundArrows(
       btn.setAttribute('aria-label', `Walk to ${link.name}`)
       const chev = document.createElement('span')
       chev.className = 'vo-ga__chev'
-      chev.innerHTML = layer('vo-ga__shadow', '#000', 'straight') + layer('vo-ga__side', '#9aa1ab', 'straight') + layer('vo-ga__top', '#f3f4f6', 'straight')
+      chev.innerHTML = layer('vo-ga__shadow', '#000') + layer('vo-ga__side', '#9aa1ab') + layer('vo-ga__top', '#f3f4f6')
       btn.appendChild(chev)
       btn.addEventListener('click', (e) => {
         e.stopPropagation()
@@ -142,7 +143,7 @@ export function attachGroundArrows(
       btn.addEventListener('blur', () => { if (hovered === link) hovered = null; showLabel() })
       arm.appendChild(btn)
       plane.appendChild(arm)
-      return { link, btn, arm, turn: 'straight' as NavigationTurn }
+      return { link, btn, arm }
     })
     place()
   }
@@ -167,21 +168,15 @@ export function attachGroundArrows(
     const metrics = groundArrowMetrics(container!.clientWidth, container!.clientHeight, arrows.length, measuredDockClearance())
     root.style.bottom = `${metrics.bottom}px`
     root.style.setProperty('--vo-ga-icon', `${metrics.icon}px`)
+    root.style.setProperty('--vo-ga-height', `${Math.round(metrics.icon * 0.56)}px`)
     root.style.setProperty('--vo-ga-hit', `${Math.max(48, metrics.icon + 24)}px`)
     plane.style.transform = `rotateX(${ringTilt(pos.pitch).toFixed(2)}deg)`
     for (const a of arrows) {
       const rel = angleDiff(a.link.yaw, pos.yaw)
       const degrees = (rel * 180) / Math.PI
-      // The arm places the control around the direction ring; the button is
-      // counter-rotated so its bend still means screen-left or screen-right.
+      // Rotate the unchanged chevron with its arm so it always points along
+      // the destination direction, exactly like a ground navigation marker.
       a.arm.style.transform = `rotateZ(${degrees.toFixed(2)}deg) translateY(${-metrics.radius}px)`
-      a.btn.style.transform = `rotateZ(${-degrees.toFixed(2)}deg)`
-      const turn = navigationTurn(rel)
-      if (turn !== a.turn) {
-        a.turn = turn
-        const chev = a.btn.firstElementChild as HTMLElement | null
-        if (chev) chev.innerHTML = layer('vo-ga__shadow', '#000', turn) + layer('vo-ga__side', '#9aa1ab', turn) + layer('vo-ga__top', '#f3f4f6', turn)
-      }
     }
     const blocked = opts.isBlocked() || arrows.length === 0
     root.classList.toggle('vo-ga--hidden', blocked)
