@@ -471,7 +471,8 @@
 
     <!-- Floating CTA button (bottom-left, always above dock) -->
     <!-- "Powered by Viewora": the lowest item of the bottom-left column (see
-         measureDockLift). Phones show the globe and name only. -->
+         measureDockLift). No background: white type with a soft shadow and the
+         globe in the brand green, so it reads on any photo. -->
     <a
       v-if="props.poweredBy && !props.hideOwnChrome"
       :href="props.poweredByHref || 'https://viewora.software'"
@@ -482,7 +483,7 @@
       @click.stop="onPoweredByClick"
     >
       <span class="vo-powered__by" aria-hidden="true">Powered by</span>
-      <img src="/globe-icon-160.png" width="18" height="18" alt="" class="vo-powered__globe" aria-hidden="true" />
+      <svg class="vo-powered__globe" viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><g fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"><circle cx="12" cy="12" r="9.2"/><ellipse cx="12" cy="12" rx="4" ry="9.2"/><path d="M3 12h18M4.6 7.2h14.8M4.6 16.8h14.8"/></g></svg>
       <span class="vo-powered__name" aria-hidden="true">Viewora</span>
     </a>
 
@@ -5432,63 +5433,67 @@ watch(() => vtTransitioning.value, (loading) => {
 
 /* ── "Powered by Viewora" badge ───────────────────────────
    Bottom left, the lowest item of the left column (measureDockLift lifts it
-   above the dock when the dock reaches it). A small mono "POWERED BY" and the
-   wordmark in heavy, tight Inter: both fonts are already the app's own. Phones
-   drop the "Powered by" and keep the globe and name. */
+   above the dock when the dock reaches it). No background: "Powered by" in
+   small Inter, the globe in the brand green (#00dc82, viewora-marketing
+   DESIGN_SYSTEM.txt) and "Viewora" in Outfit, the app's display font (both
+   already loaded). A soft shadow under the type keeps it readable on bright
+   or busy photos. */
 .vo-powered {
   position: absolute;
-  left: calc(16px + env(safe-area-inset-left, 0px));
-  bottom: var(--viewer-powered-bottom, calc(16px + env(safe-area-inset-bottom, 0px)));
+  left: calc(18px + env(safe-area-inset-left, 0px));
+  bottom: var(--viewer-powered-bottom, calc(14px + env(safe-area-inset-bottom, 0px)));
   z-index: 34;
   display: inline-flex;
   align-items: center;
-  gap: 7px;
-  height: 32px;
-  padding: 0 12px 0 11px;
-  border-radius: 999px;
-  background: rgba(8, 10, 16, 0.62);
-  border: 1px solid rgba(255, 255, 255, 0.12);
+  gap: 6px;
   color: #fff;
   text-decoration: none;
   line-height: 1;
+  text-shadow: 0 1px 2px rgba(0, 0, 0, 0.55), 0 0 10px rgba(0, 0, 0, 0.35);
   -webkit-tap-highlight-color: transparent;
-  transition: background-color 150ms ease, opacity 150ms ease, transform 100ms ease;
+  transition: opacity 150ms ease, transform 100ms ease;
 }
-.vo-powered:hover { background: rgba(8, 10, 16, 0.82); }
+.vo-powered:hover { opacity: 0.88; }
 .vo-powered:active { transform: scale(0.97); }
-.vo-powered:focus-visible { outline: 2px solid #fff; outline-offset: 2px; }
+.vo-powered:focus-visible { outline: 2px solid #fff; outline-offset: 4px; border-radius: 4px; }
 .vo-powered__by {
-  font-family: ui-monospace, 'JetBrains Mono', SFMono-Regular, Menlo, Consolas, monospace;
-  font-size: 9.5px;
+  font-family: var(--font-sans, 'Inter', system-ui, sans-serif);
+  font-size: 11.5px;
   font-weight: 500;
-  letter-spacing: 0.14em;
-  text-transform: uppercase;
-  color: rgba(255, 255, 255, 0.62);
+  letter-spacing: 0.01em;
+  color: rgba(255, 255, 255, 0.9);
+  margin-right: 1px;
 }
-.vo-powered__globe { width: 18px; height: 18px; flex-shrink: 0; margin-left: 1px; }
+.vo-powered__globe {
+  width: 18px;
+  height: 18px;
+  flex-shrink: 0;
+  color: #00dc82;
+  filter: drop-shadow(0 1px 1.5px rgba(0, 0, 0, 0.55));
+}
 .vo-powered__name {
-  font-family: var(--font-display, 'Inter', system-ui, sans-serif);
-  font-size: 15px;
-  font-weight: 800;
-  letter-spacing: -0.035em;
+  margin-left: -2px;
+  font-family: 'Outfit', var(--font-display, 'Inter'), system-ui, sans-serif;
+  font-size: 18px;
+  font-weight: 700;
+  letter-spacing: -0.02em;
 }
-/* A 48 px tap area round the smaller pill. */
-.vo-powered::before { content: ''; position: absolute; inset: -8px -4px; }
+/* A 48 px tap area round the type. */
+.vo-powered::before { content: ''; position: absolute; inset: -14px -8px; }
 .public-viewer--chrome-hidden .vo-powered,
 .public-viewer--vr .vo-powered { opacity: 0; pointer-events: none; }
 @media (max-width: 640px) {
-  .vo-powered { height: 28px; gap: 5px; padding: 0 10px 0 8px; left: calc(12px + env(safe-area-inset-left, 0px)); }
-  .vo-powered__by { display: none; }
-  .vo-powered__globe { width: 16px; height: 16px; }
-  .vo-powered__name { font-size: 13px; }
+  .vo-powered { left: calc(14px + env(safe-area-inset-left, 0px)); gap: 5px; }
+  .vo-powered__by { font-size: 10.5px; }
+  .vo-powered__globe { width: 15px; height: 15px; }
+  .vo-powered__name { font-size: 15px; }
 }
 /* Tours with an area list down the left (AreaRail): keep right of it. */
 @media (min-width: 901px) and (min-height: 521px) {
   :global(:root[data-area-rail] .vo-powered) { left: 176px; }
 }
-/* Short landscape phones: as small as it goes. */
+/* Short landscape phones: name only. */
 @media (max-height: 420px) {
-  .vo-powered { height: 26px; }
   .vo-powered__by { display: none; }
 }
 @media (prefers-reduced-motion: reduce) {
