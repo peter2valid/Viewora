@@ -10,7 +10,7 @@
 // apart in depth, so it reads as a solid piece seen from above.
 
 import type { PsvViewerHandle } from './psvAdapter'
-import { angleDiff, groundArrowMetrics, groundArrows, MERGE_ANGLE, ringTilt, type ArrowLink } from './groundArrowLayout'
+import { angleDiff, groundArrowMetrics, groundArrowPose, groundArrows, MERGE_ANGLE, type ArrowLink } from './groundArrowLayout'
 
 export interface GroundArrowsController {
   /** Brighten the arrow pointing this way (the mouse cursor's target), or none. */
@@ -165,12 +165,16 @@ export function attachGroundArrows(
     frame = 0
     if (destroyed) return
     const pos = viewer.getPosition?.() ?? { yaw: 0, pitch: 0 }
-    const metrics = groundArrowMetrics(container!.clientWidth, container!.clientHeight, arrows.length, measuredDockClearance())
-    root.style.bottom = `${metrics.bottom}px`
+    const height = container!.clientHeight
+    const dockClearance = measuredDockClearance()
+    const metrics = groundArrowMetrics(container!.clientWidth, height, arrows.length, dockClearance)
+    const dockSafeBottom = dockClearance > 0 ? dockClearance + metrics.icon * 0.72 + 18 : Math.max(56, height * 0.1)
+    const pose = groundArrowPose(pos.pitch, height, metrics.bottom, dockSafeBottom)
+    root.style.bottom = `${pose.bottom}px`
     root.style.setProperty('--vo-ga-icon', `${metrics.icon}px`)
     root.style.setProperty('--vo-ga-height', `${Math.round(metrics.icon * 0.56)}px`)
     root.style.setProperty('--vo-ga-hit', `${Math.max(48, metrics.icon + 24)}px`)
-    plane.style.transform = `rotateX(${ringTilt(pos.pitch).toFixed(2)}deg)`
+    plane.style.transform = `rotateX(${pose.tilt.toFixed(2)}deg)`
     for (const a of arrows) {
       const rel = angleDiff(a.link.yaw, pos.yaw)
       const degrees = (rel * 180) / Math.PI

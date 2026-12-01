@@ -38,7 +38,7 @@ export function groundArrows<T extends ArrowLink>(links: T[]): T[] {
  */
 export function ringTilt(pitch: number): number {
   const deg = (pitch * 180) / Math.PI
-  return Math.max(28, Math.min(66, 62 + deg * 0.45))
+  return Math.max(24, Math.min(76, 60 + deg * 0.55))
 }
 
 export interface GroundArrowMetrics {
@@ -51,6 +51,33 @@ export interface GroundArrowMetrics {
 }
 
 const clamp = (n: number, min: number, max: number) => Math.max(min, Math.min(max, n))
+
+export interface GroundArrowPose {
+  /** CSS rotateX angle that makes the chevrons read as lying on the floor. */
+  tilt: number
+  /** Ring origin measured up from the viewer's bottom edge. */
+  bottom: number
+}
+
+/**
+ * Keep the arrow plane attached to the photographed floor while the visitor
+ * looks up or down. Looking up moves the floor away towards the lower edge;
+ * looking down brings it up into view and opens the plane towards the camera.
+ * The lower bound is the dock-safe position chosen by the caller.
+ */
+export function groundArrowPose(
+  pitch: number,
+  height: number,
+  baseBottom: number,
+  minBottom = 0,
+): GroundArrowPose {
+  const safePitch = clamp(Number.isFinite(pitch) ? pitch : 0, -Math.PI / 2, Math.PI / 2)
+  const travel = clamp(height * 0.18, 48, 118)
+  const lower = Math.max(0, Math.min(baseBottom, minBottom))
+  const upper = Math.max(lower, Math.min(height * 0.58, baseBottom + travel))
+  const bottom = Math.round(clamp(baseBottom - Math.sin(safePitch) * travel, lower, upper))
+  return { tilt: ringTilt(safePitch), bottom }
+}
 
 /**
  * Responsive size and safe vertical position. The dock clearance is measured

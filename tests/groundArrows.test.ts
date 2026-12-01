@@ -1,7 +1,7 @@
 // Run with: tsx --test tests/groundArrows.test.ts
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { groundArrowMetrics, groundArrows, ringTilt, angleDiff } from '../shared/utils/viewerAdapters/groundArrowLayout.ts'
+import { groundArrowMetrics, groundArrowPose, groundArrows, ringTilt, angleDiff } from '../shared/utils/viewerAdapters/groundArrowLayout.ts'
 import { GROUND_ARROW_CHEVRON } from '../shared/utils/viewerAdapters/groundArrows.ts'
 
 const L = (id: string, yaw: number, pitch: number, target = id) => ({ hotspotId: id, targetSceneId: target, name: id, yaw, pitch })
@@ -26,8 +26,19 @@ test('directions either side of north are not merged by wrap-around mistakes', (
 
 test('ring flattens when looking down and stays in range', () => {
   assert.ok(ringTilt(deg(-45)) < ringTilt(0))
-  assert.ok(ringTilt(deg(-90)) >= 28)
-  assert.ok(ringTilt(deg(60)) <= 66)
+  assert.ok(ringTilt(deg(-90)) >= 24)
+  assert.ok(ringTilt(deg(60)) <= 76)
+})
+
+test('arrow plane follows the photographed floor as camera pitch changes', () => {
+  const level = groundArrowPose(0, 640, 190, 130)
+  const lookingUp = groundArrowPose(deg(45), 640, 190, 130)
+  const lookingDown = groundArrowPose(deg(-45), 640, 190, 130)
+  assert.ok(lookingUp.bottom < level.bottom)
+  assert.ok(lookingUp.tilt > level.tilt)
+  assert.ok(lookingDown.bottom > level.bottom)
+  assert.ok(lookingDown.tilt < level.tilt)
+  assert.ok(lookingUp.bottom >= 130)
 })
 
 test('every direction uses the one fixed Street View chevron', () => {

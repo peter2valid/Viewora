@@ -801,7 +801,7 @@
       :active-id="dockActiveId"
       :glass-class="MAGNET_DOCK ? 'dock-glass-superdark dock-magnet' : 'dock-glass-superdark'"
       :sortable="false"
-      :bottom-px="poweredUnderDock ? POWERED_PHONE_DOCK_PX : 20"
+      :bottom-px="20"
       :edge-inset-px="16"
       :max-strip-vw="80"
       :max-strip-px="860"
@@ -1434,12 +1434,6 @@ const dockLiftStyle = computed(() => ({
   ...(dockLift.value.powered !== null ? { '--viewer-powered-bottom': `${dockLift.value.powered}px` } : {}),
 }))
 
-/** Phones: the badge sits in the bottom-right corner under the dock, and the
- *  dock rises by the badge's line to make room (larger screens: beside it). */
-const POWERED_PHONE_BOTTOM_PX = 8
-const POWERED_PHONE_DOCK_PX = 40
-const poweredUnderDock = computed(() => isPhone.value && !!props.poweredBy && !props.hideOwnChrome)
-
 function onPoweredByClick() {
   $posthog?.capture('powered_by_click', { space_id: (props.tour?.space as any)?.id })
 }
@@ -1477,13 +1471,24 @@ function measureDockLift() {
   const phone = floorMapCompact.value // same breakpoint as the phone CSS (max-width: 640px)
 
   // What sits at the bottom: the open dock, or the collapsed dock's button.
-  const obstacle = root.querySelector(dockCollapsed.value ? '.glass-dock-expand-trigger' : '.glass-dock-container') as HTMLElement | null
+  const obstacleCandidate = root.querySelector(dockCollapsed.value ? '.glass-dock-expand-trigger' : '.glass-dock-container') as HTMLElement | null
+  const obstacleStyle = obstacleCandidate ? getComputedStyle(obstacleCandidate) : null
+  const obstacle = obstacleCandidate
+    && obstacleCandidate.getClientRects().length > 0
+    && obstacleStyle?.display !== 'none'
+    && obstacleStyle?.visibility !== 'hidden'
+    ? obstacleCandidate
+    : null
   let clear = 0
   let obL = Infinity
   let obR = -Infinity
   if (obstacle) {
-    clear = Math.max(0, Math.round((parseFloat(getComputedStyle(obstacle).bottom) || 0) + obstacle.offsetHeight))
     const r = obstacle.getBoundingClientRect()
+    // The visible top edge is authoritative on phones: it includes safe-area
+    // insets, browser scaling and any dock transform that offsetHeight misses.
+    const rectClear = Math.max(0, Math.round(rootRect.bottom - r.top))
+    const boxClear = Math.max(0, Math.round((parseFloat(obstacleStyle?.bottom || '') || 0) + obstacle.offsetHeight))
+    clear = Math.max(rectClear, boxClear)
     obL = r.left - rootRect.left
     obR = r.right - rootRect.left
   }
@@ -1492,16 +1497,17 @@ function measureDockLift() {
 
   const cta = root.querySelector('.viewer-cta-btn') as HTMLElement | null
   const wa = root.querySelector('.viewer-contact') as HTMLElement | null
-  // "Powered by Viewora": the lowest item of the right column. Phones: in the
-  // corner under the dock (the dock is raised for it). Larger screens: in the
-  // corner, or just above the dock when the dock reaches it. The rail stacks above.
+  // "Powered by Viewora": the lowest item of the right column. On phones the
+  // open dock owns the full bottom edge, even when its visible glass is narrow.
+  // This keeps the badge clear of both the dock and mobile browser chrome.
   const powered = root.querySelector('.vo-powered') as HTMLElement | null
   let poweredBottom: number | null = null
   if (powered) {
     const pr = powered.getBoundingClientRect()
-    poweredBottom = poweredUnderDock.value
-      ? POWERED_PHONE_BOTTOM_PX
-      : underDock(pr.left - rootRect.left, pr.right - rootRect.left) ? clear + DOCK_GAP_PX : EDGE_GAP_PX
+    const phoneDockOpen = phone && !!obstacle && !dockCollapsed.value
+    poweredBottom = phoneDockOpen || underDock(pr.left - rootRect.left, pr.right - rootRect.left)
+      ? clear + DOCK_GAP_PX
+      : EDGE_GAP_PX
   }
   const poweredTop = powered && poweredBottom !== null ? poweredBottom + powered.offsetHeight : 0
   const hasMap = !!root.querySelector('.psv-map')
@@ -1512,8 +1518,13 @@ function measureDockLift() {
   let waBottom: number | null = null
   let mapBottom: number | null = null
   if (phone) {
-    // Phones: one column, bottom-up, always stacked.
-    let y = underDock(0, Math.max(rightOf(cta), rightOf(wa), hasMap ? mapRight : 0)) ? clear + DOCK_GAP_PX : EDGE_GAP_PX
+    // Phones: the open dock owns the full lower edge. Do not rely on horizontal
+    // overlap: scaled embeds and narrow devices can otherwise strand Contact
+    // below the dock even though the glass appears directly beside it.
+    const phoneDockOpen = !!obstacle && !dockCollapsed.value
+    let y = phoneDockOpen || underDock(0, Math.max(rightOf(cta), rightOf(wa), hasMap ? mapRight : 0))
+      ? clear + DOCK_GAP_PX
+      : EDGE_GAP_PX
     if (cta) { ctaBottom = y; y += cta.offsetHeight + DOCK_GAP_PX }
     if (wa) {
       // Line the column's middle up with the rail's Guided Tour button, so the
@@ -1588,7 +1599,8 @@ function scheduleDockLift() {
     if (dock !== dockLiftObserved && 'ResizeObserver' in window) {
       dockLiftObserver?.disconnect()
       dockLiftObserver = new ResizeObserver(() => measureDockLift())
-      for (const el of [dock, controlStackEl.value, viewerRootEl.value]) if (el) dockLiftObserver.observe(el)
+      const powered = viewerRootEl.value?.querySelector('.vo-powered') ?? null
+      for (const el of [dock, controlStackEl.value, contactEl.value, powered, viewerRootEl.value]) if (el) dockLiftObserver.observe(el)
       dockLiftObserved = dock
     }
     measureDockLift()
@@ -3081,7 +3093,7 @@ function onRailTouchStart(e: TouchEvent) {
 
 // Re-measure the dock lift whenever the dock or what it would cover changes.
 watch(
-  () => [dockCollapsed.value, chromeHidden.value, dockItems.value.length, dockFloors.value.length, ctaEnabled.value, vtReady.value, floorMapCompact.value, !!whatsappHref.value, socialLinks.value.length, compactNavActive.value, floorMapFloors.value.length],
+  () => [dockCollapsed.value, chromeHidden.value, dockItems.value.length, dockFloors.value.length, ctaEnabled.value, vtReady.value, floorMapCompact.value, contactCount.value, socialLinks.value.length, compactNavActive.value, floorMapFloors.value.length],
   scheduleDockLift,
 )
 
@@ -5481,8 +5493,8 @@ watch(() => vtTransitioning.value, (loading) => {
 }
 
 /* ── "Powered by Viewora" badge ───────────────────────────
-   Bottom right, the lowest item of the right column: measureDockLift puts it
-   just above the dock when the dock reaches it and stacks the control rail
+   Bottom right, the lowest item of the right column: measureDockLift keeps it
+   above the dock and mobile browser chrome, and stacks the control rail
    above it, so it moves with the dock as it opens and closes. No background: "Powered by" in
    small Inter, the globe in the brand green (#00dc82, viewora-marketing
    DESIGN_SYSTEM.txt) and "Viewora" in Outfit, the app's display font (both
