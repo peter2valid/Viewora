@@ -14,6 +14,7 @@ import {
 import { VirtualTourPlugin } from '@photo-sphere-viewer/virtual-tour-plugin'
 import { SceneSafeTilesAdapter } from './SceneSafeTilesAdapter'
 import { tileLevelSizeScale } from './tileLevel'
+import { clampWide, routeZoom, wheelAmount, pinchAmount, WIDE_STEP } from './wideZoom'
 import {
   KtxEquirectangularTilesAdapter,
   initKtx2Loader,
@@ -1123,6 +1124,98 @@ function useDevicePixelsForTileLevels(viewer: any): void {
   }
 }
 
+type WideZoom = { value: () => number; step: (amount: number) => void; reset: () => void }
+
+/**
+ * "0.5×" zoom-out past PSV's widest view (see wideZoom.ts). Wheel, pinch, the
+ * −/PageDown keys and the dock's − button continue into a camera pull-back
+ * once the zoom level is at its minimum; zooming in undoes it first. Reset on a
+ * new panorama, in VR, and when code zooms the view (journeys, spotlights).
+ */
+function installWideZoom(viewer: any): WideZoom {
+  let wide = 0
+  let gestureUntil = 0
+  const apply = (v: number) => {
+    const next = clampWide(v)
+    if (next === wide) return
+    wide = next
+    try { viewer.setOption('fisheye', wide) } catch { /* destroyed */ }
+  }
+  const ctl: WideZoom = { value: () => wide, step: (a: number) => { gestureUntil = Date.now() + 400; apply(wide + a) }, reset: () => apply(0) }
+  viewer.__wideZoom = ctl
+  if (typeof window === 'undefined') return ctl
+  const el: HTMLElement | null = viewer.container ?? null
+  const inside = (t: EventTarget | null) => !!el && t instanceof Node && el.contains(t)
+  const level = () => { try { return viewer.getZoomLevel() as number } catch { return 100 } }
+
+  // Wheel: window capture runs before PSV's own listener on the container.
+  const onWheel = (e: WheelEvent) => {
+    if (!inside(e.target) || e.ctrlKey) return
+    const r = routeZoom(level(), wide, wheelAmount(e.deltaY, e.deltaMode))
+    if (!r.consumed) return
+    e.preventDefault()
+    e.stopImmediatePropagation()
+    gestureUntil = Date.now() + 400
+    apply(r.wide)
+  }
+  // Pinch: PSV keeps handling the gesture (swallowing moves would make its own
+  // pinch jump); at its widest its zoom-out is a no-op, so only ours changes.
+  let pinchDist = 0
+  const dist = (t: TouchList) => Math.hypot(t[0].clientX - t[1].clientX, t[0].clientY - t[1].clientY)
+  const onTouchMove = (e: TouchEvent) => {
+    if (e.touches.length !== 2 || !inside(e.target)) { pinchDist = 0; return }
+    const d = dist(e.touches)
+    if (pinchDist) {
+      const r = routeZoom(level(), wide, pinchAmount(pinchDist, d))
+      if (r.consumed) { gestureUntil = Date.now() + 400; apply(r.wide) }
+    }
+    pinchDist = d
+  }
+  const onTouchEnd = () => { pinchDist = 0 }
+  const onKey = (e: any) => {
+    const k = e?.key
+    const out = k === '-' || k === 'PageDown'
+    const inn = k === '+' || k === '=' || k === 'PageUp'
+    if (!out && !inn) return
+    const ae = document.activeElement as HTMLElement | null
+    if (e?.defaultPrevented || (ae && (ae.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(ae.tagName)))) return
+    const r = routeZoom(level(), wide, out ? WIDE_STEP : -WIDE_STEP)
+    if (!r.consumed) return
+    try { e.preventDefault() } catch { /* not cancellable */ }
+    gestureUntil = Date.now() + 400
+    apply(r.wide)
+  }
+  // Code zooming in (journey step, spotlight) while pulled back: drop the pull-back.
+  const onZoom = (e: any) => { if (wide > 0 && Date.now() > gestureUntil && (e?.zoomLevel ?? level()) > 1) apply(0) }
+  const onPano = () => apply(0)
+  const stereo: any = viewer.getPlugin?.(StereoPlugin)
+  const onStereo = (e: any) => { if (e?.stereoEnabled) apply(0) }
+
+  window.addEventListener('wheel', onWheel, { capture: true, passive: false })
+  window.addEventListener('touchmove', onTouchMove, { capture: true, passive: true })
+  window.addEventListener('touchend', onTouchEnd, true)
+  window.addEventListener('touchcancel', onTouchEnd, true)
+  viewer.addEventListener('key-press', onKey)
+  viewer.addEventListener('zoom-updated', onZoom)
+  viewer.addEventListener('panorama-loaded', onPano)
+  stereo?.addEventListener?.('stereo-updated', onStereo)
+  const stop = () => {
+    window.removeEventListener('wheel', onWheel, true)
+    window.removeEventListener('touchmove', onTouchMove, true)
+    window.removeEventListener('touchend', onTouchEnd, true)
+    window.removeEventListener('touchcancel', onTouchEnd, true)
+    try {
+      viewer.removeEventListener('key-press', onKey)
+      viewer.removeEventListener('zoom-updated', onZoom)
+      viewer.removeEventListener('panorama-loaded', onPano)
+      stereo?.removeEventListener?.('stereo-updated', onStereo)
+    } catch { /* destroyed */ }
+  }
+  const destroy = viewer.destroy?.bind(viewer)
+  if (destroy) viewer.destroy = (...a: any[]) => { stop(); return destroy(...a) }
+  return ctl
+}
+
 /**
  * Whether to add the full-resolution tiles as a zoom level above the medium set.
  * PSV only loads tiles of that level when the zoom actually needs more pixels than
@@ -1324,6 +1417,7 @@ export async function initViewer(
   installDynamicResolution(viewer, baseRatio)
   installPerfRecorder(viewer)
   useDevicePixelsForTileLevels(viewer)
+  installWideZoom(viewer)
 
   // Warn if device MAX_TEXTURE_SIZE < 4096 — medium tiles would render black.
   // 99% of devices support 4096 but rare low-end Android GPUs may not.
@@ -2052,6 +2146,7 @@ export async function initVirtualTourViewer(
   installDynamicResolution(viewer, baseRatio)
   installPerfRecorder(viewer)
   useDevicePixelsForTileLevels(viewer)
+  installWideZoom(viewer)
 
   // Warn if device MAX_TEXTURE_SIZE < 4096 — medium tiles would render black.
   const gl = viewer.renderer.renderer.getContext()
@@ -2569,6 +2664,8 @@ export function resetView(handle: PsvViewerHandle | null, yaw = 0, pitch = 0): v
 export function zoomIn(handle: PsvViewerHandle | null): void {
   if (!handle?.viewer) return
   try {
+    const wide: WideZoom | undefined = handle.viewer.__wideZoom
+    if (wide && wide.value() > 0) { wide.step(-WIDE_STEP); return }
     const lvl = handle.viewer.getZoomLevel() as number
     handle.viewer.zoom(Math.min(100, lvl + 15))
   } catch { /* noop */ }
@@ -2578,6 +2675,9 @@ export function zoomOut(handle: PsvViewerHandle | null): void {
   if (!handle?.viewer) return
   try {
     const lvl = handle.viewer.getZoomLevel() as number
+    const wide: WideZoom | undefined = handle.viewer.__wideZoom
+    const r = wide ? routeZoom(lvl, wide.value(), WIDE_STEP) : null
+    if (r?.consumed) { wide!.step(WIDE_STEP); return }
     handle.viewer.zoom(Math.max(0, lvl - 15))
   } catch { /* noop */ }
 }
