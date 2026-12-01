@@ -10,7 +10,8 @@
 // apart in depth, so it reads as a solid piece seen from above.
 
 import type { PsvViewerHandle } from './psvAdapter'
-import { angleDiff, groundArrows, MERGE_ANGLE, ringTilt, type ArrowLink } from './groundArrowLayout'
+import { angleDiff, groundArrowMetrics, groundArrows, MERGE_ANGLE, ringTilt, type ArrowLink } from './groundArrowLayout'
+import { NAVIGATION_ARROW_PATHS, navigationTurn, type NavigationTurn } from './navigationArrow'
 
 export interface GroundArrowsController {
   /** Brighten the arrow pointing this way (the mouse cursor's target), or none. */
@@ -19,22 +20,24 @@ export interface GroundArrowsController {
 }
 
 const STYLE_ID = 'vo-ground-arrows-style'
-// Our own chevron: wide and flat, 100 × 56 units, pointing up (= away from you).
-const CHEVRON = 'M4 44 L50 8 L96 44 L80 54 L50 30 L20 54 Z'
 const DEPTH_PX = 5
 
 const CSS = `
-.vo-ga { position: absolute; left: 50%; bottom: max(27%, 196px); width: 0; height: 0;
-  z-index: 30; pointer-events: none; perspective: 520px; perspective-origin: 50% -40px; }
+.vo-ground-arrows-active .psv-virtual-tour-arrows,
+.vo-ground-arrows-active .psv-virtual-tour-arrow { display: none !important; }
+.vo-ga { --vo-ga-icon: 72px; --vo-ga-hit: 96px; position: absolute; left: 50%; bottom: 196px;
+  width: 0; height: 0; z-index: 30; pointer-events: none; perspective: 520px; perspective-origin: 50% -40px; }
 .vo-ga--hidden .vo-ga__plane { opacity: 0; }
 .vo-ga--hidden .vo-ga__btn { pointer-events: none; }
 .vo-ga__plane { position: absolute; left: 0; top: 0; width: 0; height: 0;
   transform-style: preserve-3d; transition: opacity 160ms ease; }
 .vo-ga__arm { position: absolute; left: 0; top: 0; width: 0; height: 0; transform-style: preserve-3d; }
-.vo-ga__btn { position: absolute; left: -48px; top: -52px; width: 96px; height: 104px;
+.vo-ga__btn { position: absolute; left: calc(var(--vo-ga-hit) / -2); top: calc(var(--vo-ga-hit) / -2);
+  width: var(--vo-ga-hit); height: var(--vo-ga-hit);
   padding: 0; border: 0; background: transparent; cursor: pointer; pointer-events: auto;
-  transform-style: preserve-3d; -webkit-tap-highlight-color: transparent; outline: none; }
-.vo-ga__chev { position: absolute; left: 8px; top: 30px; width: 80px; height: 45px;
+  transform-style: preserve-3d; transform-origin: center; -webkit-tap-highlight-color: transparent; outline: none; }
+.vo-ga__chev { position: absolute; left: calc((var(--vo-ga-hit) - var(--vo-ga-icon)) / 2);
+  top: calc((var(--vo-ga-hit) - var(--vo-ga-icon)) / 2); width: var(--vo-ga-icon); height: var(--vo-ga-icon);
   transform-style: preserve-3d; transition: transform 150ms ease; }
 .vo-ga__chev svg { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; }
 .vo-ga__shadow { transform: translateZ(0); filter: blur(3px); opacity: 0.45; }
@@ -45,16 +48,11 @@ const CSS = `
 .vo-ga__btn:hover .vo-ga__top path, .vo-ga__btn--on .vo-ga__top path { fill: #fff; }
 .vo-ga__btn:active .vo-ga__chev { transform: scale(0.96); }
 .vo-ga__btn:focus-visible .vo-ga__top path { fill: #fff; stroke: #2563eb; stroke-width: 5; }
-.vo-ga__label { position: absolute; left: 0; bottom: 64px; transform: translateX(-50%);
+.vo-ga__label { position: absolute; left: 0; bottom: calc(var(--vo-ga-icon) * .78); transform: translateX(-50%);
   padding: 4px 10px; border-radius: 999px; white-space: nowrap; pointer-events: none;
   background: rgba(17, 24, 39, 0.82); color: #fff; font: 600 12px/1.4 system-ui, -apple-system, sans-serif;
   opacity: 0; transition: opacity 120ms ease; }
 .vo-ga__label--on { opacity: 1; }
-@media (max-width: 640px) { .vo-ga { bottom: max(25%, 188px); } }
-@media (min-width: 641px) {
-  .vo-ga__btn { left: -64px; top: -64px; width: 128px; height: 128px; }
-  .vo-ga__chev { left: 8px; top: 38px; width: 112px; height: 63px; }
-}
 @media (prefers-reduced-motion: reduce) {
   .vo-ga__plane, .vo-ga__chev, .vo-ga__top path, .vo-ga__label { transition: none; }
 }
@@ -68,13 +66,9 @@ function ensureStyle() {
   document.head.appendChild(s)
 }
 
-function layer(cls: string, fill: string): string {
-  return `<svg class="${cls}" viewBox="0 0 100 56" aria-hidden="true"><path d="${CHEVRON}" fill="${fill}" stroke-linejoin="round"/></svg>`
-}
-
-/** Ring radius (px) for a viewport: a bit wider on big screens. */
-function ringRadius(width: number): number {
-  return width < 640 ? 74 : 104
+function layer(cls: string, fill: string, turn: NavigationTurn): string {
+  const paths = NAVIGATION_ARROW_PATHS[turn]
+  return `<svg class="${cls}" viewBox="0 0 100 100" aria-hidden="true"><path d="${paths.shaft}" fill="${fill}" stroke-linejoin="round"/><path d="${paths.head}" fill="${fill}" stroke-linejoin="round"/></svg>`
 }
 
 export function attachGroundArrows(
@@ -102,8 +96,11 @@ export function attachGroundArrows(
   label.setAttribute('aria-hidden', 'true')
   root.append(plane, label)
   container.appendChild(root)
+  // Our arrow ring replaces PSV's own circular arrows. Keeping both was the
+  // source of the doubled controls whenever the scene dock was collapsed.
+  container.classList.add('vo-ground-arrows-active')
 
-  let arrows: { link: ArrowLink; btn: HTMLButtonElement; arm: HTMLElement }[] = []
+  let arrows: { link: ArrowLink; btn: HTMLButtonElement; arm: HTMLElement; turn: NavigationTurn }[] = []
   let hovered: ArrowLink | null = null
   let highlighted: ArrowLink | null = null
   let frame = 0
@@ -131,7 +128,7 @@ export function attachGroundArrows(
       btn.setAttribute('aria-label', `Walk to ${link.name}`)
       const chev = document.createElement('span')
       chev.className = 'vo-ga__chev'
-      chev.innerHTML = layer('vo-ga__shadow', '#000') + layer('vo-ga__side', '#9aa1ab') + layer('vo-ga__top', '#f3f4f6')
+      chev.innerHTML = layer('vo-ga__shadow', '#000', 'straight') + layer('vo-ga__side', '#9aa1ab', 'straight') + layer('vo-ga__top', '#f3f4f6', 'straight')
       btn.appendChild(chev)
       btn.addEventListener('click', (e) => {
         e.stopPropagation()
@@ -145,9 +142,21 @@ export function attachGroundArrows(
       btn.addEventListener('blur', () => { if (hovered === link) hovered = null; showLabel() })
       arm.appendChild(btn)
       plane.appendChild(arm)
-      return { link, btn, arm }
+      return { link, btn, arm, turn: 'straight' as NavigationTurn }
     })
     place()
+  }
+
+  function measuredDockClearance(): number {
+    const viewerRoot = container!.closest('.public-viewer')
+    const dock = viewerRoot?.querySelector<HTMLElement>('.glass-dock-container')
+    if (!dock || dock.getClientRects().length === 0) return 0
+    const style = getComputedStyle(dock)
+    if (style.display === 'none' || style.visibility === 'hidden' || Number(style.opacity) === 0) return 0
+    const cr = container!.getBoundingClientRect()
+    const dr = dock.getBoundingClientRect()
+    if (dr.right <= cr.left || dr.left >= cr.right || dr.top >= cr.bottom || dr.bottom <= cr.top) return 0
+    return Math.max(0, cr.bottom - dr.top)
   }
 
   /** Turn and tilt the ring to match the camera. */
@@ -155,11 +164,24 @@ export function attachGroundArrows(
     frame = 0
     if (destroyed) return
     const pos = viewer.getPosition?.() ?? { yaw: 0, pitch: 0 }
-    const r = ringRadius(container!.clientWidth)
+    const metrics = groundArrowMetrics(container!.clientWidth, container!.clientHeight, arrows.length, measuredDockClearance())
+    root.style.bottom = `${metrics.bottom}px`
+    root.style.setProperty('--vo-ga-icon', `${metrics.icon}px`)
+    root.style.setProperty('--vo-ga-hit', `${Math.max(48, metrics.icon + 24)}px`)
     plane.style.transform = `rotateX(${ringTilt(pos.pitch).toFixed(2)}deg)`
     for (const a of arrows) {
       const rel = angleDiff(a.link.yaw, pos.yaw)
-      a.arm.style.transform = `rotateZ(${((rel * 180) / Math.PI).toFixed(2)}deg) translateY(${-r}px)`
+      const degrees = (rel * 180) / Math.PI
+      // The arm places the control around the direction ring; the button is
+      // counter-rotated so its bend still means screen-left or screen-right.
+      a.arm.style.transform = `rotateZ(${degrees.toFixed(2)}deg) translateY(${-metrics.radius}px)`
+      a.btn.style.transform = `rotateZ(${-degrees.toFixed(2)}deg)`
+      const turn = navigationTurn(rel)
+      if (turn !== a.turn) {
+        a.turn = turn
+        const chev = a.btn.firstElementChild as HTMLElement | null
+        if (chev) chev.innerHTML = layer('vo-ga__shadow', '#000', turn) + layer('vo-ga__side', '#9aa1ab', turn) + layer('vo-ga__top', '#f3f4f6', turn)
+      }
     }
     const blocked = opts.isBlocked() || arrows.length === 0
     root.classList.toggle('vo-ga--hidden', blocked)
@@ -204,6 +226,7 @@ export function attachGroundArrows(
       viewer.removeEventListener('position-updated', schedule)
       viewer.removeEventListener('size-updated', schedule)
       vt.removeEventListener('node-changed', onNodeChanged)
+      container!.classList.remove('vo-ground-arrows-active')
       root.remove()
     },
   }

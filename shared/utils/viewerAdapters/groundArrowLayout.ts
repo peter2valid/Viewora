@@ -40,3 +40,39 @@ export function ringTilt(pitch: number): number {
   const deg = (pitch * 180) / Math.PI
   return Math.max(28, Math.min(66, 62 + deg * 0.45))
 }
+
+export interface GroundArrowMetrics {
+  /** Drawn route-arrow size in CSS pixels. */
+  icon: number
+  /** Radius of the direction ring in CSS pixels. */
+  radius: number
+  /** Ring origin measured up from the viewer's bottom edge. */
+  bottom: number
+}
+
+const clamp = (n: number, min: number, max: number) => Math.max(min, Math.min(max, n))
+
+/**
+ * Responsive size and safe vertical position. The dock clearance is measured
+ * from its real bounding box, so a taller dock or browser bar cannot cover an
+ * arrow. Crowded direction rings shrink instead of overlapping.
+ */
+export function groundArrowMetrics(
+  width: number,
+  height: number,
+  count: number,
+  dockClearance = 0,
+): GroundArrowMetrics {
+  const short = Math.max(1, Math.min(width, height))
+  const wide = width >= 641
+  const crowd = count >= 6 ? 0.72 : count >= 4 ? 0.84 : 1
+  const shallow = height < 480 ? 0.86 : 1
+  const maxIcon = wide ? 92 : 78
+  const icon = Math.round(clamp(short * 0.17, 54, maxIcon) * crowd * shallow)
+  const radius = Math.round(clamp(width * (count >= 4 ? 0.17 : 0.14), icon * 0.78, wide ? 112 : 82))
+  const naturalBottom = clamp(height * 0.3, 126, wide ? 196 : 184)
+  const safeBottom = dockClearance > 0 ? dockClearance + icon * 0.72 + 18 : 0
+  const topLimit = Math.max(88, height - radius - icon * 0.68 - 20)
+  const bottom = Math.round(Math.min(Math.max(naturalBottom, safeBottom), topLimit))
+  return { icon, radius, bottom }
+}

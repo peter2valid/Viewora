@@ -6,13 +6,16 @@
       type="button"
       class="rg-beacon"
       :style="{ transform: `translate(${beacon.x}px, ${beacon.y}px)` }"
-      :aria-label="`Go this way, towards ${nextName}`"
+      :aria-label="`${beacon.turn === 'straight' ? 'Go straight' : `Turn ${beacon.turn}`}, towards ${nextName}`"
       @click="goNext"
     >
       <span class="rg-beacon__label">Go this way</span>
       <span class="rg-beacon__ring" />
       <span class="rg-beacon__core">
-        <svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="M12 19V5M5 12l7-7 7 7"/></svg>
+        <svg width="32" height="32" viewBox="0 0 100 100" aria-hidden="true">
+          <path :d="arrowPaths(beacon.turn).shaft" fill="currentColor" />
+          <path :d="arrowPaths(beacon.turn).head" fill="currentColor" />
+        </svg>
       </span>
     </button>
 
@@ -23,20 +26,24 @@
       class="rg-turn" :class="`rg-turn--${turn}`"
       @click="faceNext"
     >
-      <svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round">
-        <path v-if="turn === 'left'" d="M15 18l-6-6 6-6" /><path v-else d="M9 18l6-6-6-6" />
+      <svg width="30" height="30" viewBox="0 0 100 100" aria-hidden="true">
+        <path :d="arrowPaths(turn).shaft" fill="currentColor" />
+        <path :d="arrowPaths(turn).head" fill="currentColor" />
       </svg>
       <span>Turn {{ turn }}</span>
     </button>
 
     <!-- Step card: what to do now, progress, next / map / end -->
-    <div class="rg-card" :class="{ 'rg-card--done': arrived }">
+    <div ref="cardEl" class="rg-card" :class="{ 'rg-card--done': arrived }">
       <div class="rg-card__top">
         <span class="rg-card__icon" :class="{ 'rg-card__icon--done': arrived && plan.status === 'full' }" aria-hidden="true">
           <svg v-if="arrived && plan.status === 'full'" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12l5 5L20 7"/></svg>
           <svg v-else-if="offRoute" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round"><circle cx="12" cy="12" r="9"/><path d="M12 8v5M12 16h.01"/></svg>
           <svg v-else-if="changesFloor" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="M8 7l4-4 4 4M8 17l4 4 4-4"/></svg>
-          <svg v-else width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="M12 19V5M5 12l7-7 7 7"/></svg>
+          <svg v-else width="22" height="22" viewBox="0 0 100 100" aria-hidden="true">
+            <path :d="arrowPaths(currentArrowTurn).shaft" fill="currentColor" />
+            <path :d="arrowPaths(currentArrowTurn).head" fill="currentColor" />
+          </svg>
         </span>
         <div class="rg-card__text">
           <p class="rg-card__title">{{ title }}</p>
@@ -82,6 +89,7 @@ import type { PsvViewerHandle } from '~/shared/utils/viewerAdapters/psvAdapter'
 import { getHotspotScreenPos } from '~/shared/utils/viewerAdapters/psvAdapter'
 import { buildSceneGraph, scenePath, type VenueFloor } from '~/shared/utils/venue'
 import type { VenueWalkRoute } from '~/components/viewer/VenueMapViewer.vue'
+import { NAVIGATION_ARROW_PATHS, navigationTurn, routeNavigationTurn, type NavigationTurn } from '~/shared/utils/viewerAdapters/navigationArrow'
 
 const props = defineProps<{
   plan: VenueWalkRoute
@@ -142,6 +150,17 @@ const changesFloor = computed(() => {
   return !!a && !!b && a.id !== b.id
 })
 
+/** Bend at this stop from the route's real floor-plan points. */
+const plannedTurn = computed<NavigationTurn>(() => {
+  const i = index.value
+  if (i <= 0 || i >= path.value.length - 1 || changesFloor.value) return 'straight'
+  const pins = sceneGraph.value.pins
+  const floor = floorOf(props.activeSceneId)
+  const yScale = floor?.width && floor?.height ? floor.height / floor.width : 1
+  return routeNavigationTurn(pins.get(path.value[i - 1]), pins.get(path.value[i]), pins.get(path.value[i + 1]), yScale)
+})
+const arrowPaths = (direction: NavigationTurn) => NAVIGATION_ARROW_PATHS[direction]
+
 const title = computed(() => {
   if (offRoute.value) return "You've left the route"
   if (arrived.value) return props.plan.status === 'full' ? `You've arrived at ${props.plan.destination}` : 'The 360° walk ends here'
@@ -149,6 +168,7 @@ const title = computed(() => {
     const a = floorOf(props.activeSceneId)!, b = floorOf(nextId.value)!
     return `Go ${b.order > a.order ? 'up' : 'down'} to ${b.name}`
   }
+  if (plannedTurn.value !== 'straight') return `Turn ${plannedTurn.value} towards ${nextName.value}`
   return `Head towards ${nextName.value}`
 })
 const subtitle = computed(() => {
@@ -158,8 +178,10 @@ const subtitle = computed(() => {
 })
 
 // ── Beacon / turn arrow, kept on the hotspot as the view moves ──
-const beacon = ref<{ x: number; y: number } | null>(null)
+const beacon = ref<{ x: number; y: number; turn: NavigationTurn } | null>(null)
 const turn = ref<'left' | 'right' | null>(null)
+const cardEl = ref<HTMLElement | null>(null)
+const currentArrowTurn = computed<NavigationTurn>(() => beacon.value?.turn ?? plannedTurn.value)
 const wrap = (a: number) => Math.atan2(Math.sin(a), Math.cos(a))
 
 function place() {
@@ -170,10 +192,24 @@ function place() {
   const hFov = ((viewer.state?.hFov ?? 90) * Math.PI) / 180
   const vFov = ((viewer.state?.vFov ?? 60) * Math.PI) / 180
   const dYaw = wrap(spot.yaw - pos.yaw)
+  const direction = plannedTurn.value === 'straight' ? navigationTurn(dYaw) : plannedTurn.value
   const inView = Math.abs(dYaw) < hFov * 0.45 && Math.abs(spot.pitch - pos.pitch) < vFov * 0.47
   if (inView) {
     const p = getHotspotScreenPos(props.handle, spot.yaw, spot.pitch)
-    if (p && Number.isFinite(p.x) && Number.isFinite(p.y)) { beacon.value = { x: p.x, y: p.y }; turn.value = null; return }
+    if (p && Number.isFinite(p.x) && Number.isFinite(p.y)) {
+      const width = viewer.container?.clientWidth ?? window.innerWidth
+      const height = viewer.container?.clientHeight ?? window.innerHeight
+      const viewerRect = viewer.container?.getBoundingClientRect()
+      const cardRect = cardEl.value?.getBoundingClientRect()
+      // Keep the complete beacon and its label clear of the route card. The
+      // hotspot remains the target even when its visual marker is clamped.
+      const safeBottom = Math.max(88, cardRect && viewerRect ? cardRect.top - viewerRect.top - 76 : height - 92)
+      const x = Math.max(48, Math.min(width - 48, p.x))
+      const y = Math.max(88, Math.min(safeBottom, p.y))
+      beacon.value = { x, y, turn: direction }
+      turn.value = null
+      return
+    }
   }
   beacon.value = null
   // Which screen side is "more yaw": measured, not assumed.
@@ -204,7 +240,7 @@ function unbind() {
   bound = null
 }
 watch(() => props.handle, bind, { immediate: true })
-watch([nextHotspot, () => props.transitioning, arrived, offRoute], schedule)
+watch([nextHotspot, plannedTurn, () => props.transitioning, arrived, offRoute], schedule)
 
 /** Turn to face the hotspot to take (pitch a little down, where floor arrows sit). */
 function faceNext() {
@@ -242,6 +278,8 @@ onBeforeUnmount(() => {
 .rg-beacon__core { display: grid; place-items: center; left: -28px; top: -28px; width: 56px; height: 56px; background: #e11d48; color: #fff; box-shadow: 0 0 0 4px #fff, 0 8px 24px rgba(0,0,0,0.35); }
 .rg-beacon__label { position: absolute; left: 50%; bottom: 44px; transform: translateX(-50%); padding: 6px 12px; border-radius: 999px; background: #111827; color: #fff; font-size: 13px; font-weight: 700; white-space: nowrap; box-shadow: 0 4px 14px rgba(0,0,0,0.3); }
 .rg-beacon:hover .rg-beacon__core { background: #be123c; }
+.rg-beacon:focus-visible { outline: none; }
+.rg-beacon:focus-visible .rg-beacon__core { outline: 3px solid #fff; outline-offset: 5px; }
 @keyframes rg-pulse { from { transform: scale(0.7); opacity: 1; } to { transform: scale(1.9); opacity: 0; } }
 
 .rg-turn { position: absolute; top: 50%; display: flex; flex-direction: column; align-items: center; gap: 6px; padding: 14px 12px; border: 0; border-radius: 18px; background: rgba(17, 24, 39, 0.82); color: #fff; font-size: 13px; font-weight: 700; cursor: pointer; transform: translateY(-50%); box-shadow: 0 8px 24px rgba(0,0,0,0.3); animation: rg-nudge 1.4s ease-in-out infinite; }
