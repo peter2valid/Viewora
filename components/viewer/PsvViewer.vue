@@ -470,7 +470,7 @@
     </Transition>
 
     <!-- Floating CTA button (bottom-left, always above dock) -->
-    <!-- "Powered by Viewora": the lowest item of the bottom-left column (see
+    <!-- "Powered by Viewora": the lowest item of the bottom-right column (see
          measureDockLift). No background: white type with a soft shadow and the
          globe in the brand green, so it reads on any photo. -->
     <a
@@ -1439,6 +1439,7 @@ function onPoweredByClick() {
 }
 const DOCK_GAP_PX = 12
 const EDGE_GAP_PX = 16        // phone left column with nothing under it
+const RAIL_BADGE_GAP_PX = 10  // control rail above the "Powered by" badge
 const TOP_RESERVED_PX = 110   // branding block, top left (when it can't be measured)
 let railNaturalH = 0          // control rail height at full button size
 
@@ -1485,9 +1486,15 @@ function measureDockLift() {
 
   const cta = root.querySelector('.viewer-cta-btn') as HTMLElement | null
   const wa = root.querySelector('.viewer-contact') as HTMLElement | null
-  // "Powered by Viewora": the lowest item on the left; everything else stacks above it.
+  // "Powered by Viewora": the lowest item of the right column, in the corner
+  // or just above the dock when the dock reaches it; the control rail stacks above.
   const powered = root.querySelector('.vo-powered') as HTMLElement | null
   let poweredBottom: number | null = null
+  if (powered) {
+    const pr = powered.getBoundingClientRect()
+    poweredBottom = underDock(pr.left - rootRect.left, pr.right - rootRect.left) ? clear + DOCK_GAP_PX : EDGE_GAP_PX
+  }
+  const poweredTop = powered && poweredBottom !== null ? poweredBottom + powered.offsetHeight : 0
   const hasMap = !!root.querySelector('.psv-map')
   const mapSize = floorMapSize(floorMapCompact.value)
   const mapRight = 10 + mapSize
@@ -1497,8 +1504,7 @@ function measureDockLift() {
   let mapBottom: number | null = null
   if (phone) {
     // Phones: one column, bottom-up, always stacked.
-    let y = underDock(0, Math.max(rightOf(powered), rightOf(cta), rightOf(wa), hasMap ? mapRight : 0)) ? clear + DOCK_GAP_PX : EDGE_GAP_PX
-    if (powered) { poweredBottom = y; y += powered.offsetHeight + DOCK_GAP_PX }
+    let y = underDock(0, Math.max(rightOf(cta), rightOf(wa), hasMap ? mapRight : 0)) ? clear + DOCK_GAP_PX : EDGE_GAP_PX
     if (cta) { ctaBottom = y; y += cta.offsetHeight + DOCK_GAP_PX }
     if (wa) {
       // Line the column's middle up with the rail's Guided Tour button, so the
@@ -1511,17 +1517,11 @@ function measureDockLift() {
   } else {
     // Larger screens: the CTA and map only move when the dock reaches them;
     // WhatsApp stays mid-left unless the map would come up under it.
-    // The badge sits in the corner unless the dock reaches it; the CTA and the
-    // map keep clear above it.
-    if (powered) poweredBottom = underDock(0, rightOf(powered)) ? clear + DOCK_GAP_PX : EDGE_GAP_PX
-    const poweredTop = powered && poweredBottom !== null ? poweredBottom + powered.offsetHeight : 0
     const liftCta = !!cta && underDock(0, rightOf(cta))
     if (liftCta) ctaBottom = clear + DOCK_GAP_PX
-    if (cta && powered) ctaBottom = Math.max(ctaBottom ?? 26, poweredTop + DOCK_GAP_PX)
-    const ctaTop = cta && ctaBottom !== null ? ctaBottom + cta.offsetHeight : 0
+    const ctaTop = liftCta && cta ? clear + DOCK_GAP_PX + cta.offsetHeight : 0
     const baseMapBottom = 96
     if (underDock(0, mapRight)) mapBottom = Math.max(baseMapBottom, clear + DOCK_GAP_PX, ctaTop + DOCK_GAP_PX)
-    if (hasMap && (ctaTop || poweredTop)) mapBottom = Math.max(mapBottom ?? baseMapBottom, ctaTop + DOCK_GAP_PX, poweredTop + DOCK_GAP_PX)
     if (wa && hasMap) {
       const mapTop = (mapBottom ?? baseMapBottom) + mapSize
       if (rootH / 2 - wa.offsetHeight / 2 < mapTop + DOCK_GAP_PX) waBottom = mapTop + DOCK_GAP_PX
@@ -1542,10 +1542,16 @@ function measureDockLift() {
   if (stack) {
     const r = stack.getBoundingClientRect()
     if (!dockLift.value.railTight) railNaturalH = stack.offsetHeight
-    if (underDock(r.left - rootRect.left, r.right - rootRect.left)) {
-      railBottom = clear + DOCK_GAP_PX
-      railTight = rootH - railBottom - railNaturalH < DOCK_GAP_PX
+    if (underDock(r.left - rootRect.left, r.right - rootRect.left)) railBottom = clear + DOCK_GAP_PX
+    // The badge under it: the rail keeps above the badge (phones: 130 px up
+    // by default; larger screens: centred, so only a tall rail reaches it).
+    if (poweredTop) {
+      const floor = poweredTop + RAIL_BADGE_GAP_PX
+      const naturalGap = phone ? 130 : (rootH - railNaturalH) / 2
+      if (railBottom !== null) railBottom = Math.max(railBottom, floor)
+      else if (naturalGap < floor) railBottom = floor
     }
+    if (railBottom !== null) railTight = rootH - railBottom - railNaturalH < DOCK_GAP_PX
   }
 
   dockLift.value = {
@@ -5432,15 +5438,16 @@ watch(() => vtTransitioning.value, (loading) => {
 }
 
 /* ── "Powered by Viewora" badge ───────────────────────────
-   Bottom left, the lowest item of the left column (measureDockLift lifts it
-   above the dock when the dock reaches it). No background: "Powered by" in
+   Bottom right, the lowest item of the right column: measureDockLift puts it
+   just above the dock when the dock reaches it and stacks the control rail
+   above it, so it moves with the dock as it opens and closes. No background: "Powered by" in
    small Inter, the globe in the brand green (#00dc82, viewora-marketing
    DESIGN_SYSTEM.txt) and "Viewora" in Outfit, the app's display font (both
    already loaded). A soft shadow under the type keeps it readable on bright
    or busy photos. */
 .vo-powered {
   position: absolute;
-  left: calc(18px + env(safe-area-inset-left, 0px));
+  right: calc(18px + env(safe-area-inset-right, 0px));
   bottom: var(--viewer-powered-bottom, calc(14px + env(safe-area-inset-bottom, 0px)));
   z-index: 34;
   display: inline-flex;
@@ -5483,14 +5490,10 @@ watch(() => vtTransitioning.value, (loading) => {
 .public-viewer--chrome-hidden .vo-powered,
 .public-viewer--vr .vo-powered { opacity: 0; pointer-events: none; }
 @media (max-width: 640px) {
-  .vo-powered { left: calc(14px + env(safe-area-inset-left, 0px)); gap: 5px; }
+  .vo-powered { right: calc(12px + env(safe-area-inset-right, 0px)); gap: 5px; }
   .vo-powered__by { font-size: 10.5px; }
   .vo-powered__globe { width: 15px; height: 15px; }
   .vo-powered__name { font-size: 15px; }
-}
-/* Tours with an area list down the left (AreaRail): keep right of it. */
-@media (min-width: 901px) and (min-height: 521px) {
-  :global(:root[data-area-rail] .vo-powered) { left: 176px; }
 }
 /* Short landscape phones: name only. */
 @media (max-height: 420px) {
