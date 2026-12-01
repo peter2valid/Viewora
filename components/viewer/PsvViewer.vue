@@ -5737,7 +5737,8 @@ watch(() => vtTransitioning.value, (loading) => {
   padding: 0 12px;
   border: 0;
   border-radius: 10px;
-  background: transparent;
+  /* !important: the phone rule above sets every rail button to a dark slab. */
+  background: transparent !important;
   box-shadow: none;
   backdrop-filter: none;
   -webkit-backdrop-filter: none;
@@ -5745,9 +5746,9 @@ watch(() => vtTransitioning.value, (loading) => {
   transform: none;
 }
 .viewer-more .viewer-rail__btn svg { width: 20px; height: 20px; flex-shrink: 0; }
-.viewer-more .viewer-rail__btn:active { background: rgba(255, 255, 255, 0.08); }
+.viewer-more .viewer-rail__btn:active { background: rgba(255, 255, 255, 0.08) !important; }
 .viewer-more .viewer-rail__btn:focus-visible { outline: 2px solid #fff; outline-offset: -2px; }
-.viewer-more .viewer-rail__btn--active { color: #fff; background: rgba(255, 255, 255, 0.1); }
+.viewer-more .viewer-rail__btn--active { color: #fff; background: rgba(255, 255, 255, 0.1) !important; }
 .viewer-more .viewer-rail__btn::before,
 .viewer-more .viewer-rail__btn::after { display: none; }
 .viewer-more .viewer-rail__label { display: inline; font-size: 14px; font-weight: 600; letter-spacing: -0.01em; }
