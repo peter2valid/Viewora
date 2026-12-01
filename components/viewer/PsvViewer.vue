@@ -801,7 +801,7 @@
       :active-id="dockActiveId"
       :glass-class="MAGNET_DOCK ? 'dock-glass-superdark dock-magnet' : 'dock-glass-superdark'"
       :sortable="false"
-      :bottom-px="20"
+      :bottom-px="poweredUnderDock ? POWERED_PHONE_DOCK_PX : 20"
       :edge-inset-px="16"
       :max-strip-vw="80"
       :max-strip-px="860"
@@ -1434,6 +1434,12 @@ const dockLiftStyle = computed(() => ({
   ...(dockLift.value.powered !== null ? { '--viewer-powered-bottom': `${dockLift.value.powered}px` } : {}),
 }))
 
+/** Phones: the badge sits in the bottom-right corner under the dock, and the
+ *  dock rises by the badge's line to make room (larger screens: beside it). */
+const POWERED_PHONE_BOTTOM_PX = 8
+const POWERED_PHONE_DOCK_PX = 40
+const poweredUnderDock = computed(() => isPhone.value && !!props.poweredBy && !props.hideOwnChrome)
+
 function onPoweredByClick() {
   $posthog?.capture('powered_by_click', { space_id: (props.tour?.space as any)?.id })
 }
@@ -1486,13 +1492,16 @@ function measureDockLift() {
 
   const cta = root.querySelector('.viewer-cta-btn') as HTMLElement | null
   const wa = root.querySelector('.viewer-contact') as HTMLElement | null
-  // "Powered by Viewora": the lowest item of the right column, in the corner
-  // or just above the dock when the dock reaches it; the control rail stacks above.
+  // "Powered by Viewora": the lowest item of the right column. Phones: in the
+  // corner under the dock (the dock is raised for it). Larger screens: in the
+  // corner, or just above the dock when the dock reaches it. The rail stacks above.
   const powered = root.querySelector('.vo-powered') as HTMLElement | null
   let poweredBottom: number | null = null
   if (powered) {
     const pr = powered.getBoundingClientRect()
-    poweredBottom = underDock(pr.left - rootRect.left, pr.right - rootRect.left) ? clear + DOCK_GAP_PX : EDGE_GAP_PX
+    poweredBottom = poweredUnderDock.value
+      ? POWERED_PHONE_BOTTOM_PX
+      : underDock(pr.left - rootRect.left, pr.right - rootRect.left) ? clear + DOCK_GAP_PX : EDGE_GAP_PX
   }
   const poweredTop = powered && poweredBottom !== null ? poweredBottom + powered.offsetHeight : 0
   const hasMap = !!root.querySelector('.psv-map')
