@@ -44,13 +44,13 @@
         @click="setMode('tour')"
       >360° Tour</button>
       <button
-        v-if="isHospital"
+        v-if="hasJourneys"
         role="tab"
         :aria-selected="mode === 'journeys'"
         class="mode-switch__btn"
         :class="{ 'mode-switch__btn--active': mode === 'journeys' }"
         @click="setMode('journeys')"
-      >Patient journeys</button>
+      >{{ journeyTab }}</button>
       <button
         role="tab"
         :aria-selected="mode === 'photos'"
@@ -112,7 +112,7 @@
       <AerialPanel v-if="mode === 'aerial'" :space-id="spaceId" />
     </KeepAlive>
     <KeepAlive>
-      <JourneysPanel v-if="mode === 'journeys'" :space-id="spaceId" @fix-link="openSceneInTour" />
+      <JourneysPanel v-if="mode === 'journeys'" :space-id="spaceId" :space-type="spaceType" @fix-link="openSceneInTour" />
     </KeepAlive>
     <KeepAlive>
       <FloorPlanPanel v-if="mode === 'floorplan'" :space-id="spaceId" />
@@ -140,6 +140,7 @@ import AerialPanel from '~/features/editor/AerialPanel.vue'
 import FloorPlanPanel from '~/features/editor/FloorPlanPanel.vue'
 import OrganizePanel from '~/features/editor/OrganizePanel.vue'
 import JourneysPanel from '~/features/editor/JourneysPanel.vue'
+import { journeyVocab, journeysAvailable } from '~/shared/utils/journeyVocab'
 import { useCarSetup } from '~/features/vehicle/useCarSetup'
 import TopBar from '~/features/editor/components/TopBar.vue'
 import { toast } from 'vue-sonner'
@@ -166,16 +167,22 @@ const { apiFetch } = useApiFetch()
 // ?tab=car is only ever a car (the create page opens a new car there), so its editor is on
 // screen from the first frame instead of waiting for the space to load.
 const isCar = ref(route.query.tab === 'car')
-// Hospitals get the Patient journeys tab (guided visits), and no aerial plot map.
+// Hospitals get no aerial plot map. Guided tours (journeys) are for every kind
+// of place except a single car or a group of tours; hospitals call them
+// "Patient journeys" (journeyVocab.ts).
 const isHospital = ref(false)
+const spaceType = ref<string | null>(null)
+const hasJourneys = computed(() => journeysAvailable(spaceType.value))
+const journeyTab = computed(() => journeyVocab(spaceType.value).tab)
 const typeKnown = ref(isCar.value)
 const carSpace = ref<any>(null)
 apiFetch<any>(`/spaces/${spaceId}`)
   .then((s) => {
     const sp = s?.data ?? s
     isCar.value = (sp?.space_type ?? sp?.property_type) === 'automotive'
-    isHospital.value = (sp?.space_type ?? sp?.property_type) === 'hospital'
-    if (!isHospital.value && mode.value === 'journeys') setMode('tour')
+    spaceType.value = sp?.space_type ?? sp?.property_type ?? null
+    isHospital.value = spaceType.value === 'hospital'
+    if (!hasJourneys.value && mode.value === 'journeys') setMode('tour')
     typeKnown.value = true
     if (isCar.value) carSpace.value = sp
     // New car listings open on the exterior photos, the first thing a car needs.

@@ -3,7 +3,7 @@
     <div class="flex items-end justify-between gap-4 flex-wrap">
       <div>
         <h3 id="gvi-title" class="text-lg font-bold text-main tracking-tight">Guided visits</h3>
-        <p class="text-xs text-dim">What visitors do inside tours with patient journeys · {{ rangeLabel }}</p>
+        <p class="text-xs text-dim">What visitors do inside tours with guided tours · {{ rangeLabel }}</p>
       </div>
       <p v-if="data && !data.enabled" class="text-xs font-semibold text-amber-600 dark:text-amber-400">
         Collecting starts after the visit-events database update.
@@ -93,7 +93,7 @@
 
 <script setup lang="ts">
 // The dashboard's guided-visit section (GET /analytics/visits, built from
-// visit_events). Hidden for owners with no patient journeys and no data.
+// visit_events). Hidden for owners with no guided tours and no data.
 import { computed, ref, watch } from 'vue'
 
 interface Insights {

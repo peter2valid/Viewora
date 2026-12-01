@@ -9,25 +9,25 @@
     </div>
 
     <div v-else-if="!enabled" class="jy-center">
-      <p class="jy-title">Patient journeys are almost ready</p>
+      <p class="jy-title">{{ vocab.tab }} are almost ready</p>
       <p class="jy-muted">They need one database update before journeys can be saved. Please contact Viewora support.</p>
     </div>
 
     <div v-else-if="!scenes.length" class="jy-center">
       <p class="jy-title">Add your 360° photos first</p>
-      <p class="jy-muted">A journey walks patients through your photos. Upload them in the 360° Tour tab, link the rooms, then come back here.</p>
+      <p class="jy-muted">A guided tour walks {{ vocab.people }} through your photos. Upload them in the 360° Tour tab, link the rooms, then come back here.</p>
       <button class="jy-btn jy-btn--primary" @click="emit('fix-link', '')">Go to 360° Tour</button>
     </div>
 
     <!-- No journey yet: start from a common visit -->
     <div v-else-if="!journeys.length" class="jy-center">
-      <p class="jy-title">Show patients what their visit looks like</p>
+      <p class="jy-title">Show {{ vocab.people }} what their visit looks like</p>
       <p class="jy-muted jy-lead">
-        A journey plays by itself: it walks through your hospital from one step to the next and explains what happens at each one.
+        A guided tour plays by itself: it walks through {{ vocab.place }} from one step to the next and explains what happens at each one.
         Pick the kind of visit to start with. You can rename and change every step.
       </p>
       <div class="jy-starters">
-        <button v-for="t in STARTERS" :key="t.title" class="jy-starter" :disabled="creating" @click="createJourney(t)">
+        <button v-for="t in vocab.starters" :key="t.title" class="jy-starter" :disabled="creating" @click="createJourney(t)">
           <span class="jy-starter__title">{{ t.title }}</span>
           <span class="jy-starter__steps">{{ t.steps.length ? t.steps.join(' → ') : 'Start with an empty list' }}</span>
         </button>
@@ -46,14 +46,14 @@
           <button class="jy-tab jy-tab--add" :disabled="creating" title="Add another journey" @click="showStarters = !showStarters">+ New</button>
         </div>
         <div v-if="showStarters" class="jy-starters jy-starters--small">
-          <button v-for="t in STARTERS" :key="t.title" class="jy-starter" :disabled="creating" @click="createJourney(t)">
+          <button v-for="t in vocab.starters" :key="t.title" class="jy-starter" :disabled="creating" @click="createJourney(t)">
             <span class="jy-starter__title">{{ t.title }}</span>
           </button>
         </div>
 
         <template v-if="journey">
           <label class="jy-label" for="jy-title">Journey name</label>
-          <input id="jy-title" v-model="journey.title" class="jy-input" maxlength="80" placeholder="e.g. Outpatient visit" @input="saveSoon" />
+          <input id="jy-title" v-model="journey.title" class="jy-input" maxlength="80" :placeholder="vocab.example" @input="saveSoon" />
 
           <div class="jy-live">
             <button
@@ -62,7 +62,7 @@
             ><span /></button>
             <div>
               <p class="jy-live__title">{{ journey.is_published ? 'Shown on your tour' : 'Not shown yet' }}</p>
-              <p class="jy-muted">{{ journey.is_published ? 'Visitors see “Start the visit” when the tour is published.' : 'Turn on when it’s ready for patients.' }}</p>
+              <p class="jy-muted">{{ journey.is_published ? 'Visitors see “Start the visit” when the tour is published.' : `Turn on when it’s ready for ${vocab.people}.` }}</p>
             </div>
           </div>
 
@@ -206,7 +206,7 @@
             <p class="jy-label jy-lines__facing">Facing</p>
           </div>
           <p class="jy-muted jy-hint">
-            One idea per line, read out and shown as a caption. Beside each line, choose what the patient looks at:
+            One idea per line, read out and shown as a caption. Beside each line, choose what the {{ vocab.person }} looks at:
             turn the preview (scroll or pinch to zoom in), then press <b>Use this view</b>.
           </p>
           <div v-for="(t, k) in step.sentences" :key="t.id" class="jy-sentence" :class="{ 'jy-sentence--on': activeLineId === t.id }">
@@ -225,7 +225,7 @@
             </div>
             <textarea
               v-model="t.text" class="jy-input jy-textarea" rows="2" maxlength="400"
-              :placeholder="t.spotlight ? 'Optional: a few words before it opens (the spotlight reads its own text)' : k === 0 ? promptFor(step.title) : 'Anything else they should know?'"
+              :placeholder="t.spotlight ? 'Optional: a few words before it opens (the spotlight reads its own text)' : k === 0 ? journeyPrompt(step.title, vocab) : 'Anything else they should know?'"
               @focus="selectLine(k)"
               @input="saveSoon"
               @keydown.enter.exact.prevent="addSentence(k + 1)"
@@ -350,7 +350,7 @@
 </template>
 
 <script setup lang="ts">
-// Patient journeys: build a guided visit as steps ("Reception") and lines of
+// Guided tours ("Patient journeys" for hospitals): build a guided visit as steps ("Reception") and lines of
 // narration, and see it play in the real viewer. The walks between steps,
 // arrival direction and timing are worked out (shared/utils/journey.ts);
 // nothing here asks for angles or durations.
@@ -365,8 +365,11 @@ import { buildSceneGraph, buildVenueFloors, scenePath } from '~/shared/utils/ven
 import { createSerialWrites } from '~/shared/utils/editorWrites'
 import { useEditorSpotlights } from '~/features/editor/composables/useEditorSpotlights'
 import { phoneWindow } from '~/shared/utils/phoneFrame'
+import { journeyVocab, journeyPrompt } from '~/shared/utils/journeyVocab'
 
-const props = defineProps<{ spaceId: string }>()
+const props = defineProps<{ spaceId: string; spaceType?: string | null }>()
+// Words, starting templates and prompts for this kind of place (journeyVocab.ts).
+const vocab = computed(() => journeyVocab(props.spaceType))
 const emit = defineEmits<{ (e: 'fix-link', sceneId: string): void }>()
 
 interface JourneyRow { id: string; title: string; steps: JourneyDocStep[]; is_published: boolean; narration_voice: JourneyVoice }
@@ -395,32 +398,6 @@ const viewerRef = ref<InstanceType<typeof PsvViewer> | null>(null)
 const command = ref<JourneyCommand | null>(null)
 let nonce = 0
 
-// ── Starting points: the usual hospital visits, as step names only ─────────
-const STARTERS = [
-  { title: 'Outpatient visit', steps: ['Arrival', 'Reception & registration', 'Triage', 'Waiting area', 'Consultation', 'Laboratory', 'Pharmacy', 'Payment', 'Exit'] },
-  { title: 'Lab tests only', steps: ['Arrival', 'Reception', 'Laboratory', 'Payment', 'Exit'] },
-  { title: 'Maternity admission', steps: ['Arrival', 'Admissions desk', 'Maternity ward', 'Delivery room', 'Postnatal care', 'Discharge'] },
-  { title: 'Blank journey', steps: [] as string[] },
-]
-const NAME_IDEAS = ['Arrival', 'Parking', 'Reception', 'Registration', 'Triage', 'Waiting area', 'Consultation', 'Laboratory', 'X-ray & imaging', 'Pharmacy', 'Payment', 'Ward', 'Exit']
-
-/** The question that gets a good first line out of a non-writer. */
-function promptFor(title: string): string {
-  const t = title.toLowerCase()
-  if (/arriv|park|entr|gate/.test(t)) return 'Where do patients come in? Where can they park?'
-  if (/recept|regist|admission|desk/.test(t)) return 'What should patients bring, and who do they speak to?'
-  if (/triage/.test(t)) return 'What does the nurse check here?'
-  if (/wait/.test(t)) return 'Where do they wait, and roughly for how long?'
-  if (/consult|doctor|clinic/.test(t)) return 'Who will they see, and what happens in the room?'
-  if (/lab|test|sample/.test(t)) return 'What tests happen here? Any preparation, like fasting?'
-  if (/x-ray|imaging|scan|radiolog/.test(t)) return 'What happens during the scan? How long does it take?'
-  if (/pharm/.test(t)) return 'How do they collect their medicine?'
-  if (/pay|bill|cash/.test(t)) return 'How can they pay? Cash, M-Pesa, insurance?'
-  if (/ward|room|deliver|maternity|postnatal/.test(t)) return 'What is this room like, and who looks after them here?'
-  if (/exit|discharge|leav/.test(t)) return 'Where do they leave, and what happens next?'
-  return 'What happens here? Say it the way you would explain it to a patient.'
-}
-
 // ── Data ───────────────────────────────────────────────────────────────────
 const scenes = computed<any[]>(() => (tour.value?.scenes ?? []).filter((s: any) => s?.id))
 const sceneIds = computed(() => new Set(scenes.value.map(s => s.id)))
@@ -429,7 +406,7 @@ const journey = computed<JourneyRow | null>(() => journeys.value[current.value] 
 const step = computed<JourneyDocStep | null>(() => journey.value?.steps[selected.value] ?? null)
 
 const usedNames = computed(() => new Set((journey.value?.steps ?? []).map(s => s.title.trim().toLowerCase())))
-const nameIdeas = computed(() => NAME_IDEAS.filter(n => !usedNames.value.has(n.toLowerCase())).slice(0, 8))
+const nameIdeas = computed(() => vocab.value.nameIdeas.filter(n => !usedNames.value.has(n.toLowerCase())).slice(0, 8))
 
 /** The tour as the viewer gets it, carrying the journey being edited. */
 const previewTour = computed(() => {
@@ -481,7 +458,7 @@ const links = computed(() => {
   })
 })
 
-/** What still needs doing before patients see it, in plain words. */
+/** What still needs doing before visitors see it, in plain words. */
 const checks = computed(() => {
   const steps = journey.value?.steps ?? []
   const out: string[] = []
@@ -648,7 +625,7 @@ async function createJourney(t: { title: string; steps: string[] }) {
     const steps: JourneyDocStep[] = t.steps.map(title => ({ id: newLocalId(), title, scene_id: null, view: null, sentences: [{ id: newLocalId(), text: '' }] }))
     const res: any = await apiFetch(`/spaces/${props.spaceId}/journeys`, {
       method: 'POST',
-      body: { title: t.steps.length ? t.title : 'Patient visit', steps },
+      body: { title: t.steps.length ? t.title : (vocab.value.person === 'patient' ? 'Patient visit' : 'Guided tour'), steps },
     })
     journeys.value.push(normalise(res.journey))
     current.value = journeys.value.length - 1
@@ -1078,7 +1055,7 @@ function setLineView(k: number) {
     if (switched) clearViews(s)
     s.scene_id = v.sceneId
     s.view = view
-    toast.success(switched ? `This step now uses “${sceneName(v.sceneId)}”; line 1 ${how}.` : `On arrival and during line 1, the patient ${how}.`)
+    toast.success(switched ? `This step now uses “${sceneName(v.sceneId)}”; line 1 ${how}.` : `On arrival and during line 1, the ${vocab.value.person} ${how}.`)
   } else {
     if (s.scene_id !== v.sceneId) {
       toast.error('The preview is on another photo. Showing this step’s photo: turn it, then press Use this view again.')
@@ -1086,7 +1063,7 @@ function setLineView(k: number) {
       return
     }
     s.sentences[k]!.view = view
-    toast.success(`During line ${k + 1}, the patient ${how}.`)
+    toast.success(`During line ${k + 1}, the ${vocab.value.person} ${how}.`)
   }
   saveNow()
 }

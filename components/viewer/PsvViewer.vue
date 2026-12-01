@@ -632,7 +632,7 @@
       @end="endRouteGuide"
     />
 
-    <!-- ── Areas down the left (hospital tours): each photo the visits use, once ── -->
+    <!-- ── Areas down the left (tours with guided tours): each photo the visits use, once ── -->
     <AreaRail
       v-if="showAreaRail"
       :areas="areas"

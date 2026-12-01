@@ -266,7 +266,7 @@
         </div>
       </div>
 
-      <!-- Guided visits (tours with patient journeys only) -->
+      <!-- Guided visits (tours with guided tours / patient journeys only) -->
       <GuidedVisitInsights :days="rangeDays" :space-id="selectedInsightsTourId" :range-label="activeRangeLabel" />
 
       <!-- performance Table Card -->
