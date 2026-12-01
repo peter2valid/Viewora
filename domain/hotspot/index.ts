@@ -1,4 +1,8 @@
 export type LandKind = 'plot' | 'beacon' | 'road' | 'zone'
+/** Highlights: an outlined object or area that opens as a spotlight. */
+export type HighlightKind = 'object' | 'area'
+export type HighlightDisplay = 'tag' | 'outline' | 'focus'
+export interface HighlightFact { label: string; value: string }
 export type PlotStatus = 'available' | 'reserved' | 'sold'
 export type SphericalPoint = { yaw: number; pitch: number }
 
@@ -20,8 +24,14 @@ export interface Hotspot {
   corners?: Array<{ yaw: number; pitch: number }>
   imageUrl?: string
   // Land listings — stored on `info` hotspots under content.kind
-  kind?: LandKind
+  kind?: LandKind | HighlightKind
   points?: SphericalPoint[]
+  // Highlights only (content.display / tag / ask / view / facts)
+  display?: HighlightDisplay
+  tag?: string
+  ask?: boolean
+  view?: { yaw: number; pitch: number; zoom: number }
+  facts?: HighlightFact[]
   plotStatus?: PlotStatus
   plotPrice?: string
   plotSize?: string

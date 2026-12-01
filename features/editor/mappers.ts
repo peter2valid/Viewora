@@ -30,6 +30,11 @@ export function mapDbHotspot(h: any): EditorHotspot {
     plotSize: h?.content?.plot_size ?? undefined,
     arrowWidth: h?.content?.arrow_width ?? undefined,
     linkStyle: h?.content?.link_style === 'interior' ? 'interior' : undefined,
+    display: h?.content?.display ?? undefined,
+    tag: h?.content?.tag ?? undefined,
+    ask: h?.content?.ask ?? undefined,
+    view: h?.content?.view ?? undefined,
+    facts: Array.isArray(h?.content?.facts) ? h?.content?.facts : undefined,
   }
 }
 

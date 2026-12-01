@@ -78,6 +78,11 @@ function normalizeHotspot(h: any): Hotspot {
     plotSize: h.plotSize ?? h.content?.plot_size ?? undefined,
     arrowWidth: h.arrowWidth ?? h.content?.arrow_width ?? undefined,
     linkStyle: (h.linkStyle ?? h.content?.link_style) === 'interior' ? 'interior' : undefined,
+    display: h.content?.display ?? undefined,
+    tag: h.content?.tag ?? undefined,
+    ask: h.content?.ask ?? undefined,
+    view: h.content?.view ?? undefined,
+    facts: Array.isArray(h.content?.facts) ? h.content?.facts : undefined,
   }
 }
 

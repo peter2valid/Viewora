@@ -4,7 +4,7 @@
 // the same fields (icon, colours, land data…) as one placed afterwards.
 
 import type { EditorHotspot } from '~/features/editor/mappers'
-import type { LandKind, PlotStatus, SphericalPoint } from '~/domain/hotspot'
+import type { HighlightKind, LandKind, PlotStatus, SphericalPoint } from '~/domain/hotspot'
 
 export type HotspotType = 'info' | 'scene_link' | 'url' | 'video' | 'youtube'
 
@@ -22,7 +22,7 @@ export type EditDraft = {
   strokeScale: number
   corners?: Array<{ yaw: number; pitch: number }>
   imageUrl?: string
-  kind?: LandKind
+  kind?: LandKind | HighlightKind
   points?: SphericalPoint[]
   plotStatus?: PlotStatus
   plotPrice?: string
@@ -36,7 +36,9 @@ export type EditDraft = {
 export const HOTSPOT_LABEL_MAX = 60
 export const HOTSPOT_TEXT_MAX = 500
 
-export const LAND_DEFAULT_LABEL: Record<LandKind, string> = {
+export const LAND_DEFAULT_LABEL: Record<LandKind | HighlightKind, string> = {
+  object: 'Highlight',
+  area: 'Area',
   plot: 'Plot',
   beacon: 'Beacon',
   road: 'Access road',
