@@ -1,6 +1,7 @@
 /* Object Spotlight overlay (lazy: ships with runSpotlight.ts, not the tour).
    Nothing here animates by itself: GSAP moves opacity / transform / dashoffset
-   and nothing else. No filters, blurs or shadows (the glow is a faint stroke). */
+   and nothing else. No filters or shadows (the glow is a faint stroke); the
+   panel's frosted glass is the one blur, a fixed backdrop-filter on a small box. */
 
 .vw-spot {
   position: absolute;
@@ -8,8 +9,9 @@
   z-index: 36; /* over the hotspots (35), under the tour's own menus */
   pointer-events: none;
   contain: strict;
-  --vw-spot-ink: #7fe7f7;
-  --vw-spot-ink-soft: rgba(127, 231, 247, 0.32);
+  /* The viewer's violet (the nav arrows' #6366f1 → #8b5cf6). */
+  --vw-spot-ink: #8b5cf6;
+  --vw-spot-ink-soft: rgba(139, 92, 246, 0.32);
   font-family: inherit;
 }
 
@@ -52,13 +54,16 @@
 .vw-spot__wrap { contain: layout style; }
 .vw-spot__wrap--up { display: flex; flex-direction: column; justify-content: flex-end; }
 
+/* Frosted glass: the scene shows through, blurred, with a light rim. */
 .vw-spot__panel {
   opacity: 0;
   box-sizing: border-box;
-  padding: 10px 14px 12px;
-  border-radius: 4px 14px 14px 14px;
-  background: rgba(5, 11, 19, 0.84);
-  border: 1px solid var(--vw-spot-ink-soft);
+  padding: 16px 18px 18px;
+  border-radius: 16px;
+  background: rgba(24, 22, 28, 0.42);
+  -webkit-backdrop-filter: blur(18px) saturate(140%);
+  backdrop-filter: blur(18px) saturate(140%);
+  border: 1px solid rgba(255, 255, 255, 0.22);
   color: #fff;
   pointer-events: auto;
   contain: layout paint style;
@@ -69,16 +74,16 @@
   align-items: center;
   justify-content: space-between;
   gap: 8px;
-  margin-bottom: 6px;
+  margin-bottom: 8px;
 }
 
 .vw-spot__label {
   /* The page's own font: a new family here costs a font lookup on first use. */
-  font-size: 10px;
+  font-size: 11px;
   font-weight: 700;
-  letter-spacing: 0.18em;
+  letter-spacing: 0.2em;
   text-transform: uppercase;
-  color: var(--vw-spot-ink);
+  color: rgba(255, 255, 255, 0.88);
 }
 
 .vw-spot__x {
@@ -102,16 +107,18 @@
   margin: 0;
 }
 .vw-spot__title {
-  font-size: 15px;
+  /* System serif (Georgia and kin): no font to download. */
+  font-family: ui-serif, Georgia, Cambria, 'Times New Roman', serif;
+  font-size: 21px;
   font-weight: 700;
-  line-height: 1.3;
-  letter-spacing: -0.01em;
-  margin-bottom: 6px;
+  line-height: 1.25;
+  letter-spacing: -0.005em;
+  margin-bottom: 8px;
 }
 .vw-spot__ln {
-  font-size: 13px;
+  font-size: 14px;
   line-height: 1.5;
-  color: rgba(255, 255, 255, 0.78);
+  color: rgba(255, 255, 255, 0.86);
 }
 .vw-spot__ln + .vw-spot__ln { margin-top: 4px; }
 
@@ -127,6 +134,10 @@
   clip: rect(0 0 0 0);
   white-space: nowrap;
   margin: 0;
+}
+
+@supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
+  .vw-spot__panel { background: rgba(14, 14, 20, 0.86); }
 }
 
 /* Phones: the panel folded into a small label (a tap on the view). The
@@ -160,7 +171,7 @@
   flex-shrink: 0;
   padding: 3px 9px;
   border-radius: 999px;
-  background: rgba(127, 231, 247, 0.16);
+  background: rgba(139, 92, 246, 0.2);
   color: var(--vw-spot-ink);
   font-size: 12px;
 }

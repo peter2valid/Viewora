@@ -66,10 +66,10 @@ const SHEET_GAP = 12
  * layout in the middle of the effect). Errs on the tall side.
  */
 function panelHeight(obj: SpotlightObject, panelW: number, ask: boolean): number {
-  const cpl = (px: number) => Math.max(8, Math.floor((panelW - 28) / px))
+  const cpl = (px: number) => Math.max(8, Math.floor((panelW - 38) / px))
   const rows = (t: string, px: number) => Math.max(1, Math.ceil(t.length / cpl(px)))
-  return 22 + 26 + rows(obj.title, 8.6) * 20 + 6
-    + obj.lines.reduce((n, l) => n + rows(l, 6.6) * 20 + 4, 0)
+  return 34 + 34 + rows(obj.title, 10.6) * 26 + 8
+    + obj.lines.reduce((n, l) => n + rows(l, 7.1) * 21 + 4, 0)
     + (ask ? 58 : 0)
 }
 
@@ -417,7 +417,7 @@ export function runSpotlight(viewer: any, obj: SpotlightObject, opts: RunOptions
       on(ask, 'click', (e: Event) => { e.stopPropagation(); opts.ask?.() })
       panel.append(ask)
     }
-    const panelW = useSheet ? sheetWidth(w) : Math.min(280, w - 32)
+    const panelW = useSheet ? sheetWidth(w) : Math.min(320, w - 32)
     wrapEl.style.width = `${panelW}px`
     wrapEl.appendChild(panel)
     const ph = panelHeight(obj, panelW, !!opts.ask)
