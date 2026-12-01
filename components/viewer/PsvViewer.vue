@@ -1,5 +1,5 @@
 <template>
-  <div ref="viewerRootEl" class="public-viewer" :class="{ 'public-viewer--chrome-hidden': chromeHidden, 'public-viewer--vr': stereoActive, 'public-viewer--pseudo-fs': pseudoFullscreen, 'public-viewer--map-crowded': floorMapCrowded, 'public-viewer--rail-lifted': dockLift.rail !== null, 'public-viewer--wa-lifted': dockLift.wa !== null, 'public-viewer--rail-tight': dockLift.railTight, 'public-viewer--mode-switch': showPhotoSwitch }" :style="dockLiftStyle" @click="onViewerClick">
+  <div ref="viewerRootEl" class="public-viewer" :class="{ 'public-viewer--chrome-hidden': chromeHidden, 'public-viewer--vr': stereoActive, 'public-viewer--pseudo-fs': pseudoFullscreen, 'public-viewer--map-crowded': floorMapCrowded, 'public-viewer--rail-lifted': dockLift.rail !== null, 'public-viewer--wa-lifted': dockLift.wa !== null, 'public-viewer--rail-tight': dockLift.railTight, 'public-viewer--mode-switch': showPhotoSwitch, 'public-viewer--powered': props.poweredBy && !props.hideOwnChrome }" :style="dockLiftStyle" @click="onViewerClick">
 
     <!-- Loading progress bar -->
     <Transition name="viewer-progress">
@@ -1502,7 +1502,8 @@ function measureDockLift() {
   // This keeps the badge clear of both the dock and mobile browser chrome.
   const powered = root.querySelector('.vo-powered') as HTMLElement | null
   let poweredBottom: number | null = null
-  if (powered) {
+  // Phones: the badge sits centred under the dock (CSS), out of the right column.
+  if (powered && !phone) {
     const pr = powered.getBoundingClientRect()
     const phoneDockOpen = phone && !!obstacle && !dockCollapsed.value
     poweredBottom = phoneDockOpen || underDock(pr.left - rootRect.left, pr.right - rootRect.left)
@@ -5549,6 +5550,19 @@ watch(() => vtTransitioning.value, (loading) => {
   .vo-powered__by { font-size: 10.5px; }
   .vo-powered__globe { width: 15px; height: 15px; }
   .vo-powered__name { font-size: 15px; }
+}
+/* Phones: centred at the very bottom, under the dock. The dock moves up by
+   the badge's height plus a gap, so neither crowds the other. */
+@media (max-width: 640px) {
+  .public-viewer--powered :deep(.glass-dock-container),
+  .public-viewer--powered :deep(.glass-dock-expand-trigger) { bottom: calc(40px + env(safe-area-inset-bottom, 0px)) !important; }
+  .vo-powered {
+    right: auto;
+    left: 50%;
+    bottom: calc(12px + env(safe-area-inset-bottom, 0px));
+    transform: translateX(-50%);
+  }
+  .vo-powered:active { transform: translateX(-50%) scale(0.97); }
 }
 /* Short landscape phones: name only. */
 @media (max-height: 420px) {
