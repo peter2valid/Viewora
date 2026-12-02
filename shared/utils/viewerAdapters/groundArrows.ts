@@ -28,7 +28,10 @@ const STYLE_ID = 'vo-ground-arrows-style'
 // point sits straight above the inner notch, each arm is the same thickness
 // all along, and its far end is cut upright, parallel to that joint. (The old
 // arms had slanted, uneven end cuts, so the joint looked lopsided close up.)
-export const GROUND_ARROW_CHEVRON = 'M50 4 L94 36 L94 56 L50 24 L6 56 L6 36 Z'
+// Pointier (arms open ~100°, was ~120°) so a diagonal arrow still reads as an
+// arrow, not a corner bracket, and arms 22 units thick (were 20) so they hold up
+// when the ring is seen edge-on. 100 × 64 (CHEVRON_ASPECT).
+export const GROUND_ARROW_CHEVRON = 'M50 4 L92 40 L92 62 L50 26 L8 62 L8 40 Z'
 const DEPTH_PX = 5
 
 const CSS = `
@@ -79,7 +82,7 @@ function ensureStyle() {
 }
 
 function layer(cls: string, fill: string): string {
-  return `<svg class="${cls}" viewBox="0 0 100 56" aria-hidden="true"><path d="${GROUND_ARROW_CHEVRON}" fill="${fill}" stroke-linejoin="round"/></svg>`
+  return `<svg class="${cls}" viewBox="0 0 100 64" aria-hidden="true"><path d="${GROUND_ARROW_CHEVRON}" fill="${fill}" stroke-linejoin="round"/></svg>`
 }
 
 export function attachGroundArrows(

@@ -51,8 +51,8 @@ test('the ring sits low, and exactly clears what is under it', () => {
   const docked = groundArrowMetrics(360, 664, 3, 216)
   const reach = ringReach(docked.radius, docked.icon, ringTilt(0))
   assert.equal(docked.bottom, Math.round(216 + reach + 10))
-  // The old fixed margin (icon × 0.72 + 18) was higher than needed.
-  assert.ok(docked.bottom < 216 + docked.icon * 0.72 + 18)
+  // No more than the ring's own reach above the dock (the room the ring needs, nothing extra).
+  assert.ok(docked.bottom - 216 <= docked.radius + docked.icon)
 })
 
 test('two links to the same room draw one arrow', () => {
@@ -95,7 +95,7 @@ test('the chevron is two mirror-image arms mitred on the centre line', () => {
   const notch = xy.filter(([x]) => x === 50).reduce((a, b) => (b[1] > a[1] ? b : a))
   assert.equal(apex[0], notch[0])
   // Ends cut upright (parallel to the joint), and the arm's edges parallel.
-  const right = xy.filter(([x]) => x === 94)
+  const right = xy.filter(([x]) => x === 92)
   assert.equal(right.length, 2)
   const slope = (a: [number, number], b: [number, number]) => (b[1] - a[1]) / (b[0] - a[0])
   const [outer, inner] = right.sort((a, b) => a[1] - b[1])

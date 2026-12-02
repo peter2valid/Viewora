@@ -107,14 +107,18 @@ export function smallestGap(yaws: number[]): number {
  */
 export function ringTilt(pitch: number): number {
   const deg = (pitch * 180) / Math.PI
-  return Math.max(24, Math.min(76, 60 + deg * 0.55))
+  // 50° when level (was 60°): steeper, the far arrows flattened to slivers and a
+  // turned ring read as corner brackets instead of arrows.
+  return Math.max(24, Math.min(68, 50 + deg * 0.5))
 }
 
 /** CSS perspective of the arrow ring and its origin above the ring's centre (px). */
-export const RING_PERSPECTIVE = 520
+// 1000 (was 520): a weaker perspective, so the arrow ahead isn't drawn much
+// smaller than the one behind and every chevron keeps both arms the same length.
+export const RING_PERSPECTIVE = 1000
 export const RING_EYE_RAISE = 40
-/** Chevron depth as a share of its width (the SVG is 100 × 56). */
-export const CHEVRON_ASPECT = 0.56
+/** Chevron depth as a share of its width (the SVG is 100 × 64). */
+export const CHEVRON_ASPECT = 0.64
 
 /**
  * Where a point on the floor plane lands on screen, relative to the ring's
@@ -205,8 +209,9 @@ export function groundArrowMetrics(
   const shallow = height < 480 ? 0.86 : 1
   const maxIcon = wide ? 92 : 78
   let icon = Math.round(clamp(short * 0.17, 54, maxIcon) * crowd * shallow)
-  const maxRadius = wide ? 132 : Math.min(100, width * 0.3)
-  let radius = Math.round(clamp(width * (count >= 4 ? 0.17 : 0.14), icon * 0.78, wide ? 112 : 82))
+  const maxRadius = wide ? 132 : Math.min(108, width * 0.32)
+  // Phones: a roomier ring (was 14% of the width), so the arrows ahead and behind don't crowd.
+  let radius = Math.round(clamp(width * (count >= 4 ? 0.22 : 0.2), icon * 0.85, wide ? 112 : 92))
   if (gap < (80 * Math.PI) / 180) {
     // Two neighbours `gap` apart don't touch when their inner ends (the
     // chevron's full width, half a depth in from the ring) are a width apart.
