@@ -1,7 +1,7 @@
 /* Object Spotlight overlay (lazy: ships with runSpotlight.ts, not the tour).
    Nothing here animates by itself: GSAP moves opacity / transform / dashoffset
-   and nothing else. No filters or shadows (the glow is a faint stroke); the
-   panel's frosted glass is the one blur, a fixed backdrop-filter on a small box. */
+   and nothing else. No SVG filters (the outline's glow is stacked faint
+   strokes); the panel wears the dock buttons' glass, one fixed backdrop blur. */
 
 .vw-spot {
   position: absolute;
@@ -34,15 +34,19 @@
 }
 
 .vw-spot__line,
-.vw-spot__glow,
 .vw-spot__corners,
 .vw-spot__leader path {
   fill: none;
   stroke-linejoin: round;
   stroke-linecap: round;
 }
-.vw-spot__line { stroke: var(--vw-spot-ink); stroke-width: 1.6; }
-.vw-spot__glow { stroke: var(--vw-spot-ink); stroke-width: 7; stroke-opacity: 0.16; }
+/* The outline: a soft violet band (halo strokes, widest and faintest first)
+   round a thin gradient core. Stacked, they're dense at the edge and fade out. */
+.vw-spot__halo { fill: none; stroke: var(--vw-spot-ink); stroke-linejoin: round; stroke-linecap: round; }
+.vw-spot__halo--1 { stroke-width: 11; stroke-opacity: 0.09; }
+.vw-spot__halo--2 { stroke-width: 6.5; stroke-opacity: 0.18; }
+.vw-spot__halo--3 { stroke-width: 3.5; stroke-opacity: 0.32; }
+.vw-spot__line { stroke: var(--vw-spot-ink); stroke-width: 1.2; }
 .vw-spot__corners { stroke: var(--vw-spot-ink); stroke-width: 1.4; opacity: 0; }
 .vw-spot__scan { fill: var(--vw-spot-ink); opacity: 0; fill-opacity: 0.55; }
 
@@ -54,16 +58,23 @@
 .vw-spot__wrap { contain: layout style; }
 .vw-spot__wrap--up { display: flex; flex-direction: column; justify-content: flex-end; }
 
-/* Frosted glass: the scene shows through, blurred, with a light rim. */
+/* The dock buttons' glass (PsvViewer .viewer-rail__btn), so the panel
+   matches the rail beside it: same tint, blur, rim and raised-slab edge. */
 .vw-spot__panel {
   opacity: 0;
   box-sizing: border-box;
   padding: 16px 18px 18px;
-  border-radius: 16px;
-  background: rgba(24, 22, 28, 0.42);
-  -webkit-backdrop-filter: blur(18px) saturate(140%);
-  backdrop-filter: blur(18px) saturate(140%);
-  border: 1px solid rgba(255, 255, 255, 0.22);
+  border-radius: 18px;
+  background: rgba(10, 12, 20, 0.66);
+  -webkit-backdrop-filter: blur(14px) saturate(1.15);
+  backdrop-filter: blur(14px) saturate(1.15);
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  box-shadow:
+    0 1px 2px rgba(0, 0, 0, 0.30),
+    0 8px 18px rgba(0, 0, 0, 0.32),
+    inset 0 1.5px 1px rgba(255, 255, 255, 0.34),
+    inset 1px 0 1px rgba(255, 255, 255, 0.10),
+    inset 0 -2px 4px rgba(0, 0, 0, 0.18);
   color: #fff;
   pointer-events: auto;
   contain: layout paint style;
@@ -141,7 +152,7 @@
 }
 
 @supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
-  .vw-spot__panel { background: rgba(14, 14, 20, 0.86); }
+  .vw-spot__panel { background: rgba(10, 12, 20, 0.9); }
 }
 
 /* Phones: the panel folded into a small label (a tap on the view). The

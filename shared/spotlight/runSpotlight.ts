@@ -18,7 +18,8 @@
 //   follows the view, redrawn at most once a frame.
 // - Only opacity and transform are animated, plus stroke-dashoffset on SVGs
 //   no bigger than the object (the full-screen dim layer only fades).
-// - No filters, blurs or box-shadows. The glow is a wider faint stroke.
+// - No SVG filters. The outline's glow is stacked faint strokes; the panel
+//   wears the dock buttons' glass (one fixed backdrop blur and shadow).
 // - will-change only while something is moving. One timeline per spotlight,
 //   killed on close; every listener is removed on close.
 import { gsap } from 'gsap'
@@ -65,6 +66,9 @@ const SHEET_GAP = 12
  * The panel's height from its text (never measured: a read would force a
  * layout in the middle of the effect). Errs on the tall side.
  */
+/** The line from the object to the panel (off: the panel sits beside the object). */
+const SHOW_LEADER = false
+
 function panelHeight(obj: SpotlightObject, panelW: number, ask: boolean): number {
   const cpl = (px: number) => Math.max(8, Math.floor((panelW - 38) / px))
   const rows = (t: string, px: number) => Math.max(1, Math.ceil(t.length / cpl(px)))
@@ -351,14 +355,26 @@ export function runSpotlight(viewer: any, obj: SpotlightObject, opts: RunOptions
     outline.style.transform = `translate(${fmt(ox)}px, ${fmt(oy)}px)`
     const d = pathD(ox, oy)
     const len = perimeter(pts, true)
-    const line = svg('path', { d, class: 'vw-spot__line', 'stroke-dasharray': len, 'stroke-dashoffset': len })
-    let glow: SVGPathElement | null = null
-    let scan: SVGRectElement | null = null
-    if (!lite) {
-      glow = svg('path', { d, class: 'vw-spot__glow', 'stroke-dasharray': len, 'stroke-dashoffset': len })
-      outline.appendChild(glow)
+    // A soft violet glow, not a hard line: stacked strokes, widest and
+    // faintest first, so the edge is dense in the middle and fades out (a
+    // blur's look without a filter), then a thin gradient core on top.
+    const defs = svg('defs', {})
+    outline.appendChild(defs)
+    const gradId = `vw-spot-grad-${obj.id}`.replace(/[^\w-]/g, '')
+    const grad = svg('linearGradient', { id: gradId, gradientUnits: 'userSpaceOnUse', x1: 0, y1: 0, x2: ow, y2: oh })
+    for (const [offset, color] of [['0', '#c4b5fd'], ['0.5', '#8b5cf6'], ['1', '#6366f1']] as const) {
+      grad.appendChild(svg('stop', { offset, 'stop-color': color }))
     }
-    outline.appendChild(line)
+    defs.appendChild(grad)
+    const strokes: SVGPathElement[] = []
+    for (const cls of lite ? ['vw-spot__halo vw-spot__halo--2'] : ['vw-spot__halo vw-spot__halo--1', 'vw-spot__halo vw-spot__halo--2', 'vw-spot__halo vw-spot__halo--3']) {
+      strokes.push(svg('path', { d, class: cls, 'stroke-dasharray': len, 'stroke-dashoffset': len }))
+    }
+    const line = svg('path', { d, class: 'vw-spot__line', 'stroke-dasharray': len, 'stroke-dashoffset': len })
+    line.style.stroke = `url(#${gradId})` // inline: the class's stroke would win over an attribute
+    strokes.push(line)
+    let scan: SVGRectElement | null = null
+    outline.append(...strokes)
     // Corner brackets round the object: drawn once, fade in.
     const k = Math.min(14, (ow - pad) / 4, (oh - pad) / 4)
     const L = 4; const R = ow - 4; const T = 4; const B = oh - 4
@@ -370,11 +386,9 @@ export function runSpotlight(viewer: any, obj: SpotlightObject, opts: RunOptions
     if (!lite) {
       // Scan line: a bar sweeping down inside the outline, once.
       const clipId = `vw-spot-clip-${obj.id}`.replace(/[^\w-]/g, '')
-      const defs = svg('defs', {})
       const clip = svg('clipPath', { id: clipId })
       clip.appendChild(svg('path', { d }))
       defs.appendChild(clip)
-      outline.insertBefore(defs, outline.firstChild)
       const g = svg('g', { 'clip-path': `url(#${clipId})` })
       scan = svg('rect', { class: 'vw-spot__scan', x: 0, y: pad - 3, width: ow, height: 3 })
       g.appendChild(scan)
@@ -451,7 +465,7 @@ export function runSpotlight(viewer: any, obj: SpotlightObject, opts: RunOptions
       panel.style.maxHeight = `${maxH}px`
     } else {
       // Where the panel goes: beside the object if there's room, else under or over it.
-      const gap = 56
+      const gap = SHOW_LEADER ? 56 : 32
       const margin = 16
       let side: 'right' | 'left' | 'below' | 'above'
       if (bx1 + gap + panelW <= w - margin) side = 'right'
@@ -476,7 +490,10 @@ export function runSpotlight(viewer: any, obj: SpotlightObject, opts: RunOptions
       // to the bottom of a box of the estimated height so that edge is exact.
       if (side === 'above') { wrapEl.style.height = `${ph}px`; wrapEl.classList.add('vw-spot__wrap--up') }
 
-      // Leader line: anchor → elbow → panel, in its own small SVG.
+      // Leader line: anchor → elbow → panel, in its own small SVG. Off for
+      // now (the outline and the panel beside it read as one without it);
+      // SHOW_LEADER brings it back.
+      if (SHOW_LEADER) {
       const elbow = side === 'right' || side === 'left'
         ? { x: attach.x - dir * 22, y: attach.y }
         : { x: attach.x, y: attach.y }
@@ -494,6 +511,7 @@ export function runSpotlight(viewer: any, obj: SpotlightObject, opts: RunOptions
       })
       dot = svg('circle', { cx: fmt(anchor.x - lx0), cy: fmt(anchor.y - ly0), r: 3, opacity: 0 })
       leader.append(lpath, dot)
+      }
     }
     wrapEl.style.transform = `translate(${fmt(px)}px, ${fmt(py)}px)`
     // Focused, the dim is painted on the sphere (it follows the view); the
@@ -533,8 +551,9 @@ export function runSpotlight(viewer: any, obj: SpotlightObject, opts: RunOptions
       // follows the object (redrawn on the next frame after each move; only a
       // thin path, the dim is hidden while folded).
       const track = svg('svg', { class: 'vw-spot__track', width: w, height: h, viewBox: `0 0 ${w} ${h}`, 'aria-hidden': 'true' })
+      const trackHalo = svg('path', { class: 'vw-spot__halo vw-spot__halo--2', d: '' })
       const trackPath = svg('path', { class: 'vw-spot__line', d: '' })
-      track.appendChild(trackPath)
+      track.append(trackHalo, trackPath)
       let trackFrame = 0
       const drawTrack = () => {
         trackFrame = 0
@@ -559,6 +578,7 @@ export function runSpotlight(viewer: any, obj: SpotlightObject, opts: RunOptions
           at = (i + 1) % n
         }
         trackPath.setAttribute('d', d)
+        trackHalo.setAttribute('d', d)
       }
       trackRedraw = () => { if (mini && !trackFrame) trackFrame = requestAnimationFrame(drawTrack) }
       offs.push(() => { if (trackFrame) cancelAnimationFrame(trackFrame) })
@@ -658,7 +678,7 @@ export function runSpotlight(viewer: any, obj: SpotlightObject, opts: RunOptions
         // No tracing, no typing: it's simply there, with the voice.
         gsap.set(leader ? [dim, corners, leader] : [dim, corners], { opacity: 1 })
         gsap.set(panel, { opacity: 1, x: 0, y: 0 })
-        gsap.set(lpath ? [line, lpath] : line, { attr: { 'stroke-dashoffset': 0 } })
+        gsap.set(lpath ? [...strokes, lpath] : strokes, { attr: { 'stroke-dashoffset': 0 } })
         dot?.setAttribute('opacity', '1')
         showUpTo(weight)
         releaseTiles()
@@ -672,7 +692,7 @@ export function runSpotlight(viewer: any, obj: SpotlightObject, opts: RunOptions
       panel.style.willChange = 'opacity, transform'
       tl = gsap.timeline({ onComplete: () => { linger = gsap.delayedCall(LINGER_S, autoClose) } })
       tl.fromTo(dim, { opacity: 0 }, { opacity: 1, duration: 0.45 * D, ease: 'power2.out' }, 0)
-      tl.fromTo(glow ? [line, glow] : line, { attr: { 'stroke-dashoffset': len } }, { attr: { 'stroke-dashoffset': 0 }, duration: 0.9 * D, ease: 'power2.inOut' }, 0.1 * D)
+      tl.fromTo(strokes, { attr: { 'stroke-dashoffset': len } }, { attr: { 'stroke-dashoffset': 0 }, duration: 0.9 * D, ease: 'power2.inOut' }, 0.1 * D)
       tl.fromTo(corners, { opacity: 0 }, { opacity: 1, duration: 0.3 * D }, 0.25 * D)
       if (scan) {
         // A bar sweeping down the outline (its y attribute: no SVG transform to parse).
