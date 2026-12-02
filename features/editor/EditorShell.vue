@@ -95,6 +95,11 @@
       @start-tracing="startTracing"
       @redraw-plot="startPlotDrawing(editorStore.selectedHotspotId, editDraft.kind === 'zone' || editDraft.kind === 'road' ? editDraft.kind : 'plot')"
       @split-plot="(g) => editorStore.selectedHotspotId && splitPlotIntoGrid(editorStore.selectedHotspotId, g.rows, g.cols)"
+      :copied-style="copiedStyle"
+      :scene-style-count="styleTargetsInScene.length"
+      @copy-style="copyHotspotStyle"
+      @paste-style="pasteHotspotStyle"
+      @paste-style-scene="pasteStyleToScene"
     />
 
     <LeftToolbar
@@ -208,6 +213,8 @@
       @done="onQuickEditDone"
       @cancel="onQuickEditCancel"
       @start-tracing="startTracing"
+      :can-paste-style="!!copiedStyle"
+      @paste-style="pasteStyleToDraft"
     />
 
     <!-- Toast + Share modal teleported to body -->
@@ -392,6 +399,27 @@
                     role="switch"
                     :aria-checked="settingsDraft.autoRotate"
                     @click="settingsDraft.autoRotate = !settingsDraft.autoRotate"
+                  >
+                    <span class="ts-toggle-thumb" />
+                  </button>
+                </div>
+
+                <div class="ts-toggle-row">
+                  <div>
+                    <div id="ts-dock-label" class="ts-field__label">Show the scene list on arrival</div>
+                    <div class="ts-toggle-sub">
+                      {{ dockDraft === 'open'
+                        ? 'Visitors see every scene at the bottom when the tour opens.'
+                        : 'The list starts folded, so the photo fills the screen. Visitors tap Scenes to open it.' }}
+                    </div>
+                  </div>
+                  <button
+                    class="ts-toggle"
+                    :class="{ 'ts-toggle--on': dockDraft === 'open' }"
+                    role="switch"
+                    aria-labelledby="ts-dock-label"
+                    :aria-checked="dockDraft === 'open'"
+                    @click="dockDraft = dockDraft === 'open' ? 'closed' : 'open'"
                   >
                     <span class="ts-toggle-thumb" />
                   </button>
@@ -637,6 +665,7 @@ import {
 import { useEditorStore } from '~/features/editor/store/useEditorStore'
 import ViewerCanvas from '~/features/editor/components/ViewerCanvas.vue'
 import TripodCoverSection from '~/features/editor/components/TripodCoverSection.vue'
+import { dockStartsOpen, viewerOptionsOf, type DockStart } from '~/shared/utils/viewerOptions'
 import SpotlightsSection from '~/features/editor/components/SpotlightsSection.vue'
 import { useEditorSpotlights } from '~/features/editor/composables/useEditorSpotlights'
 import { resolveNadirCover, type NadirCoverSettings } from '~/shared/utils/viewerAdapters/nadirCover'
@@ -877,6 +906,12 @@ const {
   closeHotspotPanel,
   confirmDeleteHotspot,
   saveHotspotEdit,
+  copiedStyle,
+  styleTargetsInScene,
+  copyHotspotStyle,
+  pasteHotspotStyle,
+  pasteStyleToScene,
+  pasteStyleToDraft,
 } = useHotspotEditor(
   apiFetch,
   editorStore,
@@ -971,9 +1006,33 @@ function saveNadirCover() {
   })
 }
 
+// ── Scene dock on arrival (viewer_options.dock) ──────────────────────────────
+// Own request too: on a database without migration-viewer-options.sql only this fails.
+const savedDock = computed<DockStart>(() => dockStartsOpen(space.value, true) ? 'open' : 'closed')
+const dockDraft = ref<DockStart>('open')
+watch(showSettingsPanel, (open) => { if (open) dockDraft.value = savedDock.value })
+
+function saveDockSetting() {
+  const next = dockDraft.value
+  const prev = savedDock.value
+  if (next === prev) return
+  const setLocal = (dock: DockStart) => {
+    if (!space.value) return
+    const s0 = space.value.property_360_settings?.[0] ?? {}
+    space.value = { ...space.value, property_360_settings: [{ ...s0, viewer_options: { ...(s0.viewer_options ?? {}), dock } }] }
+  }
+  setLocal(next)
+  apiFetch(`/spaces/${props.spaceId}/settings`, { method: 'PATCH', body: { viewer_options: { ...viewerOptionsOf(space.value), dock: next } } })
+    .catch((e: any) => {
+      if (savedDock.value === next) setLocal(prev)
+      showToast(e?.data?.statusMessage || 'Failed to save the scene list setting', 'error')
+    })
+}
+
 function saveViewerSettings() {
   // Before saveSettings(): it closes the panel and keeps the settings row as it is then.
   saveNadirCover()
+  saveDockSetting()
   void saveSettings()
 }
 
@@ -1849,6 +1908,12 @@ function handleKeydown(e: KeyboardEvent) {
   const target = e.target as HTMLElement
   if (target instanceof HTMLInputElement || target instanceof HTMLTextAreaElement || target instanceof HTMLSelectElement) return
   if (editorStore.isModalOpen) return
+  // Copy / paste a hotspot's look: Ctrl+Alt+C / Ctrl+Alt+V (Canva's keys). e.code, since
+  // Alt changes the character typed on some layouts.
+  if ((e.ctrlKey || e.metaKey) && e.altKey && editorStore.selectedHotspotId && !isPreviewMode.value && quickEditHotspotId.value === null) {
+    if (e.code === 'KeyC') { e.preventDefault(); copyHotspotStyle(); return }
+    if (e.code === 'KeyV' && copiedStyle.value) { e.preventDefault(); pasteHotspotStyle(); return }
+  }
 }
 
 function handlePlaceHotspot(type: 'info' | 'nav' | 'plot' | 'beacon' | 'road' | 'zone') {

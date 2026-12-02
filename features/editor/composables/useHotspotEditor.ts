@@ -16,6 +16,7 @@ import {
   type HotspotType,
 } from '~/features/editor/hotspotPayload'
 import { switchDraftType, draftProblem, type UserHotspotType } from '~/features/editor/hotspotTypeSwitch'
+import { copyStyle, loadCopiedStyle, pasteStyle, sameFamily, saveCopiedStyle, type HotspotStyle } from '~/features/editor/hotspotStyle'
 import { createSerialWrites, createWriteTracker, type SerialWrites, type WriteTracker } from '~/shared/utils/editorWrites'
 
 type SceneChip = { id: string; label: string; ready: boolean; imageUrl?: string | null; group?: string | null }
@@ -154,12 +155,14 @@ export function useHotspotEditor(
     // click right next to (or behind) where it stood.
     const moving = repositioningHotspotId.value
     const hotspots = moving ? activeSceneHotspots.value.filter(h => h.id !== moving) : activeSceneHotspots.value
-    const selectedId = editorStore.selectedHotspotId
-    if (!selectedId) return hotspots
+    // The hotspot being edited shows the draft live, before Save: the one open in
+    // the panel, or a new one in the quick editor (which isn't "selected" yet).
+    const editingId = quickEditHotspotId.value ?? editorStore.selectedHotspotId
+    if (!editingId) return hotspots
     return hotspots.map(h => {
-      if (h.id !== selectedId) return h
+      if (h.id !== editingId) return h
       const d = editDraft.value
-      return { ...h, label: d.label, description: d.description, url: d.url, targetSceneId: d.targetSceneId, type: d.type as any, icon: d.icon, navColor: d.navColor, floorLabel: d.floorLabel, labelColor: d.labelColor, labelBold: d.labelBold, scale: d.scale, hoverScale: d.hoverScale, strokeScale: d.strokeScale, corners: d.corners, imageUrl: d.imageUrl, kind: d.kind, points: d.points, plotStatus: d.plotStatus, plotPrice: d.plotPrice, plotSize: d.plotSize, linkStyle: d.type === 'scene_link' ? d.linkStyle : undefined }
+      return { ...h, label: d.label, description: d.description, url: d.url, targetSceneId: d.targetSceneId, type: d.type as any, icon: d.icon, navColor: d.navColor, floorLabel: d.floorLabel, labelColor: d.labelColor, labelBold: d.labelBold, scale: d.scale, hoverScale: d.hoverScale, strokeScale: d.strokeScale, corners: d.corners, imageUrl: d.imageUrl, kind: d.kind, points: d.points, plotStatus: d.plotStatus, plotPrice: d.plotPrice, plotSize: d.plotSize, arrowWidth: d.arrowWidth, linkStyle: d.type === 'scene_link' ? d.linkStyle : undefined }
     })
   })
 
@@ -757,6 +760,60 @@ export function useHotspotEditor(
     void sendPatch(sceneId, id, patch, 'Failed to update hotspot')
   }
 
+  // ── Copy and paste a hotspot's look (Canva-style "Copy style") ──────────────
+  const copiedStyle = ref<HotspotStyle | null>(typeof window !== 'undefined' ? loadCopiedStyle() : null)
+
+  function copyHotspotStyle() {
+    if (!editorStore.selectedHotspotId) return
+    const style = copyStyle(editDraft.value)
+    copiedStyle.value = style
+    saveCopiedStyle(style)
+    showToast('Style copied. Select another hotspot and press Paste style.')
+  }
+
+  /** Saves the style onto one hotspot that isn't open in the panel. */
+  function restyle(sceneId: string, h: EditorHotspot, style: HotspotStyle) {
+    const d = pasteStyle(draftFromHotspot(h), style)
+    patchHotspotLocal(sceneId, h.id, {
+      icon: d.icon || undefined, navColor: d.navColor || undefined, labelColor: d.labelColor || undefined,
+      labelBold: d.labelBold || undefined, scale: Number(d.scale), hoverScale: Number(d.hoverScale),
+      strokeScale: Number(d.strokeScale), arrowWidth: d.arrowWidth,
+    })
+    if (!isLocalSceneId(sceneId)) void sendPatch(sceneId, h.id, { content: buildContent(d) }, 'Failed to paste the style')
+  }
+
+  /** Pastes onto the open hotspot and saves it (with any other edits made to it). */
+  function pasteHotspotStyle() {
+    const style = copiedStyle.value
+    if (!style || !editorStore.selectedHotspotId) return
+    editDraft.value = pasteStyle(editDraft.value, style)
+    saveHotspotEdit()
+  }
+
+  /** A new hotspot (quick editor): the look goes on the draft; Save keeps it. */
+  function pasteStyleToDraft() {
+    if (copiedStyle.value) editDraft.value = pasteStyle(editDraft.value, copiedStyle.value)
+  }
+
+  /** Every hotspot of the copied kind in this scene. */
+  const styleTargetsInScene = computed(() => {
+    const style = copiedStyle.value
+    return style ? activeSceneHotspots.value.filter(h => sameFamily(style, draftFromHotspot(h))) : []
+  })
+
+  function pasteStyleToScene() {
+    const style = copiedStyle.value
+    if (!style) return
+    const sceneId = selectedSceneId.value
+    const targets = styleTargetsInScene.value
+    const open = editorStore.selectedHotspotId
+    for (const h of targets) {
+      if (h.id === open) editDraft.value = pasteStyle(editDraft.value, style)
+      restyle(sceneId, h, style)
+    }
+    showToast(targets.length === 1 ? 'Style pasted on 1 hotspot' : `Style pasted on ${targets.length} hotspots`)
+  }
+
   function handleHotspotDragDrop(payload: { id: string; yaw: number; pitch: number }) {
     void repositionHotspot(payload.id, payload.yaw, payload.pitch)
   }
@@ -812,5 +869,11 @@ export function useHotspotEditor(
     closeHotspotPanel,
     confirmDeleteHotspot,
     saveHotspotEdit,
+    copiedStyle,
+    styleTargetsInScene,
+    copyHotspotStyle,
+    pasteHotspotStyle,
+    pasteStyleToScene,
+    pasteStyleToDraft,
   }
 }

@@ -292,6 +292,7 @@
 definePageMeta({ layout: false })
 
 import { ref, computed, watch, onMounted, onBeforeUnmount, nextTick, h } from 'vue'
+import { dockStartsOpen } from '~/shared/utils/viewerOptions'
 import { useAsyncData, useHead, useRoute, useSeoMeta, useSupabaseUser, useNuxtApp, createError, navigateTo } from '#imports'
 import { useApiFetch } from '~/composables/useApiFetch'
 import CarTour from '~/features/viewer/car/CarTour.vue'
@@ -417,6 +418,8 @@ const activeDockId = computed(() => heroItems.value[activeIndex.value]?.id ?? ''
 // Starts collapsed, matching PsvViewer's own internal dock default — avoids
 // popping open over an in-panorama nav arrow the instant fullscreen opens.
 const dockCollapsed = ref(true)
+// The owner's choice in Tour Settings (viewer_options.dock), once the tour has loaded.
+watch(() => tourData.value?.space?.id, (id) => { if (id) dockCollapsed.value = !dockStartsOpen(tourData.value, false) })
 function onDockSelect(id: string) {
   const idx = heroItems.value.findIndex((item) => item.id === id)
   if (idx !== -1) setActiveRoom(idx)

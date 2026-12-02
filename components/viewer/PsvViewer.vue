@@ -886,6 +886,7 @@ import {
 } from '~/shared/utils/viewerAdapters/floorPlanMap'
 import { attachFloorCursor, type FloorCursorController } from '~/shared/utils/viewerAdapters/floorCursor'
 import { attachGroundArrows, type GroundArrowsController } from '~/shared/utils/viewerAdapters/groundArrows'
+import { dockStartsOpen } from '~/shared/utils/viewerOptions'
 import { attachSpotlights, setSpotlightUrls, spotlightWeakDevice, type SpotlightController, type SpotlightObject } from '~/shared/spotlight'
 import { SPOT_TEXT } from '~/shared/spotlight/strings'
 import { resolveNadirCover } from '~/shared/utils/viewerAdapters/nadirCover'
@@ -1070,11 +1071,23 @@ const vtFocusing = ref(false)
 const vtBlur = ref(false)
 const vtTransitioning = ref(false)
 const vtActiveNodeId = ref('')
-// The dock starts open so visitors see every scene straight away. With
+// The dock starts open so visitors see every scene straight away, unless the
+// owner chose "folded" in Tour Settings (viewer_options.dock). With
 // hideOwnChrome the host page has its own dock and this one never renders,
 // so keep it collapsed there — otherwise hide-nav-arrows would hide the
 // walk-through arrows for good.
-const dockCollapsed = ref(!!props.hideOwnChrome)
+const dockCollapsed = ref(!!props.hideOwnChrome || !dockStartsOpen(props.tour, true))
+// The tour can arrive after this component is set up: apply the owner's choice
+// once, when it does — unless the visitor has already opened or folded the dock.
+let dockTouched = false
+let applyingDockChoice = false
+watch(dockCollapsed, () => { if (!applyingDockChoice) dockTouched = true }, { flush: 'sync' })
+watch(() => props.tour?.space?.id, (id, prev) => {
+  if (!id || id === prev || dockTouched || props.hideOwnChrome) return
+  applyingDockChoice = true
+  dockCollapsed.value = !dockStartsOpen(props.tour, true)
+  applyingDockChoice = false
+}, { flush: 'sync' })
 
 // One-time nudge: the first time compact mode kicks in for this mounted
 // instance, expand the dock so there's an obvious way to change scenes now

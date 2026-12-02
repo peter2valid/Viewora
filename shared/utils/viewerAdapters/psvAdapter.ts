@@ -184,6 +184,8 @@ function hotspotSignature(hs: Hotspot): string {
     hs.icon ?? '',
     Number(hs.scale || 1).toFixed(2),
     Number(hs.hoverScale || 1.3).toFixed(2),
+    // Outline thickness: without it, the editor's slider didn't redraw the marker.
+    Number(hs.strokeScale || 1).toFixed(2),
     JSON.stringify(hs.corners || []),
     hs.imageUrl ?? '',
     // Previously missing — changing label colour/weight in the editor didn't

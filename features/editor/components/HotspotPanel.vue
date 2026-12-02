@@ -9,6 +9,7 @@ import type { PlotStatus } from '~/domain/hotspot'
 import RoomPicker from '~/features/editor/components/RoomPicker.vue'
 import HotspotTypeSwitch from '~/features/editor/components/HotspotTypeSwitch.vue'
 import type { UserHotspotType } from '~/features/editor/hotspotTypeSwitch'
+import { sameFamily, type HotspotStyle } from '~/features/editor/hotspotStyle'
 
 const props = defineProps<{
   visible: boolean
@@ -18,6 +19,10 @@ const props = defineProps<{
   otherScenes: Array<{ id: string; label: string; imageUrl?: string | null }>
   saving: boolean
   deleting: boolean
+  /** A style copied from another hotspot (Copy style), or none. */
+  copiedStyle?: HotspotStyle | null
+  /** How many hotspots in this scene the copied style fits. */
+  sceneStyleCount?: number
 }>()
 
 const emit = defineEmits<{
@@ -30,7 +35,18 @@ const emit = defineEmits<{
   (e: 'start-tracing'): void
   (e: 'redraw-plot'): void
   (e: 'split-plot', grid: { rows: number; cols: number }): void
+  (e: 'copy-style'): void
+  (e: 'paste-style'): void
+  (e: 'paste-style-scene'): void
 }>()
+
+/** Paste only makes sense for a hotspot of the copied kind, or for its sizes and label. */
+const pasteFits = computed(() => !!props.copiedStyle && sameFamily(props.copiedStyle, props.draft))
+const pasteTitle = computed(() => !props.copiedStyle
+  ? "Copy a hotspot's style first"
+  : pasteFits.value
+    ? 'Give this hotspot the copied look (Ctrl+Alt+V)'
+    : 'Different kind of hotspot: only the size and label style are pasted (Ctrl+Alt+V)')
 
 // Grid split (4-corner plots only): one block → rows × cols plots.
 const gridRows = ref(2)
@@ -677,6 +693,31 @@ function setLinkStyle(style: 'interior' | undefined) {
           <div class="h-4" />
         </div>
 
+        <!-- ── Copy and paste the look (Canva-style) ── -->
+        <div class="hs-style-bar" role="group" aria-label="Hotspot style">
+          <button type="button" class="hs-style-btn" title="Copy this hotspot's look (Ctrl+Alt+C)" @click="$emit('copy-style')">
+            <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="9" width="12" height="12" rx="2"/><path d="M5 15H4a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1h10a1 1 0 0 1 1 1v1"/></svg>
+            Copy style
+          </button>
+          <button
+            type="button"
+            class="hs-style-btn"
+            :disabled="!copiedStyle"
+            :title="pasteTitle"
+            @click="$emit('paste-style')"
+          >
+            <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 4h6v3H9z"/><path d="M15 5h3a1 1 0 0 1 1 1v14a1 1 0 0 1-1 1H6a1 1 0 0 1-1-1V6a1 1 0 0 1 1-1h3"/></svg>
+            Paste style
+          </button>
+          <button
+            v-if="copiedStyle && (sceneStyleCount ?? 0) > 1"
+            type="button"
+            class="hs-style-btn hs-style-btn--all"
+            title="Give every hotspot of this kind in this scene the copied look"
+            @click="$emit('paste-style-scene')"
+          >To all {{ sceneStyleCount }} here</button>
+        </div>
+
         <!-- ── Footer ── -->
         <div class="hs-footer">
           <button
@@ -1257,6 +1298,25 @@ function setLinkStyle(style: 'interior' | undefined) {
   color: rgba(255,255,255,0.3);
 }
 .hs-spatial-status--mapped { color: #34d399; }
+
+/* ── Copy / paste style ── */
+.hs-style-bar {
+  display: flex; flex-wrap: wrap; gap: 6px;
+  padding: 10px 16px 0; border-top: 1px solid rgba(255,255,255,0.07); flex-shrink: 0;
+}
+.hs-style-btn {
+  display: inline-flex; align-items: center; gap: 6px;
+  min-height: 34px; padding: 0 11px; border-radius: 10px; cursor: pointer;
+  background: rgba(255,255,255,0.05); border: 1px solid rgba(255,255,255,0.1);
+  color: rgba(255,255,255,0.78); font-size: 11.5px; font-weight: 700;
+  transition: background 130ms, color 130ms, border-color 130ms;
+}
+.hs-style-btn:hover:not(:disabled) { background: rgba(255,255,255,0.1); color: #fff; }
+.hs-style-btn:active:not(:disabled) { transform: scale(0.97); }
+.hs-style-btn:disabled { opacity: 0.4; cursor: not-allowed; }
+.hs-style-btn:focus-visible { outline: 2px solid #818cf8; outline-offset: 2px; }
+.hs-style-btn--all { border-color: rgba(129,140,248,0.45); color: #c7d2fe; }
+@media (prefers-reduced-motion: reduce) { .hs-style-btn { transition: none; } .hs-style-btn:active:not(:disabled) { transform: none; } }
 
 /* ── Footer ── */
 .hs-footer {

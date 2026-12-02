@@ -278,6 +278,13 @@
       <!-- Footer actions -->
       <div class="qe-footer">
         <button class="qe-btn-cancel" @click="$emit('cancel')">Cancel</button>
+        <button
+          v-if="canPasteStyle"
+          type="button"
+          class="qe-btn-cancel qe-btn-paste"
+          title="Give this hotspot the style you copied (Ctrl+Alt+V)"
+          @click="$emit('paste-style')"
+        >Paste style</button>
         <button class="qe-btn-done" :disabled="saving" @click="$emit('done')">
           <span v-if="saving" class="qe-spin" />
           <template v-else>
@@ -310,6 +317,8 @@ const props = defineProps<{
   screenX: number
   screenY: number
   saving?: boolean
+  /** A copied style is waiting to be pasted. */
+  canPasteStyle?: boolean
 }>()
 
 const emit = defineEmits<{
@@ -318,6 +327,7 @@ const emit = defineEmits<{
   (e: 'done'): void
   (e: 'cancel'): void
   (e: 'start-tracing'): void
+  (e: 'paste-style'): void
 }>()
 
 const cardEl = ref<HTMLElement | null>(null)
@@ -431,6 +441,7 @@ function applyShortcut(prefix: string) {
 }
 
 function onKeydown(e: KeyboardEvent) {
+  if (props.canPasteStyle && (e.ctrlKey || e.metaKey) && e.altKey && e.code === 'KeyV') { e.preventDefault(); emit('paste-style'); return }
   if (e.key === 'Escape') emit('cancel')
   if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) emit('done')
 }
@@ -858,6 +869,8 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKeydown))
   font-family: inherit;
 }
 .qe-btn-cancel:hover { background: rgba(255,255,255,0.09); color: rgba(255,255,255,0.8); }
+.qe-btn-paste { color: #c7d2fe; border-color: rgba(129,140,248,0.4); padding: 0 11px; }
+.qe-btn-cancel:focus-visible { outline: 2px solid #818cf8; outline-offset: 2px; }
 
 .qe-btn-done {
   flex: 1;
