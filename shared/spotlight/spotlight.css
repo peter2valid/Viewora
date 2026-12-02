@@ -77,6 +77,10 @@
   margin-bottom: 8px;
 }
 
+.vw-spot__head--title { align-items: flex-start; }
+.vw-spot__head--title .vw-spot__title { flex: 1; min-width: 0; margin: 0; }
+.vw-spot__head--title .vw-spot__x { margin-top: -2px; }
+
 .vw-spot__label {
   /* The page's own font: a new family here costs a font lookup on first use. */
   font-size: 11px;

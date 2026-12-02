@@ -68,7 +68,9 @@ const SHEET_GAP = 12
 function panelHeight(obj: SpotlightObject, panelW: number, ask: boolean): number {
   const cpl = (px: number) => Math.max(8, Math.floor((panelW - 38) / px))
   const rows = (t: string, px: number) => Math.max(1, Math.ceil(t.length / cpl(px)))
-  return 34 + 34 + rows(obj.title, 10.6) * 26 + 8
+  // Without a tag the title shares the head row with the close button.
+  const titleRows = obj.label ? rows(obj.title, 10.6) : Math.max(1, Math.ceil(obj.title.length / Math.max(8, Math.floor((panelW - 70) / 10.6))))
+  return 34 + (obj.label ? 34 : 0) + titleRows * 26 + 8
     + obj.lines.reduce((n, l) => n + rows(l, 7.1) * 21 + 4, 0)
     + (ask ? 58 : 0)
 }
@@ -389,21 +391,29 @@ export function runSpotlight(viewer: any, obj: SpotlightObject, opts: RunOptions
     panel.setAttribute('aria-label', obj.title)
     const head = document.createElement('div')
     head.className = 'vw-spot__head'
-    const label = document.createElement('span')
-    label.className = 'vw-spot__label'
-    label.textContent = obj.label || 'Spotlight'
     const close = document.createElement('button')
     close.type = 'button'
     close.className = 'vw-spot__x'
     close.setAttribute('aria-label', SPOT_TEXT.close)
     close.innerHTML = '<svg viewBox="0 0 24 24" width="14" height="14" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>'
-    head.append(label, close)
     const sr = document.createElement('p')
     sr.className = 'vw-spot__sr'
     sr.textContent = [obj.title, ...obj.lines].join(' ')
     const title = typedLine('vw-spot__title', obj.title)
     const lines = obj.lines.map(t => typedLine('vw-spot__ln', t))
-    panel.append(head, sr, title.el, ...lines.map(l => l.el))
+    // The tag (Studio's optional small word) sits over the title; without
+    // one, the title leads the panel, beside the close button.
+    if (obj.label) {
+      const label = document.createElement('span')
+      label.className = 'vw-spot__label'
+      label.textContent = obj.label
+      head.append(label, close)
+      panel.append(head, sr, title.el, ...lines.map(l => l.el))
+    } else {
+      head.classList.add('vw-spot__head--title')
+      head.append(title.el, close)
+      panel.append(head, sr, ...lines.map(l => l.el))
+    }
     // "Ask about this": not typed, it's there with the panel.
     if (opts.ask) {
       const ask = document.createElement('button')
