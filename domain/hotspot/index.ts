@@ -18,6 +18,8 @@ export interface Hotspot {
   icon?: string | null
   /** scene_link only: NAV_COLORS key (shared/utils/navGlyphs.ts); missing = red. */
   navColor?: string
+  /** scene_link only: floor badge on lift/stairs/escalator styles ("G", "1", "LG"). */
+  floorLabel?: string
   labelColor?: string
   labelBold?: boolean
   scale?: number

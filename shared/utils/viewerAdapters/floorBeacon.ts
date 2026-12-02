@@ -3,7 +3,7 @@
 // The public viewer draws the ordinary "Floor Pin" hotspot as the white floor
 // disc with a light in its centre (navGlyphs.discSvg, in the hotspot's colour; a disc in the 3D
 // scene like before) and no pin standing on it. From the light, two thin
-// rings lift, fade and start again, half a cycle apart. Door and Floor
+// rings lift and fade, half a cycle apart, a few times when the room opens, then rest. Door and Floor
 // Up/Down hotspots keep their glyph (floorCursor.ts).
 //
 // The rings are page elements over the canvas, animated by CSS alone (no
@@ -33,6 +33,12 @@ const RING_MIN_PX = 26
 const MIN_ASPECT = 0.32
 /** One ring's rise, seconds. */
 const CYCLE_S = 2.6
+/**
+ * Rises per ring when a room opens, then the beacon rests (lit, still).
+ * Motion that starts by itself must stop within about 5 s (WCAG 2.2.2), and
+ * a still page lets phones stop redrawing.
+ */
+const RISES = 2
 
 const STYLE_ID = 'vo-beacon-style'
 const CSS = `
@@ -43,16 +49,16 @@ const CSS = `
 .vo-beacon__ring, .vo-beacon__halo { position: absolute; left: -50px; top: -50px; width: 100px; height: 100px;
   box-sizing: border-box; border-radius: 50%; transform-origin: 50% 50%; will-change: transform, opacity; }
 .vo-beacon__ring { border: 7px solid var(--vo-bc-95, rgba(229, 57, 53, 0.95)); box-shadow: 0 0 10px var(--vo-bc-55, rgba(229, 57, 53, 0.55));
-  opacity: 0; animation: vo-beacon-rise ${CYCLE_S}s ease-out infinite; }
-.vo-beacon__ring + .vo-beacon__ring { animation-delay: ${CYCLE_S / 2}s; }
+  opacity: 0; animation: vo-beacon-rise ${CYCLE_S}s ease-out ${RISES}; }
+.vo-beacon__ring + .vo-beacon__ring { animation-delay: ${CYCLE_S / 2}s; animation-iteration-count: ${RISES - 1}; }
 .vo-beacon__halo { background: radial-gradient(circle, var(--vo-bc-55, rgba(229, 57, 53, 0.55)) 0%, var(--vo-bc-18, rgba(229, 57, 53, 0.18)) 45%, transparent 70%);
-  transform: var(--vo-bm-halo); animation: vo-beacon-glow ${CYCLE_S}s ease-in-out infinite; }
+  transform: var(--vo-bm-halo); opacity: 0.8; animation: vo-beacon-glow ${CYCLE_S}s ease-in-out ${RISES}; }
 @keyframes vo-beacon-rise {
   0% { opacity: 0; transform: translate(0, 0) var(--vo-bm) scale(0.55); }
   20% { opacity: 0.95; }
   100% { opacity: 0; transform: translate(var(--vo-rx), var(--vo-ry)) var(--vo-bm) scale(1.05); }
 }
-@keyframes vo-beacon-glow { 0%, 100% { opacity: 0.55; } 50% { opacity: 1; } }
+@keyframes vo-beacon-glow { 0%, 100% { opacity: 0.8; } 50% { opacity: 1; } }
 @media (prefers-reduced-motion: reduce) {
   .vo-beacon__ring { animation: none; opacity: 0; }
   .vo-beacon__halo { animation: none; opacity: 0.8; }

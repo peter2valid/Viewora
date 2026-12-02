@@ -30,15 +30,20 @@
 //   - a click on a 3D marker fires `select-marker` (psvAdapter ignores these ids).
 
 import { screenFitPass } from './screenSprites'
+import { doorwayTop } from '~/shared/utils/doorway'
 import { attachFloorBeacons } from './floorBeacon'
 import type { PsvViewerHandle } from './psvAdapter'
-import { DISC_ONLY_GLYPHS, discKind, discSvg, glyphBody, type FloorGlyph } from '~/shared/utils/navGlyphs'
+import { DISC_ONLY_GLYPHS, discKind, discSvg, glyphBody, navColor, type FloorGlyph } from '~/shared/utils/navGlyphs'
 
 export const FLOOR_CURSOR_PREFIX = 'floor-cursor:'
 const ARROW_ID = FLOOR_CURSOR_PREFIX + 'arrow'
 const RING_ID = FLOOR_CURSOR_PREFIX + 'ring'
 const HIGHLIGHT_ID = FLOOR_CURSOR_PREFIX + 'highlight'
 const SPOT_PREFIX = FLOOR_CURSOR_PREFIX + 'spot:'
+/** Traced doorway: its outline (and a dark edge under it) and the name plate above it. */
+const DOOR_PREFIX = FLOOR_CURSOR_PREFIX + 'door:'
+const DOOR_EDGE_PREFIX = FLOOR_CURSOR_PREFIX + 'door-edge:'
+const PLATE_PREFIX = FLOOR_CURSOR_PREFIX + 'plate:'
 const PIN_PREFIX = FLOOR_CURSOR_PREFIX + 'pin:'
 const IMG = '/images/floor-cursor/'
 
@@ -65,7 +70,7 @@ const FALLBACK_RANGE = Math.PI / 2
 const PIN_WIDTH = 30
 const PIN_HEIGHT = 40
 /** A stand glyph as drawn: colour key, and whether only the disc shows (public beacon/ring). */
-interface StandLook { glyph: FloorGlyph; color?: string; discOnly?: boolean }
+interface StandLook { glyph: FloorGlyph; color?: string; discOnly?: boolean; floorLabel?: string }
 
 /**
  * Pins are drawn inside the 3D scene, like the floor discs, instead of as
@@ -104,12 +109,12 @@ function glyphImage(look: StandLook, touch: boolean): string {
     // Shadow region = the whole image (the default ignores strokes and can clip them).
     + `<defs><filter id="s" filterUnits="userSpaceOnUse" x="${-pad}" y="${-pad}" width="${w}" height="${h}">`
     + '<feDropShadow dx="0" dy="2" stdDeviation="1.5" flood-color="#000" flood-opacity="0.45"/></filter></defs>'
-    + `<g filter="url(#s)">${glyphBody(look.glyph, look.color, look.discOnly)}</g></svg>`
+    + `<g filter="url(#s)">${glyphBody(look.glyph, look.color, look.discOnly, look.floorLabel)}</g></svg>`
   return 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(svg)
 }
 const GL_IMAGES = new Map<string, string>()
 function glyphImageCached(look: StandLook, touch: boolean): string {
-  const key = `${look.glyph}:${look.color ?? ''}:${!!look.discOnly}:${touch}`
+  const key = `${look.glyph}:${look.color ?? ''}:${!!look.discOnly}:${look.floorLabel ?? ''}:${touch}`
   let url = GL_IMAGES.get(key)
   if (!url) { url = glyphImage(look, touch); GL_IMAGES.set(key, url) }
   return url
@@ -139,7 +144,7 @@ function glPinConfig(id: string, spot: StandLook & { yaw: number; pitch: number;
 
 function glyphHtml(look: StandLook): string {
   return '<svg width="100%" height="100%" viewBox="0 0 30 40" aria-hidden="true" style="display:block;overflow:visible;filter:drop-shadow(0 2px 3px rgba(0,0,0,.45))">'
-    + glyphBody(look.glyph, look.color, look.discOnly) + '</svg>'
+    + glyphBody(look.glyph, look.color, look.discOnly, look.floorLabel) + '</svg>'
 }
 
 export interface FloorCursorLink {
@@ -151,6 +156,10 @@ export interface FloorCursorLink {
   glyph: FloorGlyph
   /** NAV_COLORS key (navGlyphs.ts); missing = red. */
   color?: string
+  /** Floor badge on lift/stairs/escalator glyphs. */
+  floorLabel?: string
+  /** The doorway's 4 corners, traced in the editor: outlined, with the room name above it. */
+  doorway?: Array<{ yaw: number; pitch: number }>
   /** Hotspot size (1 = default). */
   scale: number
   /** Pin zoom on hover (mouse only). */
@@ -187,9 +196,67 @@ export function isRaisedSpot(pitch: number): boolean {
   return pitch > SPOT_MAX_PITCH
 }
 
-/** Disc under the glyph: not for raised spots, and never for the door (it stands on its own). */
+/** Disc under the glyph: not for raised spots. */
 export function hasFloorDisc(spot: { pitch: number; glyph?: FloorGlyph }): boolean {
-  return !isRaisedSpot(spot.pitch) && spot.glyph !== 'door'
+  return !isRaisedSpot(spot.pitch)
+}
+
+const DOOR_STYLE_ID = 'vo-doorway-style'
+// The outline draws itself once when the room opens (a cue, then still), fills
+// a little on hover. Only stroke-dashoffset and fill-opacity change: cheap.
+const DOOR_CSS = `
+.psv-marker.vo-doorway { stroke-dasharray: 4000; stroke-dashoffset: 4000; animation: vo-door-draw 700ms cubic-bezier(0.2, 0, 0, 1) 150ms forwards; cursor: pointer; transition: fill-opacity 150ms; }
+.psv-marker.vo-doorway:hover, .psv-marker.vo-doorway.vo-doorway--on { fill-opacity: 0.22 !important; }
+.psv-marker.vo-doorway-edge { stroke-dasharray: 4000; stroke-dashoffset: 4000; animation: vo-door-draw 700ms cubic-bezier(0.2, 0, 0, 1) 150ms forwards; cursor: pointer; }
+@keyframes vo-door-draw { to { stroke-dashoffset: 0; } }
+.vo-door-plate { display: inline-flex; align-items: center; gap: 6px; min-height: 36px; padding: 0 12px 0 10px; box-sizing: border-box;
+  border-radius: 8px; border-left: 4px solid var(--vo-door-c, #e53935); background: rgba(17, 24, 39, 0.92); color: #fff;
+  font: 600 13px/1.2 system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif; white-space: nowrap; cursor: pointer;
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.35); transition: transform 150ms cubic-bezier(0.2, 0, 0, 1); }
+.vo-door-plate__go { opacity: 0.7; font-size: 15px; }
+.psv-marker:hover > .vo-door-plate, .vo-door-plate--on { transform: translateY(-2px); }
+@media (prefers-reduced-motion: reduce) {
+  .psv-marker.vo-doorway, .psv-marker.vo-doorway-edge { animation: none; stroke-dashoffset: 0; }
+  .vo-door-plate { transition: none; }
+}
+`
+function ensureDoorStyle() {
+  if (typeof document === 'undefined' || document.getElementById(DOOR_STYLE_ID)) return
+  const el = document.createElement('style')
+  el.id = DOOR_STYLE_ID
+  el.textContent = DOOR_CSS
+  document.head.appendChild(el)
+}
+
+function escapeHtml(t: string): string {
+  return t.replace(/[&<>"']/g, ch => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[ch]!))
+}
+
+/** MarkersPlugin configs for a traced doorway: dark edge, coloured outline, name plate. */
+export function doorwayMarkers(
+  ids: { edge: string; outline: string; plate?: string },
+  door: { corners: Array<{ yaw: number; pitch: number }>; color?: string; name?: string },
+) {
+  ensureDoorStyle()
+  const polygon = door.corners.map(c => ({ yaw: c.yaw, pitch: c.pitch }))
+  const c = navColor(door.color)
+  const list: any[] = [
+    // Dark edge under the outline: readable on a white door or a pale wall.
+    { id: ids.edge, polygon, className: 'vo-doorway-edge', zIndex: 2,
+      svgStyle: { fill: 'none', stroke: 'rgba(0, 0, 0, 0.35)', strokeWidth: '7px', strokeLinejoin: 'round' } },
+    { id: ids.outline, polygon, className: 'vo-doorway', zIndex: 3,
+      svgStyle: { fill: c.fill, fillOpacity: '0.06', stroke: c.fill, strokeWidth: '3px', strokeLinejoin: 'round' } },
+  ]
+  if (ids.plate && door.name) {
+    list.push({
+      id: ids.plate,
+      position: doorwayTop(door.corners),
+      html: `<div class="vo-door-plate" style="--vo-door-c:${c.fill}">${escapeHtml(door.name)}<span class="vo-door-plate__go" aria-hidden="true">›</span></div>`,
+      anchor: 'bottom center',
+      zIndex: 6,
+    })
+  }
+  return list
 }
 
 /** Public viewer: beacon and ring are the disc itself (no pin), so they always have one. */
@@ -357,6 +424,13 @@ export function attachFloorCursor(
         : { ...floorPinMarker(PIN_PREFIX + link.hotspotId, stand, touch), data }
       if (hasMarker(pin.id)) markers.removeMarker(pin.id)
       markers.addMarker(pin)
+      if (link.doorway?.length === 4) {
+        const ids = { edge: DOOR_EDGE_PREFIX + link.hotspotId, outline: DOOR_PREFIX + link.hotspotId, plate: PLATE_PREFIX + link.hotspotId }
+        for (const m of doorwayMarkers(ids, { corners: link.doorway, color: link.color, name: link.name })) {
+          if (hasMarker(m.id)) markers.removeMarker(m.id)
+          markers.addMarker({ ...m, data })
+        }
+      }
     }
     hoveredPin = null
     if (gl) { safely(fitGlPins); viewer.needsUpdate() }
@@ -515,6 +589,23 @@ export function attachFloorCursor(
     const id = String(e?.marker?.id ?? '')
     return id.startsWith(PIN_PREFIX) ? links.find(l => PIN_PREFIX + l.hotspotId === id) ?? null : null
   }
+  /** Traced doorway (outline, edge or plate) under the mouse. */
+  const doorLink = (e: any) => {
+    const id = String(e?.marker?.id ?? '')
+    for (const prefix of [DOOR_PREFIX, DOOR_EDGE_PREFIX, PLATE_PREFIX]) {
+      if (id.startsWith(prefix)) return links.find(l => prefix + l.hotspotId === id) ?? null
+    }
+    return null
+  }
+  /** Lights the doorway outline and lifts its plate together, whichever part is hovered. */
+  const lightDoor = (link: FloorCursorLink, on: boolean) => {
+    safely(() => {
+      const outline = markers.getMarker(DOOR_PREFIX + link.hotspotId)?.domElement as Element | undefined
+      outline?.classList.toggle('vo-doorway--on', on)
+      const plate = markers.getMarker(PLATE_PREFIX + link.hotspotId)?.domElement?.querySelector?.('.vo-door-plate') as Element | undefined
+      plate?.classList.toggle('vo-door-plate--on', on)
+    })
+  }
   /**
    * Scene-drawn pins keep the page pin's look: the same pixel size and
    * upright anywhere on screen. Without this, perspective made a pin at the
@@ -535,6 +626,8 @@ export function attachFloorCursor(
     }
   }
   const onEnterMarker = (e: any) => {
+    const door = doorLink(e)
+    if (door) { pinned = door; lightDoor(door, true); schedule(); return }
     const link = pinLink(e)
     if (!link) return
     pinned = link
@@ -542,6 +635,8 @@ export function attachFloorCursor(
     schedule()
   }
   const onLeaveMarker = (e: any) => {
+    const door = doorLink(e)
+    if (door) { pinned = null; lightDoor(door, false); schedule(); return }
     const link = pinLink(e)
     if (!link) return
     pinned = null
@@ -588,7 +683,7 @@ export function attachFloorCursor(
     // A hotspot disc or pin clicked directly, or the cursor while it points at one.
     const link = id.startsWith(SPOT_PREFIX) || id.startsWith(PIN_PREFIX)
       ? links.find(l => SPOT_PREFIX + l.hotspotId === id || PIN_PREFIX + l.hotspotId === id) ?? null
-      : (id === ARROW_ID ? (pressed ?? target) : null)
+      : (id === ARROW_ID ? (pressed ?? target) : doorLink(e))
     if (!link) return
     walk(link, id === ARROW_ID ? 'floor-cursor' : 'floor-pin')
   }
@@ -665,6 +760,9 @@ export function attachFloorCursor(
         for (const link of links) {
           if (hasMarker(SPOT_PREFIX + link.hotspotId)) markers.removeMarker(SPOT_PREFIX + link.hotspotId, false)
           if (hasMarker(PIN_PREFIX + link.hotspotId)) markers.removeMarker(PIN_PREFIX + link.hotspotId, false)
+          for (const prefix of [DOOR_PREFIX, DOOR_EDGE_PREFIX, PLATE_PREFIX]) {
+            if (hasMarker(prefix + link.hotspotId)) markers.removeMarker(prefix + link.hotspotId, false)
+          }
           if (hasMarker(link.hotspotId)) markers.updateMarker({ id: link.hotspotId, visible: true }, false)
         }
         for (const id of [ARROW_ID, RING_ID, HIGHLIGHT_ID]) {

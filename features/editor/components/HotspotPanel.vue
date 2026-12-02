@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { ref, computed, watch } from 'vue'
 import type { EditorHotspot } from '../mappers'
-import { HOTSPOT_ICONS_BY_KEY, ICON_GROUPS, PICKER_ICON_DEFS, TYPE_DEFAULT_ICON, navIconPreview, navPickerIcon } from '~/shared/utils/hotspotIcons'
+import { HOTSPOT_ICONS_BY_KEY, ICON_GROUPS, PICKER_ICON_DEFS, TYPE_DEFAULT_ICON, NAV_SETS, isFloorChangeIcon, navIconPreview, navPickerIcon, navSetOf } from '~/shared/utils/hotspotIcons'
 import { DEFAULT_NAV_COLOR, NAV_COLORS } from '~/shared/utils/navGlyphs'
 import { HOTSPOT_LABEL_MAX, HOTSPOT_TEXT_MAX, type EditDraft } from '~/features/editor/hotspotPayload'
 import { PLOT_STATUS_META, directionsUrl } from '~/shared/utils/viewerAdapters/landMarkers'
@@ -100,10 +100,13 @@ const effectiveIcon = computed(() =>
     : props.draft.icon || TYPE_DEFAULT_ICON[props.draft.type] || 'info-3d-light'
 )
 
-/** Navigation hotspots pick from the navigation styles only; other types never see them. */
-const iconGroups = computed(() =>
-  ICON_GROUPS.filter(g => (props.draft.type === 'scene_link') === (g.key === 'nav')),
-)
+/** Navigation icons are picked in the Style tabs; the icon grid is for the other types. */
+const iconGroups = computed(() => ICON_GROUPS.filter(g => g.key !== 'nav'))
+
+/** Style tab: opens on the set holding the hotspot's style. */
+const navSet = ref(navSetOf(props.draft.icon))
+watch(() => props.selectedId, () => { navSet.value = navSetOf(props.draft.icon) })
+const currentNavSet = computed(() => NAV_SETS.find(s => s.key === navSet.value) ?? NAV_SETS[0]!)
 
 const isMediaType = computed(() => props.draft.type === 'video' || props.draft.type === 'youtube')
 const isYouTube = computed(() => props.draft.type === 'youtube')
@@ -459,9 +462,81 @@ function setLinkStyle(style: 'interior' | undefined) {
               </div>
             </div>
 
+            <!-- Navigation style: one tab per kind of place -->
+            <div v-if="draft.type === 'scene_link'" class="hs-field">
+              <label class="hs-field-label">Style</label>
+              <div class="hs-nav-sets" role="tablist" aria-label="Kind of place">
+                <button
+                  v-for="set in NAV_SETS"
+                  :key="set.key"
+                  type="button"
+                  role="tab"
+                  class="hs-nav-set"
+                  :class="{ 'hs-nav-set--on': navSet === set.key }"
+                  :aria-selected="navSet === set.key"
+                  @click="navSet = set.key"
+                >{{ set.label }}</button>
+              </div>
+              <div class="hs-nav-styles" role="tabpanel">
+                <button
+                  v-for="icon in currentNavSet.icons"
+                  :key="icon.key"
+                  type="button"
+                  class="hs-nav-style"
+                  :class="{ 'hs-nav-style--on': effectiveIcon === icon.key }"
+                  :aria-pressed="effectiveIcon === icon.key"
+                  @click="updateDraft({ icon: icon.key })"
+                >
+                  <img :src="navIconPreview(icon.key, draft.navColor)" alt="" draggable="false" />
+                  <span>{{ icon.label }}</span>
+                </button>
+              </div>
+            </div>
+
+            <!-- Floor badge: lifts, stairs, escalators -->
+            <div v-if="draft.type === 'scene_link' && isFloorChangeIcon(draft.icon)" class="hs-field">
+              <label class="hs-field-label" for="hs-floor-label">Goes to floor</label>
+              <input
+                id="hs-floor-label"
+                class="hs-input hs-input--floor"
+                :value="draft.floorLabel || ''"
+                maxlength="3"
+                placeholder="e.g. G, 1, LG"
+                autocapitalize="characters"
+                @input="updateDraft({ floorLabel: ($event.target as HTMLInputElement).value.toUpperCase().replace(/[^A-Z0-9]/g, '') })"
+              />
+              <p class="hs-hint">Shown as a badge on the sign, like the number on a lift button. Leave empty for none.</p>
+            </div>
+
+            <!-- Traced doorway -->
+            <div v-if="draft.type === 'scene_link' && draft.linkStyle !== 'interior'" class="hs-field">
+              <label class="hs-field-label">Doorway</label>
+              <div class="hs-spatial-actions">
+                <button type="button" class="hs-btn-trace" @click="$emit('start-tracing')">
+                  {{ draft.corners?.length === 4 ? 'Trace again' : 'Trace the doorway' }}
+                </button>
+                <button
+                  v-if="draft.corners?.length === 4"
+                  type="button"
+                  class="hs-btn-clear-trace"
+                  aria-label="Remove the doorway outline"
+                  @click="updateDraft({ corners: undefined })"
+                >
+                  <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5">
+                    <path d="M18 6L6 18M6 6l12 12"/>
+                  </svg>
+                </button>
+              </div>
+              <p class="hs-hint">
+                {{ draft.corners?.length === 4
+                  ? 'Visitors see this doorway outlined, with the room name above it. Tapping it walks through.'
+                  : 'Click the 4 corners of the door frame. Visitors then see it outlined, with the room name above it.' }}
+              </p>
+            </div>
+
             <!-- Icon grid -->
-            <div class="hs-field">
-              <label class="hs-field-label">{{ draft.type === 'scene_link' ? 'Style' : 'Icon' }}</label>
+            <div v-if="draft.type !== 'scene_link'" class="hs-field">
+              <label class="hs-field-label">Icon</label>
               <div class="hs-icon-groups">
                 <div v-for="group in iconGroups" :key="group.key" class="hs-icon-group">
                   <span class="hs-icon-group-label">{{ group.label }}</span>
@@ -992,6 +1067,30 @@ function setLinkStyle(style: 'interior' | undefined) {
   align-items: center;
   gap: 8px;
 }
+.hs-nav-sets { display: flex; flex-wrap: wrap; gap: 4px; margin-bottom: 8px; }
+.hs-nav-set {
+  min-height: 30px; padding: 0 10px; border-radius: 999px; cursor: pointer;
+  background: transparent; border: 1px solid rgba(255,255,255,0.12);
+  color: rgba(255,255,255,0.6); font-size: 11px; font-weight: 600;
+  transition: background 130ms, color 130ms, border-color 130ms;
+}
+.hs-nav-set:hover { color: #fff; background: rgba(255,255,255,0.06); }
+.hs-nav-set--on { color: #fff; border-color: #818cf8; background: rgba(129,140,248,0.14); }
+.hs-nav-set:focus-visible, .hs-nav-style:focus-visible { outline: 2px solid #818cf8; outline-offset: 2px; }
+.hs-nav-styles { display: grid; grid-template-columns: repeat(auto-fill, minmax(74px, 1fr)); gap: 6px; }
+.hs-nav-style {
+  display: flex; flex-direction: column; align-items: center; gap: 4px;
+  min-height: 72px; padding: 8px 4px; border-radius: 10px; cursor: pointer;
+  background: rgba(255,255,255,0.04); border: 1.5px solid transparent;
+  color: rgba(255,255,255,0.65); font-size: 10.5px; font-weight: 600; line-height: 1.2; text-align: center;
+  transition: background 130ms, border-color 130ms;
+}
+.hs-nav-style img { width: 38px; height: 38px; }
+.hs-nav-style:hover { background: rgba(255,255,255,0.09); }
+.hs-nav-style:active { transform: scale(0.97); }
+.hs-nav-style--on { border-color: #818cf8; background: rgba(129,140,248,0.12); color: #fff; }
+.hs-input--floor { width: 88px; text-transform: uppercase; font-variant-numeric: tabular-nums; letter-spacing: 0.04em; }
+@media (prefers-reduced-motion: reduce) { .hs-nav-set, .hs-nav-style { transition: none; } .hs-nav-style:active { transform: none; } }
 .hs-nav-colors { display: flex; flex-wrap: wrap; gap: 6px; }
 .hs-nav-color {
   display: inline-flex; align-items: center; gap: 6px;

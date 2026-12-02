@@ -72,6 +72,7 @@ function normalizeHotspot(h: any): Hotspot {
     labelColor: h.labelColor ?? h.content?.label_color ?? undefined,
     labelBold: h.labelBold ?? h.content?.label_bold ?? undefined,
     navColor: h.navColor ?? h.content?.nav_color ?? undefined,
+    floorLabel: h.floorLabel ?? h.content?.floor_label ?? undefined,
     kind: h.kind ?? h.content?.kind ?? undefined,
     points: h.points ?? h.content?.points ?? undefined,
     plotStatus: h.plotStatus ?? h.content?.plot_status ?? undefined,

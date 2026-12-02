@@ -1,4 +1,4 @@
-import { DEFAULT_NAV_COLOR, navPreview, type FloorGlyph } from './navGlyphs'
+import { DEFAULT_NAV_COLOR, FLOOR_CHANGE_GLYPHS, navPreview, type FloorGlyph, type NavSymbol } from './navGlyphs'
 
 export interface HotspotIconDef {
   key: string
@@ -7,6 +7,40 @@ export interface HotspotIconDef {
   url: string
   /** Kept so saved hotspots still resolve, but no longer offered in the pickers. */
   legacy?: boolean
+}
+
+/**
+ * Navigation styles: icon key (saved in content.icon), picker label, glyph.
+ * Keys never change once shipped. nav-floor-pin is drawn as the beacon.
+ */
+const NAV_STYLES: Array<[key: string, label: string, glyph: FloorGlyph]> = [
+  ['nav-floor-pin', 'Beacon', 'beacon'],
+  ['nav-floor-ring', 'Ring', 'ring'],
+  ['nav-floor-marker', 'Pin', 'pin'],
+  ['nav-floor-door', 'Door', 'door'],
+  ['nav-floor-exit', 'Outside', 'exit'],
+  ['nav-floor-up', 'Arrow up', 'up'],
+  ['nav-floor-down', 'Arrow down', 'down'],
+  ['nav-floor-stairs-up', 'Stairs up', 'stairs-up'],
+  ['nav-floor-stairs-down', 'Stairs down', 'stairs-down'],
+  ['nav-floor-escalator-up', 'Escalator up', 'escalator-up'],
+  ['nav-floor-escalator-down', 'Escalator down', 'escalator-down'],
+  ['nav-floor-lift', 'Lift', 'lift'],
+  ...([
+    ['sofa', 'Living room'], ['kitchen', 'Kitchen'], ['bed', 'Bedroom'], ['bath', 'Bathroom'],
+    ['dining', 'Dining'], ['balcony', 'Balcony'], ['garden', 'Garden'], ['car', 'Garage'],
+    ['reception', 'Reception'], ['bar', 'Bar'], ['pool', 'Pool'], ['spa', 'Spa'], ['gym', 'Gym'],
+    ['meeting', 'Meeting room'], ['parking', 'Parking'],
+    ['info', 'Information'], ['emergency', 'Emergency'], ['pharmacy', 'Pharmacy'], ['lab', 'Lab'],
+    ['xray', 'X-ray'], ['maternity', 'Maternity'], ['toilets', 'Toilets'], ['money', 'Cashier / ATM'],
+    ['production', 'Production'], ['stores', 'Stores'], ['loading', 'Loading bay'],
+    ['control', 'Control room'], ['ppe', 'PPE zone'], ['office', 'Offices'], ['cafe', 'Café / canteen'],
+    ['shops', 'Shops'], ['supermarket', 'Supermarket'], ['library', 'Library'],
+  ] as Array<[NavSymbol, string]>).map(([sym, label]): [string, string, FloorGlyph] => [`nav-sign-${sym}`, label, `sign-${sym}`]),
+]
+
+function navStyleDefs(): HotspotIconDef[] {
+  return NAV_STYLES.map(([key, label, glyph]) => ({ key, label, group: 'nav' as const, url: navPreview(glyph, DEFAULT_NAV_COLOR) }))
 }
 
 export const HOTSPOT_ICON_DEFS: HotspotIconDef[] = [
@@ -37,19 +71,8 @@ export const HOTSPOT_ICON_DEFS: HotspotIconDef[] = [
   { key: 'star-green',         label: 'Star Green',      group: 'star',   url: '/hotspot-icons/star-green.png' },
 
   // ── Navigation (scene links) ──────────────────────────────
-  // Drawn on the floor by floorCursor.ts from navGlyphs.ts, in the hotspot's
-  // own colour (content.nav_color). Previews are generated from the same glyphs.
-  // nav-floor-pin keeps its key (saved hotspots) but is drawn as the beacon.
-  { key: 'nav-floor-pin',         label: 'Beacon',      group: 'nav', url: navPreview('beacon', DEFAULT_NAV_COLOR) },
-  { key: 'nav-floor-ring',        label: 'Ring',        group: 'nav', url: navPreview('ring', DEFAULT_NAV_COLOR) },
-  { key: 'nav-floor-marker',      label: 'Pin',         group: 'nav', url: navPreview('pin', DEFAULT_NAV_COLOR) },
-  { key: 'nav-floor-up',          label: 'Arrow up',    group: 'nav', url: navPreview('up', DEFAULT_NAV_COLOR) },
-  { key: 'nav-floor-down',        label: 'Arrow down',  group: 'nav', url: navPreview('down', DEFAULT_NAV_COLOR) },
-  { key: 'nav-floor-door',        label: 'Door',        group: 'nav', url: navPreview('door', DEFAULT_NAV_COLOR) },
-  { key: 'nav-floor-stairs-up',   label: 'Stairs up',   group: 'nav', url: navPreview('stairs-up', DEFAULT_NAV_COLOR) },
-  { key: 'nav-floor-stairs-down', label: 'Stairs down', group: 'nav', url: navPreview('stairs-down', DEFAULT_NAV_COLOR) },
-  { key: 'nav-floor-lift',        label: 'Lift',        group: 'nav', url: navPreview('lift', DEFAULT_NAV_COLOR) },
-  { key: 'nav-floor-exit',        label: 'Outside',     group: 'nav', url: navPreview('exit', DEFAULT_NAV_COLOR) },
+  // Generated from NAV_STYLES below; drawn by floorCursor.ts from navGlyphs.ts.
+  ...navStyleDefs(),
   // Older nav icons: drawn as the beacon since floor navigation became the default.
   { key: 'nav-up',             label: 'Arrow (White)',   group: 'nav',    url: '/hotspot-icons/nav-floor-white.svg', legacy: true },
   { key: 'nav-up-white',       label: 'Arrow (Black)',   group: 'nav',    url: '/hotspot-icons/nav-floor-black.svg', legacy: true },
@@ -68,17 +91,47 @@ export const FLOOR_DOOR_ICON = 'nav-floor-door'
 export type { FloorGlyph }
 
 /** Icon key → what the public viewer draws. */
-const FLOOR_ICON_GLYPH: Record<string, FloorGlyph> = {
-  'nav-floor-pin': 'beacon',
-  'nav-floor-ring': 'ring',
-  'nav-floor-marker': 'pin',
-  'nav-floor-up': 'up',
-  'nav-floor-down': 'down',
-  'nav-floor-door': 'door',
-  'nav-floor-stairs-up': 'stairs-up',
-  'nav-floor-stairs-down': 'stairs-down',
-  'nav-floor-lift': 'lift',
-  'nav-floor-exit': 'exit',
+const FLOOR_ICON_GLYPH: Record<string, FloorGlyph> = Object.fromEntries(NAV_STYLES.map(([key, , glyph]) => [key, glyph]))
+
+/**
+ * Navigation styles grouped by place, for the pickers. A style can sit in
+ * several sets (a bed is a bedroom, a hotel room and a ward). Labels in the
+ * set lists are what the place calls it; the style keeps one saved key.
+ */
+export interface NavSet { key: string; label: string; icons: Array<{ key: string; label: string }> }
+const s = (key: string, label?: string) => ({ key, label: label ?? NAV_STYLES.find(n => n[0] === key)![1] })
+export const NAV_SETS: NavSet[] = [
+  { key: 'move', label: 'Walk', icons: [s('nav-floor-pin'), s('nav-floor-ring'), s('nav-floor-marker'), s('nav-floor-door'), s('nav-floor-exit')] },
+  { key: 'floors', label: 'Floors', icons: [
+    s('nav-floor-lift'), s('nav-floor-stairs-up'), s('nav-floor-stairs-down'), s('nav-floor-escalator-up'),
+    s('nav-floor-escalator-down'), s('nav-floor-up'), s('nav-floor-down')] },
+  { key: 'home', label: 'Home', icons: [
+    s('nav-sign-sofa'), s('nav-sign-kitchen'), s('nav-sign-bed'), s('nav-sign-bath'), s('nav-sign-dining'),
+    s('nav-sign-balcony'), s('nav-sign-garden'), s('nav-sign-car')] },
+  { key: 'hotel', label: 'Hotel', icons: [
+    s('nav-sign-reception'), s('nav-sign-bed', 'Rooms'), s('nav-sign-dining', 'Restaurant'), s('nav-sign-bar'),
+    s('nav-sign-pool'), s('nav-sign-spa'), s('nav-sign-gym'), s('nav-sign-meeting', 'Conference'), s('nav-sign-parking')] },
+  { key: 'health', label: 'Hospital', icons: [
+    s('nav-sign-info', 'Reception'), s('nav-sign-emergency'), s('nav-sign-bed', 'Wards'), s('nav-sign-pharmacy'),
+    s('nav-sign-lab'), s('nav-sign-xray'), s('nav-sign-maternity'), s('nav-sign-money', 'Cashier'), s('nav-sign-toilets')] },
+  { key: 'industry', label: 'Industrial', icons: [
+    s('nav-sign-info', 'Gatehouse'), s('nav-sign-production'), s('nav-sign-stores'), s('nav-sign-loading'),
+    s('nav-sign-control'), s('nav-sign-ppe'), s('nav-sign-office'), s('nav-sign-cafe', 'Canteen')] },
+  { key: 'public', label: 'Mall & office', icons: [
+    s('nav-sign-shops'), s('nav-sign-supermarket'), s('nav-sign-dining', 'Food court'), s('nav-sign-cafe', 'Café'),
+    s('nav-sign-money', 'ATM'), s('nav-sign-toilets'), s('nav-sign-parking'), s('nav-sign-info'),
+    s('nav-sign-office'), s('nav-sign-meeting'), s('nav-sign-library')] },
+]
+
+/** The set a saved icon is first found in (opens the picker on the right tab). */
+export function navSetOf(icon: string | null | undefined): string {
+  const k = navPickerIcon(icon)
+  return NAV_SETS.find(set => set.icons.some(i => i.key === k))?.key ?? 'move'
+}
+
+/** The style can carry a floor badge (lifts, stairs, escalators, arrows). */
+export function isFloorChangeIcon(icon: string | null | undefined): boolean {
+  return FLOOR_CHANGE_GLYPHS.has(floorGlyph(icon))
 }
 
 export function isFloorIcon(icon: string | null | undefined): boolean {

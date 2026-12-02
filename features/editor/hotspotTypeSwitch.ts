@@ -48,6 +48,8 @@ export function switchDraftType(d: EditDraft, to: UserHotspotType, defaultTarget
     // Kept while not a Move (never saved then — see buildHotspotPayload), so switching back restores it.
     targetSceneId: isMove ? (d.targetSceneId || defaultTargetId) : d.targetSceneId,
     linkStyle:     isMove ? d.linkStyle : undefined,
+    // A traced doorway and a video's surface are different things: crossing over drops the trace.
+    corners:       wasMove !== isMove ? undefined : d.corners,
     // Floor arrows and info icons are different sets: crossing over resets to the type's default.
     icon:          wasMove !== isMove ? '' : d.icon,
     label:         autoLabel ? (isMove ? 'Go to next room' : '') : d.label,

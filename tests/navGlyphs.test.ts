@@ -59,3 +59,59 @@ test('nav_color is saved for Move hotspots only', () => {
   const red = buildHotspotPayload({ ...base, type: 'scene_link', targetSceneId: 'x', navColor: '' }, { yaw: 0, pitch: -0.5 })
   assert.equal(red.content.nav_color, undefined)
 })
+
+test('every style in every set exists, and sets cover each kind of place', async () => {
+  const { NAV_SETS, isFloorIcon, floorGlyph: fg } = await import('../shared/utils/hotspotIcons.ts')
+  assert.deepEqual(NAV_SETS.map(s => s.key), ['move', 'floors', 'home', 'hotel', 'health', 'industry', 'public'])
+  for (const set of NAV_SETS) {
+    assert.ok(set.icons.length >= 5, set.key)
+    for (const i of set.icons) assert.ok(isFloorIcon(i.key) && fg(i.key) !== 'beacon' || i.key === 'nav-floor-pin', i.key)
+  }
+})
+
+test('destination signs draw their own symbol on the plate', async () => {
+  const { NAV_SYMBOLS } = await import('../shared/utils/navGlyphs.ts')
+  const bodies = new Set<string>()
+  for (const sym of Object.keys(NAV_SYMBOLS)) {
+    const body = glyphBody(`sign-${sym}` as any, 'blue')
+    assert.match(body, /translate\(5\.4 5\.9\)/, sym)
+    assert.doesNotMatch(body, / S\/>/, sym)
+    bodies.add(body)
+  }
+  assert.equal(bodies.size, Object.keys(NAV_SYMBOLS).length)
+})
+
+test('floor badge only on floor-change styles, only short letters and digits', async () => {
+  const { cleanFloorLabel } = await import('../shared/utils/navGlyphs.ts')
+  assert.match(glyphBody('lift', 'red', false, 'lg'), />LG</)
+  assert.match(glyphBody('escalator-up', 'red', false, '2'), />2</)
+  assert.doesNotMatch(glyphBody('sign-pool', 'red', false, 'LG'), /<text/)
+  assert.equal(cleanFloorLabel('<b>'), '')
+  assert.equal(cleanFloorLabel('level'), '')
+  assert.equal(cleanFloorLabel(' b2 '), 'B2')
+})
+
+test('floor_label is saved for floor-change styles only', () => {
+  const pos = { yaw: 0, pitch: -0.5 }
+  const move = { ...base, type: 'scene_link' as const, targetSceneId: 'x' }
+  assert.equal(buildHotspotPayload({ ...move, icon: 'nav-floor-lift', floorLabel: 'ug' }, pos).content.floor_label, 'UG')
+  assert.equal(buildHotspotPayload({ ...move, icon: 'nav-sign-pool', floorLabel: 'UG' }, pos).content.floor_label, undefined)
+  assert.equal(buildHotspotPayload({ ...base, icon: 'nav-floor-lift', floorLabel: 'UG' }, pos).content?.floor_label, undefined)
+})
+
+test('doorway plate sits over the top edge, also across yaw ±π', async () => {
+  const { doorwayTop } = await import('../shared/utils/doorway.ts')
+  const d = doorwayTop([{ yaw: 0.1, pitch: -0.3 }, { yaw: 0.3, pitch: -0.3 }, { yaw: 0.3, pitch: 0.2 }, { yaw: 0.1, pitch: 0.2 }])
+  assert.ok(Math.abs(d.yaw - 0.2) < 1e-9)
+  assert.ok(d.pitch > 0.2)
+  const wrap = doorwayTop([{ yaw: 3.1, pitch: 0.2 }, { yaw: -3.1, pitch: 0.2 }, { yaw: 3.1, pitch: -0.3 }, { yaw: -3.1, pitch: -0.3 }])
+  assert.ok(Math.abs(Math.abs(wrap.yaw) - Math.PI) < 1e-6)
+})
+
+test('changing a Move to another type drops a traced doorway', async () => {
+  const { switchDraftType } = await import('../features/editor/hotspotTypeSwitch.ts')
+  const corners = [{ yaw: 0, pitch: 0 }, { yaw: 0.1, pitch: 0 }, { yaw: 0.1, pitch: 0.2 }, { yaw: 0, pitch: 0.2 }]
+  const door = { ...base, type: 'scene_link' as const, targetSceneId: 's2', corners }
+  assert.equal(switchDraftType(door, 'media').corners, undefined)
+  assert.deepEqual(switchDraftType(door, 'move').corners, corners)
+})

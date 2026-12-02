@@ -37,7 +37,7 @@ import {
   PLOT_POLY_SUFFIX,
 } from './landMarkers'
 import { HOTSPOT_ICONS_BY_KEY, TYPE_DEFAULT_ICON, floorGlyph, isFloorIcon } from '~/shared/utils/hotspotIcons'
-import { FLOOR_CURSOR_PREFIX, floorDiscMarker, floorPinMarker, glPins, supportsFloorCursor } from './floorCursor'
+import { FLOOR_CURSOR_PREFIX, doorwayMarkers, floorDiscMarker, floorPinMarker, glPins, supportsFloorCursor } from './floorCursor'
 import { screenFitPass, screenSizeUnits } from './screenSprites'
 import { installNadirCover, type NadirCover, type NadirCoverController } from './nadirCover'
 import { installPerfRecorder } from './perfRecorder'
@@ -191,6 +191,7 @@ function hotspotSignature(hs: Hotspot): string {
     hs.labelColor ?? '',
     hs.labelBold ? '1' : '',
     hs.navColor ?? '',
+    hs.floorLabel ?? '',
     hs.kind ?? '',
     JSON.stringify(hs.points || []),
     hs.plotStatus ?? '',
@@ -978,9 +979,16 @@ function buildInfoMarkerEl(hotspot: Hotspot): HTMLElement {
 /** Editor floor disc under a scene link's pin. */
 const FLOOR_DISC_SUFFIX = '__floor'
 
-/** Extra marker ids (plot polygons, floor discs) map back to the hotspot that owns them. */
+/** Editor outline of a scene link's traced doorway (and the dark edge under it). */
+const DOOR_SUFFIX = '__door'
+const DOOR_EDGE_SUFFIX = '__door-edge'
+
+/** Extra marker ids (plot polygons, floor discs, doorways) map back to the hotspot that owns them. */
 function toMarkerHotspotId(markerId: string): string {
-  return markerId.endsWith(FLOOR_DISC_SUFFIX) ? markerId.slice(0, -FLOOR_DISC_SUFFIX.length) : toHotspotId(markerId)
+  for (const suffix of [FLOOR_DISC_SUFFIX, DOOR_SUFFIX, DOOR_EDGE_SUFFIX]) {
+    if (markerId.endsWith(suffix)) return markerId.slice(0, -suffix.length)
+  }
+  return toHotspotId(markerId)
 }
 
 /** Where a hotspot is drawn (a scene link's pin tip stands exactly on it). */
@@ -1578,10 +1586,16 @@ export function addHotspot(handle: PsvViewerHandle | null, hotspot: Hotspot): vo
         pitch: hotspot.pitch,
         glyph: floorGlyph(hotspot.icon),
         color: hotspot.navColor,
+        floorLabel: hotspot.floorLabel,
         scale,
         hoverScale: hoverAmount,
       }
       handle.markers.addMarker(floorDiscMarker(`${hotspot.id}${FLOOR_DISC_SUFFIX}`, spot))
+      // Traced doorway: the same outline visitors see (no name plate: the pin's tooltip names it).
+      if (hotspot.corners?.length === 4) {
+        const ids = { edge: `${hotspot.id}${DOOR_EDGE_SUFFIX}`, outline: `${hotspot.id}${DOOR_SUFFIX}` }
+        for (const m of doorwayMarkers(ids, { corners: hotspot.corners, color: hotspot.navColor })) handle.markers.addMarker(m)
+      }
       const pin = floorPinMarker(hotspot.id, spot, !supportsFloorCursor())
       const el = document.createElement('div')
       el.innerHTML = pin.html
@@ -1678,6 +1692,8 @@ export function removeHotspot(handle: PsvViewerHandle | null, id: string): void 
   try { handle.markers.removeMarker(id) } catch { /* noop */ }
   try { handle.markers.removeMarker(`${id}${PLOT_POLY_SUFFIX}`) } catch { /* noop: not a plot */ }
   try { handle.markers.removeMarker(`${id}${FLOOR_DISC_SUFFIX}`) } catch { /* noop: not a scene link */ }
+  try { handle.markers.removeMarker(`${id}${DOOR_SUFFIX}`) } catch { /* noop: no doorway */ }
+  try { handle.markers.removeMarker(`${id}${DOOR_EDGE_SUFFIX}`) } catch { /* noop: no doorway */ }
   handle.markerSignatures?.delete(id)
 }
 

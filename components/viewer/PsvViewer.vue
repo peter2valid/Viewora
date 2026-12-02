@@ -2864,7 +2864,8 @@ async function initVT() {
             .filter(isFloorLink)
             .map(h => ({
               hotspotId: h.id, targetSceneId: h.targetSceneId!, name: sceneName(h.targetSceneId!), yaw: h.yaw, pitch: h.pitch,
-              glyph: floorGlyph(h.icon), color: h.navColor, scale: Number(h.scale || 1), hoverScale: Number(h.hoverScale || 1.3),
+              glyph: floorGlyph(h.icon), color: h.navColor, floorLabel: h.floorLabel,
+              doorway: h.corners?.length === 4 ? h.corners : undefined, scale: Number(h.scale || 1), hoverScale: Number(h.hoverScale || 1.3),
             })),
           isBlocked: () => vtTransitioning.value || vtFocusing.value || stereoActive.value || chromeHidden.value || spotPlacing.value || !!spotlightCtl?.claimsPointer(),
           onWalk: (targetSceneId, yaw, via) => walkThroughFloorCursor(handle, targetSceneId, yaw, via),

@@ -93,9 +93,21 @@
           </div>
           <div v-if="draft.linkStyle !== 'interior'" class="qe-section">
             <span class="qe-section-label">Style</span>
-            <div class="qe-nav-icons">
+            <div class="qe-nav-sets" role="tablist" aria-label="Kind of place">
               <button
-                v-for="icon in NAV_ICONS"
+                v-for="set in NAV_SETS"
+                :key="set.key"
+                type="button"
+                role="tab"
+                class="qe-nav-set"
+                :class="{ 'qe-nav-set--on': navSet === set.key }"
+                :aria-selected="navSet === set.key"
+                @click="navSet = set.key"
+              >{{ set.label }}</button>
+            </div>
+            <div class="qe-nav-icons" role="tabpanel">
+              <button
+                v-for="icon in currentNavSet.icons"
                 :key="icon.key"
                 class="qe-nav-icon-btn"
                 :class="navPickerIcon(draft.icon) === icon.key ? 'qe-nav-icon-btn--active' : ''"
@@ -106,6 +118,19 @@
                 <span class="qe-nav-icon-label">{{ icon.label }}</span>
               </button>
             </div>
+          </div>
+
+          <div v-if="draft.linkStyle !== 'interior' && isFloorChangeIcon(draft.icon)" class="qe-section">
+            <label class="qe-section-label" for="qe-floor-label">Goes to floor</label>
+            <input
+              id="qe-floor-label"
+              class="qe-input qe-input--floor"
+              :value="draft.floorLabel || ''"
+              maxlength="3"
+              placeholder="G, 1, LG"
+              autocapitalize="characters"
+              @input="emit('update-draft', { floorLabel: ($event.target as HTMLInputElement).value.toUpperCase().replace(/[^A-Z0-9]/g, '') })"
+            />
           </div>
 
           <!-- Size + Hover -->
@@ -270,14 +295,13 @@
 
 <script setup lang="ts">
 import { computed, ref, watch, onMounted, onBeforeUnmount } from 'vue'
-import { ICON_GROUPS, PICKER_ICON_DEFS, navIconPreview, navPickerIcon } from '~/shared/utils/hotspotIcons'
+import { ICON_GROUPS, NAV_SETS, PICKER_ICON_DEFS, isFloorChangeIcon, navIconPreview, navPickerIcon, navSetOf } from '~/shared/utils/hotspotIcons'
 import { DEFAULT_NAV_COLOR, NAV_COLORS } from '~/shared/utils/navGlyphs'
 import { HOTSPOT_LABEL_MAX, HOTSPOT_TEXT_MAX, type EditDraft } from '~/features/editor/hotspotPayload'
 import RoomPicker from '~/features/editor/components/RoomPicker.vue'
 import HotspotTypeSwitch from '~/features/editor/components/HotspotTypeSwitch.vue'
 import type { UserHotspotType } from '~/features/editor/hotspotTypeSwitch'
 
-const NAV_ICONS = PICKER_ICON_DEFS.filter(d => d.group === 'nav')
 
 const props = defineProps<{
   visible: boolean
@@ -333,6 +357,12 @@ const userType = computed(() => {
   if (props.draft.type === 'video' || props.draft.type === 'youtube') return 'media'
   return 'info'
 })
+
+/** Style tab: opens on the set holding the hotspot's style. */
+const navSet = ref(navSetOf(props.draft.icon))
+const currentNavSet = computed(() => NAV_SETS.find(s => s.key === navSet.value) ?? NAV_SETS[0]!)
+watch(() => props.visible, (open) => { if (open) navSet.value = navSetOf(props.draft.icon) })
+
 
 // Header badge: land markers are `info` hotspots underneath but read as their own type.
 const badgeKey = computed(() =>
@@ -582,6 +612,17 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKeydown))
 }
 .qe-nav-icon-btn:focus-visible, .qe-nav-color:focus-visible { outline: 2px solid #818cf8; outline-offset: 2px; }
 .qe-nav-colors { display: flex; flex-wrap: wrap; gap: 6px; }
+.qe-nav-sets { display: flex; gap: 4px; overflow-x: auto; margin-bottom: 8px; scrollbar-width: none; }
+.qe-nav-sets::-webkit-scrollbar { display: none; }
+.qe-nav-set {
+  flex: none; min-height: 28px; padding: 0 9px; border-radius: 999px; cursor: pointer;
+  background: transparent; border: 1px solid rgba(255,255,255,0.12);
+  color: rgba(255,255,255,0.6); font-size: 10.5px; font-weight: 600;
+}
+.qe-nav-set:hover { color: #fff; }
+.qe-nav-set--on { color: #fff; border-color: #818cf8; background: rgba(129,140,248,0.14); }
+.qe-nav-set:focus-visible { outline: 2px solid #818cf8; outline-offset: 2px; }
+.qe-input--floor { width: 80px; text-transform: uppercase; font-variant-numeric: tabular-nums; }
 .qe-nav-color {
   width: 36px; height: 36px; border-radius: 50%;
   display: grid; place-items: center;

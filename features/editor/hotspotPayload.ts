@@ -4,6 +4,8 @@
 // the same fields (icon, colours, land data…) as one placed afterwards.
 
 import type { EditorHotspot } from '~/features/editor/mappers'
+import { isFloorChangeIcon } from '../../shared/utils/hotspotIcons'
+import { cleanFloorLabel } from '../../shared/utils/navGlyphs'
 import type { HighlightKind, LandKind, PlotStatus, SphericalPoint } from '~/domain/hotspot'
 
 export type HotspotType = 'info' | 'scene_link' | 'url' | 'video' | 'youtube'
@@ -17,6 +19,8 @@ export type EditDraft = {
   icon: string | null
   /** scene_link colour (NAV_COLORS key); '' = default red. */
   navColor?: string
+  /** Floor badge on lift/stairs/escalator styles; '' = none. */
+  floorLabel?: string
   labelColor: string
   labelBold: boolean
   scale: number
@@ -60,6 +64,7 @@ export function draftFromHotspot(h: EditorHotspot, targetSceneId = h.targetScene
     type: (h.type as HotspotType) || 'info',
     icon: h.icon || '',
     navColor: h.navColor || '',
+    floorLabel: h.floorLabel || '',
     labelColor: h.labelColor || '',
     labelBold: h.labelBold ?? false,
     scale: h.scale || 1,
@@ -111,6 +116,7 @@ export function buildContent(d: EditDraft): Record<string, any> {
     label_color: d.labelColor || undefined,
     label_bold: d.labelBold || undefined,
     nav_color: d.type === 'scene_link' && d.navColor ? d.navColor : undefined,
+    floor_label: d.type === 'scene_link' && isFloorChangeIcon(d.icon) ? cleanFloorLabel(d.floorLabel) || undefined : undefined,
     scale: Number(d.scale || 1),
     hoverScale: Number(d.hoverScale || 1.3),
     strokeScale: Number(d.strokeScale || 1),
