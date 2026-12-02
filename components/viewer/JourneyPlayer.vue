@@ -56,11 +56,11 @@
       </div>
     </div>
 
-    <!-- Playing / paused / finished: a story, like a status or an Instagram story.
-         A dark fade at the bottom of the photo (no box), one bar per step. -->
+    <!-- Playing / paused / finished: a slim strip across the bottom, edge to edge.
+         Laptop: one row (controls | title + caption | CC, sound, close).
+         Phone: title, caption, then the controls. Bars along the top, one per step. -->
     <div v-else class="jp-story" :class="{ 'jp-story--spot': spotOn, 'jp-story--done': state === 'done' }">
       <div ref="barEl" class="jp-story__body">
-        <!-- One bar per step; the current one fills as it is said. Tap a bar to go to that step. -->
         <div class="jp-bars" role="group" aria-label="Steps">
           <button
             v-for="(f, i) in stepFills"
@@ -75,57 +75,61 @@
           ><i><b :style="{ transform: `scaleX(${f})` }" /></i></button>
         </div>
 
-        <div class="jp-story__head">
-          <div class="jp-story__titles">
-            <span class="jp-story__eyebrow">{{ stepLabel }}</span>
-            <span class="jp-story__title">{{ kind === 'area' || (state === 'done' && stopAfter === null) ? journey.title : journey.chapters[chapter]?.title }}</span>
+        <div class="jp-story__grid">
+          <div class="jp-story__text">
+            <p class="jp-story__head">
+              <span class="jp-story__eyebrow">{{ stepLabel }}</span>
+              <span class="jp-story__title">{{ kind === 'area' || (state === 'done' && stopAfter === null) ? journey.title : journey.chapters[chapter]?.title }}</span>
+            </p>
+            <!-- Fixed height: a long line scrolls up gently as it is said, so the strip never grows. -->
+            <div ref="captionBox" class="jp-caption" :class="{ 'jp-caption--off': !captionsOn && state === 'playing', 'jp-caption--long': captionOverflow > 0 }">
+              <p ref="captionInner" class="jp-caption__inner" :style="captionOverflow > 0 ? { transform: `translateY(${-captionShift}px)` } : undefined">
+                <template v-if="state === 'paused' && pausedByUser">You're looking around. The visit carries on from here when you're ready.</template>
+                <template v-else-if="state === 'done' && stopAfter !== null">End of this step.</template>
+                <template v-else-if="state === 'done' && kind === 'area'">That's {{ journey.title }}. Pick another area, or look around.</template>
+                <template v-else-if="state === 'done' && kind === 'route'">You're here. Look around, or pick another area.</template>
+                <template v-else-if="state === 'done'">Thanks for visiting. Look around as long as you like.</template>
+                <template v-else-if="captionsOn">{{ caption || ' ' }}</template>
+              </p>
+            </div>
           </div>
-          <button type="button" class="jp-round jp-round--x" aria-label="End the visit" title="End the visit" @click="end">
-            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" aria-hidden="true"><path d="M18 6 6 18M6 6l12 12"/></svg>
-          </button>
-        </div>
 
-        <p class="jp-caption" :class="{ 'jp-caption--off': !captionsOn && state === 'playing' }">
-          <template v-if="state === 'paused' && pausedByUser">You're looking around. The visit carries on from here when you're ready.</template>
-          <template v-else-if="state === 'done' && stopAfter !== null">End of this step.</template>
-          <template v-else-if="state === 'done' && kind === 'area'">That's {{ journey.title }}. Pick another area, or look around.</template>
-          <template v-else-if="state === 'done' && kind === 'route'">You're here. Look around, or pick another area.</template>
-          <template v-else-if="state === 'done'">Thanks for visiting. Look around as long as you like.</template>
-          <template v-else-if="captionsOn">{{ caption || ' ' }}</template>
-        </p>
-
-        <div class="jp-controls">
-          <template v-if="state === 'done'">
-            <button v-if="kind !== 'route'" type="button" class="jp-pill jp-pill--light" @click="goChapter(stopAfter ?? 0, stopAfter !== null)">
-              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5"/></svg>
-              Watch again
-            </button>
-            <button type="button" class="jp-pill" @click="explore">Explore on my own</button>
-          </template>
-          <template v-else>
-            <div class="jp-controls__main">
+          <div class="jp-story__ctl">
+            <template v-if="state === 'done'">
+              <button v-if="kind !== 'route'" type="button" class="jp-pill jp-pill--light" @click="goChapter(stopAfter ?? 0, stopAfter !== null)">
+                <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5"/></svg>
+                Watch again
+              </button>
+              <button type="button" class="jp-pill" @click="explore">Explore on my own</button>
+            </template>
+            <template v-else>
               <button v-if="journey.chapters.length > 1" type="button" class="jp-round" aria-label="Previous step" title="Previous step (←)" :disabled="chapter === 0" @click="goChapter(chapter - 1, stopAfter !== null)">
-                <svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M6 6h2v12H6zM20 6v12L9.5 12z"/></svg>
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M6 6h2v12H6zM20 6v12L9.5 12z"/></svg>
               </button>
               <button v-if="state === 'paused'" type="button" class="jp-play" :aria-label="pausedByUser ? 'Resume visit' : 'Play'" :title="(pausedByUser ? 'Resume visit' : 'Play') + ' (Space)'" @click="resume">
-                <svg width="22" height="22" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M8 5v14l11-7z"/></svg>
+                <svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M8 5v14l11-7z"/></svg>
               </button>
               <button v-else type="button" class="jp-play" aria-label="Pause" title="Pause (Space)" @click="pause(false)">
-                <svg width="22" height="22" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M6 5h4v14H6zM14 5h4v14h-4z"/></svg>
+                <svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M6 5h4v14H6zM14 5h4v14h-4z"/></svg>
               </button>
               <button v-if="journey.chapters.length > 1" type="button" class="jp-round" aria-label="Next step" title="Next step (→)" :disabled="chapter >= journey.chapters.length - 1" @click="goChapter(chapter + 1, stopAfter !== null)">
-                <svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M16 6h2v12h-2zM4 18V6l10.5 6z"/></svg>
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M16 6h2v12h-2zM4 18V6l10.5 6z"/></svg>
               </button>
-              <span v-if="state === 'paused' && pausedByUser" class="jp-controls__hint">Paused</span>
-            </div>
-            <div class="jp-controls__side">
+            </template>
+          </div>
+
+          <div class="jp-story__side">
+            <template v-if="state !== 'done'">
               <button type="button" class="jp-round jp-round--cc" :class="{ 'is-on': captionsOn }" :aria-pressed="captionsOn" :aria-label="captionsOn ? 'Hide captions' : 'Show captions'" :title="captionsOn ? 'Hide captions' : 'Show captions'" @click="toggleCaptions">CC</button>
               <button type="button" class="jp-round" :aria-label="muted ? 'Sound on' : 'Sound off'" :title="muted ? 'Sound on' : 'Sound off'" @click="toggleMute">
-                <svg v-if="!muted" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M11 5L6 9H2v6h4l5 4zM15.5 8.5a5 5 0 0 1 0 7M19 5a10 10 0 0 1 0 14"/></svg>
-                <svg v-else width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M11 5L6 9H2v6h4l5 4zM22 9l-6 6M16 9l6 6"/></svg>
+                <svg v-if="!muted" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M11 5L6 9H2v6h4l5 4zM15.5 8.5a5 5 0 0 1 0 7M19 5a10 10 0 0 1 0 14"/></svg>
+                <svg v-else width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M11 5L6 9H2v6h4l5 4zM22 9l-6 6M16 9l6 6"/></svg>
               </button>
-            </div>
-          </template>
+            </template>
+            <button type="button" class="jp-round jp-round--x" aria-label="End the visit" title="End the visit" @click="end">
+              <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" aria-hidden="true"><path d="M18 6 6 18M6 6l12 12"/></svg>
+            </button>
+          </div>
         </div>
       </div>
     </div>
@@ -264,6 +268,27 @@ const segFills = computed<number[]>(() => {
 })
 watch(chapter, (i) => emit('chapter', i))
 
+/**
+ * A long line doesn't grow the strip: its box stays two lines tall (three on
+ * a phone) and the text scrolls up as the line is said, a little ahead of the
+ * voice so the words being spoken are in view.
+ */
+const captionBox = ref<HTMLElement | null>(null)
+const captionInner = ref<HTMLElement | null>(null)
+const captionOverflow = ref(0)
+function measureCaption() {
+  const box = captionBox.value, inner = captionInner.value
+  captionOverflow.value = box && inner ? Math.max(0, inner.scrollHeight - box.clientHeight) : 0
+}
+const captionShift = computed(() => {
+  if (state.value !== 'playing' && state.value !== 'paused') return 0
+  if (pausedByUser.value) return 0
+  const f = Math.min(1, Math.max(0, (lineFrac.value - 0.15) / 0.7))
+  return Math.round(captionOverflow.value * f)
+})
+onMounted(() => window.addEventListener('resize', measureCaption))
+onBeforeUnmount(() => window.removeEventListener('resize', measureCaption))
+
 /** One bar per step (the story bars): done steps full, the current one filling line by line. */
 const stepFills = computed<number[]>(() => journey.value.chapters.map((_, i) => {
   if (state.value === 'done' && stopAfter.value === null) return 1
@@ -401,6 +426,8 @@ function preloadAhead() {
 
 const CAPTIONS_KEY = 'viewora:journey-captions'
 const captionsOn = ref(true)
+// Re-measure the caption whenever its text or visibility changes (declared here, after captionsOn).
+watch([caption, state, captionsOn], () => { void nextTick(measureCaption) })
 function toggleCaptions() {
   captionsOn.value = !captionsOn.value
   try { localStorage.setItem(CAPTIONS_KEY, captionsOn.value ? '1' : '0') } catch { /* private mode */ }
@@ -850,59 +877,66 @@ onBeforeUnmount(() => {
 .jp-btn--glass { background: rgba(255, 255, 255, 0.14); box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.12); }
 .jp-btn--glass:hover { background: rgba(255, 255, 255, 0.22); }
 
-/* ── The story: bars, title, caption and controls on a dark fade, no box ── */
+/* ── The story: a slim strip on a dark fade, edge to edge, no box ── */
 .jp-story { position: absolute; left: 0; right: 0; bottom: 0; pointer-events: none;
-  padding: 72px 0 calc(14px + env(safe-area-inset-bottom, 0px));
-  background: linear-gradient(to top, rgba(6, 8, 12, 0.86) 0%, rgba(6, 8, 12, 0.62) 48%, rgba(6, 8, 12, 0) 100%);
-  color: #fff; }
-.jp-story__body { pointer-events: auto; width: min(760px, 100%); padding: 0 20px; box-sizing: border-box; }
-.jp-bars { display: flex; gap: 4px; margin: 0 0 12px; }
-.jp-bars__seg { flex: 1; min-width: 0; height: 18px; padding: 7px 0; border: 0; background: none; cursor: pointer; }
+  padding: 40px 0 calc(12px + env(safe-area-inset-bottom, 0px));
+  background: linear-gradient(to top, rgba(6, 8, 12, 0.82) 0%, rgba(6, 8, 12, 0.55) 55%, rgba(6, 8, 12, 0) 100%);
+  color: #fff; letter-spacing: -0.01em; }
+.jp-story__body { pointer-events: auto; padding: 0 16px; box-sizing: border-box; }
+.jp-bars { display: flex; gap: 4px; margin: 0 0 8px; }
+.jp-bars__seg { flex: 1; min-width: 0; height: 14px; padding: 5px 0; border: 0; background: none; cursor: pointer; }
 .jp-bars__seg:disabled { cursor: default; }
-.jp-bars__seg i { display: block; height: 4px; border-radius: 2px; background: rgba(255,255,255,0.3); overflow: hidden; }
+.jp-bars__seg i { display: block; height: 3px; border-radius: 2px; background: rgba(255,255,255,0.28); overflow: hidden; }
 .jp-bars__seg b { display: block; height: 100%; background: #fff; transform-origin: left center; transition: transform 0.12s linear; }
 .jp-bars__seg:not(:disabled):hover i { background: rgba(255,255,255,0.45); }
 .jp-bars__seg:focus-visible { outline: 2px solid #fff; outline-offset: 2px; border-radius: 4px; }
-.jp-story__head { display: flex; align-items: flex-start; gap: 12px; }
-.jp-story__titles { flex: 1; min-width: 0; display: grid; gap: 2px; }
-.jp-story__eyebrow { font-size: 12px; font-weight: 700; letter-spacing: 0.06em; text-transform: uppercase; color: rgba(255,255,255,0.72); font-variant-numeric: tabular-nums; }
-.jp-story__title { font-size: 22px; font-weight: 800; line-height: 1.2; letter-spacing: -0.01em; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; text-shadow: 0 1px 2px rgba(0,0,0,0.35); }
-.jp-caption { margin: 8px 0 0; max-width: 62ch; min-height: 2.9em; font-size: 17px; line-height: 1.45; font-weight: 500; color: rgba(255,255,255,0.94); text-shadow: 0 1px 2px rgba(0,0,0,0.4);
-  display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
-.jp-caption--off { min-height: 0; margin: 0; }
+
+/* Phone: text on top, then play controls left and CC / sound / close right. */
+.jp-story__grid { display: grid; grid-template-columns: auto 1fr; grid-template-areas: "text text" "ctl side"; align-items: center; column-gap: 12px; row-gap: 8px; }
+.jp-story__text { grid-area: text; min-width: 0; }
+.jp-story__ctl { grid-area: ctl; display: flex; align-items: center; gap: 6px; }
+.jp-story__side { grid-area: side; justify-self: end; display: flex; align-items: center; gap: 6px; }
+.jp-story__head { margin: 0; display: flex; align-items: baseline; gap: 8px; min-width: 0; }
+.jp-story__eyebrow { flex-shrink: 0; font-size: 11px; font-weight: 600; letter-spacing: 0.04em; text-transform: uppercase; color: rgba(255,255,255,0.6); font-variant-numeric: tabular-nums; }
+.jp-story__title { min-width: 0; font-size: 16px; font-weight: 700; line-height: 1.25; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; text-shadow: 0 1px 2px rgba(0,0,0,0.35); }
+.jp-caption { --lines: 3; position: relative; margin: 4px 0 0; max-height: calc(1.4em * var(--lines)); overflow: hidden; font-size: 15px; line-height: 1.4; }
+.jp-caption--long { height: calc(1.4em * var(--lines)); -webkit-mask-image: linear-gradient(to bottom, transparent 0, #000 0.4em); mask-image: linear-gradient(to bottom, transparent 0, #000 0.4em); }
+.jp-caption__inner { margin: 0; font-weight: 500; color: rgba(255,255,255,0.94); text-shadow: 0 1px 2px rgba(0,0,0,0.4); transition: transform 0.6s ease-out; }
+.jp-caption--off { display: none; }
 .jp-story--spot .jp-caption { display: none; }
 
-.jp-controls { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-top: 12px; }
-.jp-controls__main, .jp-controls__side { display: flex; align-items: center; gap: 8px; }
-.jp-controls__hint { margin-left: 4px; font-size: 13px; font-weight: 600; color: rgba(255,255,255,0.7); }
-.jp-story--done .jp-controls { justify-content: flex-start; }
-.jp-round { display: grid; place-items: center; width: 44px; height: 44px; border: 0; border-radius: 50%; background: rgba(255,255,255,0.14); color: #fff; cursor: pointer; transition: background 140ms ease, transform 100ms ease; }
+.jp-round { display: grid; place-items: center; width: 36px; height: 36px; border: 0; border-radius: 50%; background: rgba(255,255,255,0.14); color: #fff; cursor: pointer; transition: background 140ms ease, transform 100ms ease; }
+.jp-round::after { content: ''; position: absolute; inset: -6px; } /* 48 px to tap */
+.jp-round { position: relative; }
 .jp-round:hover:not(:disabled) { background: rgba(255,255,255,0.24); }
 .jp-round:active:not(:disabled) { transform: scale(0.94); }
 .jp-round:disabled { opacity: 0.35; cursor: default; }
-.jp-round--x { flex-shrink: 0; background: transparent; margin: -6px -8px 0 0; }
-.jp-round--cc { font-size: 12px; font-weight: 800; letter-spacing: 0.02em; color: rgba(255,255,255,0.7); }
-.jp-round--cc.is-on { color: #fff; box-shadow: inset 0 0 0 2px #fff; }
-.jp-play { display: grid; place-items: center; width: 56px; height: 56px; border: 0; border-radius: 50%; background: #fff; color: #0f1115; cursor: pointer; transition: transform 100ms ease, background 140ms ease; }
+.jp-round--x { background: transparent; }
+.jp-round--cc { font-size: 11px; font-weight: 800; letter-spacing: 0.02em; color: rgba(255,255,255,0.7); }
+.jp-round--cc.is-on { color: #fff; box-shadow: inset 0 0 0 1.5px #fff; }
+.jp-play { position: relative; display: grid; place-items: center; width: 44px; height: 44px; border: 0; border-radius: 50%; background: #fff; color: #0f1115; cursor: pointer; transition: transform 100ms ease, background 140ms ease; }
+.jp-play::after { content: ''; position: absolute; inset: -2px; }
 .jp-play:hover { background: #e9eaec; }
 .jp-play:active { transform: scale(0.94); }
-.jp-pill { display: inline-flex; white-space: nowrap; align-items: center; gap: 8px; height: 48px; padding: 0 20px; border: 0; border-radius: 999px; background: rgba(255,255,255,0.14); color: #fff; font: inherit; font-size: 15px; font-weight: 700; cursor: pointer; transition: background 140ms ease; }
+.jp-pill { display: inline-flex; align-items: center; gap: 7px; height: 40px; padding: 0 16px; border: 0; border-radius: 999px; background: rgba(255,255,255,0.14); color: #fff; font: inherit; font-size: 14px; font-weight: 600; white-space: nowrap; cursor: pointer; transition: background 140ms ease; }
 .jp-pill:hover { background: rgba(255,255,255,0.24); }
 .jp-pill--light { background: #fff; color: #0f1115; }
 .jp-pill--light:hover { background: #e9eaec; }
 .jp-round:focus-visible, .jp-play:focus-visible, .jp-pill:focus-visible, .jp-btn:focus-visible, .jp-choice:focus-visible { outline: 2px solid #fff; outline-offset: 2px; }
 
-@media (min-width: 900px) {
-  .jp-story__body { padding: 0 32px; }
-  .jp-story__title { font-size: 26px; }
+/* Laptop: one row, edge to edge. */
+@media (min-width: 760px) {
+  .jp-story { padding-top: 56px; padding-bottom: calc(16px + env(safe-area-inset-bottom, 0px)); }
+  .jp-story__body { padding: 0 28px; }
+  .jp-bars { margin-bottom: 10px; }
+  .jp-story__grid { grid-template-columns: auto minmax(0, 1fr) auto; grid-template-areas: "ctl text side"; column-gap: 20px; }
+  .jp-caption { --lines: 2; font-size: 15px; max-width: 90ch; }
+  .jp-story__title { font-size: 17px; }
 }
 @media (max-width: 480px) {
-  .jp-story { padding-top: 56px; }
-  .jp-story__body { padding: 0 16px; }
-  .jp-story__title { font-size: 19px; }
-  .jp-caption { font-size: 16px; }
-  .jp-controls__side { gap: 6px; }
-  .jp-story--done .jp-controls .jp-pill { flex: 1; justify-content: center; padding: 0 12px; white-space: nowrap; font-size: 14px; }
+  .jp-story__body { padding: 0 14px; }
+  .jp-story--done .jp-story__ctl { flex: 1; }
+  .jp-story--done .jp-story__ctl .jp-pill { flex: 1; justify-content: center; padding: 0 10px; }
 }
 .jp-edge-flash { position: absolute; top: 50%; display: grid; place-items: center; width: 56px; height: 56px; margin-top: -28px; border-radius: 50%;
   background: rgba(6, 8, 12, 0.55); color: #fff; pointer-events: none; animation: jp-edge 450ms ease-out forwards; }
@@ -911,7 +945,7 @@ onBeforeUnmount(() => {
 @keyframes jp-edge { 0% { opacity: 0; transform: scale(0.85); } 25% { opacity: 1; transform: scale(1); } 100% { opacity: 0; } }
 @media (prefers-reduced-motion: reduce) {
   .jp-edge-flash { animation: none; opacity: 0.9; }
-  .jp-bars__seg b, .jp-round, .jp-play, .jp-pill, .jp-btn, .jp-choice { transition: none; }
+  .jp-bars__seg b, .jp-round, .jp-play, .jp-pill, .jp-btn, .jp-choice, .jp-caption__inner { transition: none; }
   .jp-round:active, .jp-play:active, .jp-btn:active, .jp-choice:active { transform: none; }
 }
 </style>

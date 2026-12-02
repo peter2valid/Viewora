@@ -201,7 +201,7 @@ function go() {
 .ar {
   --ar-glass: rgba(22, 24, 30, 0.40);
   position: absolute; z-index: 47; top: 12px; left: 12px; max-height: calc(100% - 24px);
-  width: 124px; display: flex; flex-direction: column; gap: 8px; padding: 10px 8px 8px;
+  width: 140px; display: flex; flex-direction: column; gap: 8px; padding: 10px 8px 8px;
   border: 1px solid rgba(255, 255, 255, 0.16); border-radius: 22px;
   background: var(--ar-glass); color: #fff;
   backdrop-filter: blur(24px) saturate(170%); -webkit-backdrop-filter: blur(24px) saturate(170%);
@@ -236,7 +236,7 @@ function go() {
 .ar-action {
   display: flex; align-items: center; gap: 8px; width: 100%; min-height: 36px; padding: 4px 10px 4px 4px;
   border: 0; border-radius: 999px; background: rgba(255, 255, 255, 0.10); color: #fff;
-  font: inherit; font-size: 13px; font-weight: 600; text-align: left; cursor: pointer;
+  font: inherit; font-size: 12.5px; font-weight: 600; text-align: left; cursor: pointer;
   transition: background 140ms ease, transform 100ms ease;
 }
 .ar-action span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

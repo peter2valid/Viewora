@@ -2040,7 +2040,9 @@ watch(() => showPhotos.value && !showPhotoSwitch.value && !chromeHidden.value, (
 
 // One area: the list would only repeat the guided visit, so the usual tour shows
 // with a single "Guided visit" pill instead. Two or more: the list.
-const showAreaRail = computed(() => areas.value.length > 1 && hasTourData.value && vtReady.value
+// While a visit is open (its card or the visit playing) the list steps aside: one thing at a time.
+const showAreaRail = computed(() => areas.value.length > 1 && hasTourData.value
+  && !(journeys.value.length > 0 && journeyOn.value && journeyState.value !== 'idle') && vtReady.value
   && !exploring.value && !showVenue.value && !routeGuide.value && !chromeHidden.value && !props.hideOwnChrome)
 // Phones: "Guided visit" sits level with the page's brand heading, which wraps clear of it.
 const guidedBackEl = ref<HTMLElement | null>(null)
