@@ -35,8 +35,9 @@
     <button
       v-if="venueFloors.length && !chromeHidden && !showVenue && !showAerial"
       type="button"
+      ref="venueBtnEl"
       class="plot-map-btn venue-map-btn"
-      :style="{ '--venue-top': aerialMaps.length && hasTourData ? (plotLegend.length ? '146px' : '102px') : (plotLegend.length ? '102px' : '58px') }"
+      :style="{ '--venue-top': venueTop }"
       @click.stop="openVenue"
     >
       <!-- Raised white pill in a glass track (dock style), pin behind it -->
@@ -1458,20 +1459,36 @@ function badgeUnderDock(): boolean {
 const TOP_RESERVED_PX = 110   // branding block, top left (when it can't be measured)
 let railNaturalH = 0          // control rail height at full button size
 
-/** Phones: distance of the Guided Tour button's middle from the viewer's bottom,
- *  where the rail will sit after this measure (it sits on the dock when the dock
- *  reaches under it). Null when the button isn't shown. */
-function guidedTourCentre(root: HTMLElement, rootRect: DOMRect, rootH: number, clear: number, underDock: (l: number, r: number) => boolean): number | null {
+/** Phones: distance from the viewer's bottom to the middle of the rail button
+ *  the left column lines up with, once the rail sits `stackBottom` px up: the
+ *  Guided Tour button when shown, else the rail's lowest button (the ⋯ menu).
+ *  Null when the rail has no buttons. */
+function railLineUpCentre(root: HTMLElement, stackBottom: number): number | null {
   const stack = controlStackEl.value
-  const btn = root.querySelector('.viewer-rail__btn--guided') as HTMLElement | null
-  if (!stack || !btn || !btn.offsetHeight) return null
+  if (!stack) return null
   const s = stack.getBoundingClientRect()
+  let btn = root.querySelector('.viewer-rail__btn--guided') as HTMLElement | null
+  if (!btn?.offsetHeight) {
+    btn = null
+    for (const b of stack.querySelectorAll<HTMLElement>('.viewer-rail__btn')) {
+      if (b.offsetHeight && (!btn || b.getBoundingClientRect().bottom > btn.getBoundingClientRect().bottom)) btn = b
+    }
+  }
+  if (!btn) return null
   const b = btn.getBoundingClientRect()
-  const fromStackBottom = s.bottom - (b.top + b.height / 2)
-  const stackBottom = underDock(s.left - rootRect.left, s.right - rootRect.left)
-    ? clear + DOCK_GAP_PX
-    : rootH - (s.bottom - rootRect.top)
-  return stackBottom + fromStackBottom
+  return stackBottom + (s.bottom - (b.top + b.height / 2))
+}
+
+/** Distance from the bottom of the left column to the middle of its lowest button. */
+function lastItemCentre(col: HTMLElement): number {
+  const c = col.getBoundingClientRect()
+  let last: DOMRect | null = null
+  for (const el of col.querySelectorAll<HTMLElement>('button, a')) {
+    if (!el.offsetHeight) continue
+    const r = el.getBoundingClientRect()
+    if (!last || r.bottom > last.bottom) last = r
+  }
+  return last ? c.bottom - (last.top + last.height / 2) : col.offsetHeight / 2
 }
 
 function measureDockLift() {
@@ -1536,6 +1553,25 @@ function measureDockLift() {
   const mapSize = floorMapSize(floorMapCompact.value)
   const mapRight = 10 + mapSize
 
+  // Right rail: above the dock when the dock reaches under it.
+  let railBottom: number | null = null
+  let railTight = false
+  const stack = controlStackEl.value
+  if (stack) {
+    const r = stack.getBoundingClientRect()
+    if (!dockLift.value.railTight) railNaturalH = stack.offsetHeight
+    if (underDock(r.left - rootRect.left, r.right - rootRect.left)) railBottom = clear + DOCK_GAP_PX
+    // The badge under it: the rail keeps above the badge (phones: 130 px up
+    // by default; larger screens: centred, so only a tall rail reaches it).
+    if (poweredTop) {
+      const floor = poweredTop + RAIL_BADGE_GAP_PX
+      const naturalGap = phone ? 130 : (rootH - railNaturalH) / 2
+      if (railBottom !== null) railBottom = Math.max(railBottom, floor)
+      else if (naturalGap < floor) railBottom = floor
+    }
+    if (railBottom !== null) railTight = rootH - railBottom - railNaturalH < DOCK_GAP_PX
+  }
+
   let ctaBottom: number | null = null
   let waBottom: number | null = null
   let mapBottom: number | null = null
@@ -1549,10 +1585,16 @@ function measureDockLift() {
       : EDGE_GAP_PX
     if (cta) { ctaBottom = y; y += cta.offsetHeight + DOCK_GAP_PX }
     if (wa) {
-      // Line the column's middle up with the rail's Guided Tour button, so the
-      // two sides read as one row; never lower than the stack below allows.
-      const lineUp = guidedTourCentre(root, rootRect, rootH, clear, underDock)
-      waBottom = lineUp === null ? y : Math.max(y, Math.round(lineUp - wa.offsetHeight / 2))
+      // Line the column's lowest button (Contact) up with the rail's Guided
+      // Tour button, else its ⋯ button, so the two sides read as one row with
+      // the dock open or folded; never lower than the stack below allows.
+      // The rail's own spot: as placed above, else its CSS spot (read while
+      // it isn't lifted; just after a fold, the second pass reads it).
+      const stackBottom = railBottom ?? (stack && dockLift.value.rail === null
+        ? Math.round(rootRect.bottom - stack.getBoundingClientRect().bottom)
+        : 130)
+      const lineUp = railLineUpCentre(root, stackBottom)
+      waBottom = lineUp === null ? y : Math.max(y, Math.round(lineUp - lastItemCentre(wa)))
       y = waBottom + wa.offsetHeight + DOCK_GAP_PX
     }
     mapBottom = y
@@ -1576,25 +1618,6 @@ function measureDockLift() {
   const crowded = hasMap && mapBottom !== null && rootH - mapBottom - mapSize < topReserved
   // A crowded map leaves its slot; WhatsApp on a larger screen goes back to mid-left.
   if (crowded && !phone) waBottom = null
-
-  // Right rail: above the dock when the dock reaches under it.
-  let railBottom: number | null = null
-  let railTight = false
-  const stack = controlStackEl.value
-  if (stack) {
-    const r = stack.getBoundingClientRect()
-    if (!dockLift.value.railTight) railNaturalH = stack.offsetHeight
-    if (underDock(r.left - rootRect.left, r.right - rootRect.left)) railBottom = clear + DOCK_GAP_PX
-    // The badge under it: the rail keeps above the badge (phones: 130 px up
-    // by default; larger screens: centred, so only a tall rail reaches it).
-    if (poweredTop) {
-      const floor = poweredTop + RAIL_BADGE_GAP_PX
-      const naturalGap = phone ? 130 : (rootH - railNaturalH) / 2
-      if (railBottom !== null) railBottom = Math.max(railBottom, floor)
-      else if (naturalGap < floor) railBottom = floor
-    }
-    if (railBottom !== null) railTight = rootH - railBottom - railNaturalH < DOCK_GAP_PX
-  }
 
   dockLift.value = {
     map: mapBottom,
@@ -1815,6 +1838,40 @@ function onAerialEnquire(detail: PlotEnquiryDetail) {
 const venueFloors = computed(() => buildVenueFloors((props.tour as any)?.floor_plans))
 /** "Find a shop" for a mall, "Find a place" for a restaurant, hotel, campus… (set in the editor's Floor Plan tab). */
 const venueFindLabel = computed(() => venueWords(venueKindOf(venueFloors.value)).find)
+// Phones: with nothing else up there, "Find a shop" sits level with the
+// owner's logo, top left (pages/p brand card; its name, or the free brand's
+// heading, when there is no logo). Follows the logo as it loads and resizes.
+const venueBtnEl = ref<HTMLElement | null>(null)
+const venueLogoTop = ref<number | null>(null)
+const venueTop = computed(() => {
+  const below = aerialMaps.value.length && hasTourData.value ? (plotLegend.value.length ? 146 : 102) : (plotLegend.value.length ? 102 : 58)
+  return below === 58 && !showPhotoSwitch.value && venueLogoTop.value !== null ? `${venueLogoTop.value}px` : `${below}px`
+})
+const VENUE_LOGO_MQ = '(max-width: 640px) and (min-width: 375px)'
+let venueLogoObserver: ResizeObserver | null = null
+let venueLogoObserved: Element | null = null
+function placeVenueBtn() {
+  const btn = venueBtnEl.value
+  const root = viewerRootEl.value
+  if (!btn || !root || !window.matchMedia?.(VENUE_LOGO_MQ).matches) { venueLogoTop.value = null; return }
+  const mark = ['.brand-card__logo', '.brand-card__name', '.viewora-free-brand__name']
+    .map(q => document.querySelector<HTMLElement>(q))
+    .find(el => !!el && el.getClientRects().length > 0 && el.offsetHeight > 0) ?? null
+  if (mark !== venueLogoObserved && 'ResizeObserver' in window) {
+    venueLogoObserver?.disconnect()
+    venueLogoObserved = mark
+    if (mark) { venueLogoObserver = new ResizeObserver(() => placeVenueBtn()); venueLogoObserver.observe(mark) }
+  }
+  if (!mark) { venueLogoTop.value = null; return }
+  const m = mark.getBoundingClientRect()
+  const r = root.getBoundingClientRect()
+  venueLogoTop.value = Math.max(8, Math.round(m.top + m.height / 2 - r.top - btn.offsetHeight / 2))
+}
+const scheduleVenueBtn = () => nextTick(() => requestAnimationFrame(placeVenueBtn))
+watch([venueBtnEl, () => vtReady.value, () => chromeHidden.value], scheduleVenueBtn)
+onMounted(() => window.addEventListener('resize', scheduleVenueBtn))
+onUnmounted(() => { window.removeEventListener('resize', scheduleVenueBtn); venueLogoObserver?.disconnect() })
+
 // A shared route link (?to=shop&from=shop) opens straight on the map.
 const venueInitial = ref<{ to: string | null; from: string | null; edit?: 'to' | null }>((() => {
   if (typeof window === 'undefined') return { to: null, from: null }

@@ -10,7 +10,10 @@
 // apart in depth, so it reads as a solid piece seen from above.
 
 import type { PsvViewerHandle } from './psvAdapter'
-import { angleDiff, groundArrowMetrics, groundArrowPose, groundArrows, MERGE_ANGLE, type ArrowLink } from './groundArrowLayout'
+import {
+  angleDiff, CHEVRON_ASPECT, groundArrowMetrics, groundArrowPose, groundArrows, MERGE_ANGLE, projectRingPoint,
+  ringReach, RING_EYE_RAISE, RING_GAP, RING_PERSPECTIVE, smallestGap, spreadYaws, type ArrowLink,
+} from './groundArrowLayout'
 
 export interface GroundArrowsController {
   /** Brighten the arrow pointing this way (the mouse cursor's target), or none. */
@@ -21,25 +24,32 @@ export interface GroundArrowsController {
 const STYLE_ID = 'vo-ground-arrows-style'
 // One permanent Street View-style silhouette. Direction is communicated only
 // by rotating this chevron around the ring; the SVG path never changes.
-export const GROUND_ARROW_CHEVRON = 'M4 44 L50 8 L96 44 L80 54 L50 30 L20 54 Z'
+// Two identical arms, mirror images, mitred on the centre line: the outer
+// point sits straight above the inner notch, each arm is the same thickness
+// all along, and its far end is cut upright, parallel to that joint. (The old
+// arms had slanted, uneven end cuts, so the joint looked lopsided close up.)
+export const GROUND_ARROW_CHEVRON = 'M50 4 L94 36 L94 56 L50 24 L6 56 L6 36 Z'
 const DEPTH_PX = 5
 
 const CSS = `
 .vo-ground-arrows-active .psv-virtual-tour-arrows,
 .vo-ground-arrows-active .psv-virtual-tour-arrow { display: none !important; }
-.vo-ga { --vo-ga-icon: 72px; --vo-ga-height: 40px; --vo-ga-hit: 96px; position: absolute; left: 50%; bottom: 196px;
-  width: 0; height: 0; z-index: 30; pointer-events: none; perspective: 520px; perspective-origin: 50% -40px; }
+.vo-ga { --vo-ga-icon: 72px; --vo-ga-height: 40px; --vo-ga-hit-w: 76px; --vo-ga-hit-h: 64px; position: absolute; left: 50%; bottom: 196px;
+  width: 0; height: 0; z-index: 30; pointer-events: none; perspective: ${RING_PERSPECTIVE}px; perspective-origin: 50% -${RING_EYE_RAISE}px; }
 .vo-ga--hidden .vo-ga__plane { opacity: 0; }
 .vo-ga--hidden .vo-ga__btn { pointer-events: none; }
 .vo-ga__plane { position: absolute; left: 0; top: 0; width: 0; height: 0;
   transform-style: preserve-3d; transition: opacity 160ms ease; }
 .vo-ga__arm { position: absolute; left: 0; top: 0; width: 0; height: 0; transform-style: preserve-3d; }
-.vo-ga__btn { position: absolute; left: calc(var(--vo-ga-hit) / -2); top: calc(var(--vo-ga-hit) / -2);
-  width: var(--vo-ga-hit); height: var(--vo-ga-hit);
+/* The tap area is the chevron's own footprint plus a margin front and back
+   (the floor is seen edge-on, so depth is what gets thin), never wider than
+   the chevron: two neighbours on the ring can't steal each other's taps. */
+.vo-ga__btn { position: absolute; left: calc(var(--vo-ga-hit-w) / -2); top: calc(var(--vo-ga-hit-h) / -2);
+  width: var(--vo-ga-hit-w); height: var(--vo-ga-hit-h);
   padding: 0; border: 0; background: transparent; cursor: pointer; pointer-events: auto;
   transform-style: preserve-3d; transform-origin: center; -webkit-tap-highlight-color: transparent; outline: none; }
-.vo-ga__chev { position: absolute; left: calc((var(--vo-ga-hit) - var(--vo-ga-icon)) / 2);
-  top: calc((var(--vo-ga-hit) - var(--vo-ga-height)) / 2); width: var(--vo-ga-icon); height: var(--vo-ga-height);
+.vo-ga__chev { position: absolute; left: calc((var(--vo-ga-hit-w) - var(--vo-ga-icon)) / 2);
+  top: calc((var(--vo-ga-hit-h) - var(--vo-ga-height)) / 2); width: var(--vo-ga-icon); height: var(--vo-ga-height);
   transform-style: preserve-3d; transition: transform 150ms ease; }
 .vo-ga__chev svg { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; }
 .vo-ga__shadow { transform: translateZ(0); filter: blur(3px); opacity: 0.45; }
@@ -55,8 +65,15 @@ const CSS = `
   background: rgba(17, 24, 39, 0.82); color: #fff; font: 600 12px/1.4 system-ui, -apple-system, sans-serif;
   opacity: 0; transition: opacity 120ms ease; }
 .vo-ga__label--on { opacity: 1; }
+/* Name tags on fanned arrows (two rooms in nearly the same direction): flat
+   on the screen, just below each arrow, so a tap goes where it says. */
+.vo-ga__tag { position: absolute; left: 0; top: 0; max-width: 120px; padding: 2px 8px; border-radius: 999px;
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap; pointer-events: none;
+  background: rgba(17, 24, 39, 0.72); color: #fff; font: 600 11px/1.4 system-ui, -apple-system, sans-serif;
+  transition: opacity 160ms ease; }
+.vo-ga--hidden .vo-ga__tag { opacity: 0; }
 @media (prefers-reduced-motion: reduce) {
-  .vo-ga__plane, .vo-ga__chev, .vo-ga__top path, .vo-ga__label { transition: none; }
+  .vo-ga__plane, .vo-ga__chev, .vo-ga__top path, .vo-ga__label, .vo-ga__tag { transition: none; }
 }
 `
 
@@ -104,7 +121,8 @@ export function attachGroundArrows(
   // source of the doubled controls whenever the scene dock was collapsed.
   container.classList.add('vo-ground-arrows-active')
 
-  let arrows: { link: ArrowLink; btn: HTMLButtonElement; arm: HTMLElement }[] = []
+  let arrows: { link: ArrowLink; btn: HTMLButtonElement; arm: HTMLElement; drawYaw: number; tag: HTMLElement | null }[] = []
+  let gap = Math.PI
   let hovered: ArrowLink | null = null
   let highlighted: ArrowLink | null = null
   let frame = 0
@@ -122,8 +140,12 @@ export function attachGroundArrows(
     plane.textContent = ''
     hovered = highlighted = null
     showLabel()
+    root.querySelectorAll('.vo-ga__tag').forEach(t => t.remove())
     const links = sceneId ? groundArrows(opts.getLinks(sceneId)) : []
-    arrows = links.map((link) => {
+    // Rooms in nearly the same direction: fan their arrows apart.
+    const drawn = spreadYaws(links.map(l => l.yaw))
+    gap = smallestGap(drawn)
+    arrows = links.map((link, i) => {
       const arm = document.createElement('div')
       arm.className = 'vo-ga__arm'
       const btn = document.createElement('button')
@@ -149,21 +171,39 @@ export function attachGroundArrows(
       btn.addEventListener('blur', () => { if (hovered === link) hovered = null; showLabel() })
       arm.appendChild(btn)
       plane.appendChild(arm)
-      return { link, btn, arm }
+      // Moved off its doorway: say where it goes.
+      let tag: HTMLElement | null = null
+      if (Math.abs(angleDiff(drawn[i], link.yaw)) > 0.05) {
+        tag = document.createElement('div')
+        tag.className = 'vo-ga__tag'
+        tag.setAttribute('aria-hidden', 'true')
+        tag.textContent = link.name
+        root.appendChild(tag)
+      }
+      return { link, btn, arm, drawYaw: drawn[i], tag }
     })
     place()
   }
 
-  function measuredDockClearance(): number {
-    const viewerRoot = container!.closest('.public-viewer')
-    const dock = viewerRoot?.querySelector<HTMLElement>('.glass-dock-container')
-    if (!dock || dock.getClientRects().length === 0) return 0
-    const style = getComputedStyle(dock)
-    if (style.display === 'none' || style.visibility === 'hidden' || Number(style.opacity) === 0) return 0
+  /**
+   * How far up from the viewer's bottom the things under the ring reach: the
+   * open dock, the folded dock's button, the "Powered by" badge. Only those
+   * across the ring's own width count.
+   */
+  function measuredClearance(halfWidth: number): number {
+    const viewerRoot = container!.closest('.public-viewer') ?? container!
     const cr = container!.getBoundingClientRect()
-    const dr = dock.getBoundingClientRect()
-    if (dr.right <= cr.left || dr.left >= cr.right || dr.top >= cr.bottom || dr.bottom <= cr.top) return 0
-    return Math.max(0, cr.bottom - dr.top)
+    const mid = cr.left + cr.width / 2
+    let clear = 0
+    for (const el of viewerRoot.querySelectorAll<HTMLElement>('.glass-dock-container, .glass-dock-expand-trigger, .vo-powered')) {
+      if (el.classList.contains('glass-dock-container--collapsed') || el.getClientRects().length === 0) continue
+      const style = getComputedStyle(el)
+      if (style.display === 'none' || style.visibility === 'hidden' || Number(style.opacity) === 0) continue
+      const r = el.getBoundingClientRect()
+      if (r.right <= mid - halfWidth || r.left >= mid + halfWidth || r.top >= cr.bottom || r.bottom <= cr.top) continue
+      clear = Math.max(clear, cr.bottom - r.top)
+    }
+    return clear
   }
 
   /** Turn and tilt the ring to match the camera. */
@@ -172,21 +212,37 @@ export function attachGroundArrows(
     if (destroyed) return
     const pos = viewer.getPosition?.() ?? { yaw: 0, pitch: 0 }
     const height = container!.clientHeight
-    const dockClearance = measuredDockClearance()
-    const metrics = groundArrowMetrics(container!.clientWidth, height, arrows.length, dockClearance)
-    const dockSafeBottom = dockClearance > 0 ? dockClearance + metrics.icon * 0.72 + 18 : Math.max(56, height * 0.1)
-    const pose = groundArrowPose(pos.pitch, height, metrics.bottom, dockSafeBottom)
+    const width = container!.clientWidth
+    // The ring's widest reach sideways (a bigger ring for fanned arrows included).
+    const clearance = measuredClearance(Math.min(width / 2, 160))
+    const metrics = groundArrowMetrics(width, height, arrows.length, clearance, gap)
+    // Lowest the ring may go as the camera tilts: its lowest arrow just clears
+    // what's under it (worked out for this tilt, so it holds while turning).
+    const tilt = groundArrowPose(pos.pitch, height, metrics.bottom).tilt
+    const floor = clearance > 0
+      ? clearance + ringReach(metrics.radius, metrics.icon, tilt) + RING_GAP
+      : Math.max(56, height * 0.1)
+    const pose = groundArrowPose(pos.pitch, height, metrics.bottom, floor)
+    const depth = Math.round(metrics.icon * CHEVRON_ASPECT)
     root.style.bottom = `${pose.bottom}px`
     root.style.setProperty('--vo-ga-icon', `${metrics.icon}px`)
-    root.style.setProperty('--vo-ga-height', `${Math.round(metrics.icon * 0.56)}px`)
-    root.style.setProperty('--vo-ga-hit', `${Math.max(48, metrics.icon + 24)}px`)
+    root.style.setProperty('--vo-ga-height', `${depth}px`)
+    root.style.setProperty('--vo-ga-hit-w', `${metrics.icon}px`)
+    root.style.setProperty('--vo-ga-hit-h', `${Math.max(48, depth + 28)}px`)
     plane.style.transform = `rotateX(${pose.tilt.toFixed(2)}deg)`
     for (const a of arrows) {
-      const rel = angleDiff(a.link.yaw, pos.yaw)
+      const rel = angleDiff(a.drawYaw, pos.yaw)
       const degrees = (rel * 180) / Math.PI
       // Rotate the unchanged chevron with its arm so it always points along
       // the destination direction, exactly like a ground navigation marker.
       a.arm.style.transform = `rotateZ(${degrees.toFixed(2)}deg) translateY(${-metrics.radius}px)`
+      if (a.tag) {
+        // Same projection as the CSS 3D ring: the tag sits just above its
+        // arrow (into the ring for one behind you, so never on the dock).
+        const p = projectRingPoint(metrics.radius * Math.sin(rel), -metrics.radius * Math.cos(rel), pose.tilt)
+        const off = (depth / 2) * p.scale * Math.cos((pose.tilt * Math.PI) / 180) + 4
+        a.tag.style.transform = `translate(-50%, -100%) translate(${p.x.toFixed(1)}px, ${(p.y - off).toFixed(1)}px)`
+      }
     }
     const blocked = opts.isBlocked() || arrows.length === 0
     root.classList.toggle('vo-ga--hidden', blocked)
