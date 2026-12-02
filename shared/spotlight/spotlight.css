@@ -212,6 +212,22 @@
   touch-action: pan-y;
 }
 
+/* Phones, an object wider than the view: the whole of it in a flat strip,
+   cut from the scene's base photo, the rest dimmed and the outline glowing. */
+.vw-spot__strip {
+  position: relative;
+  margin-top: 12px;
+  border-radius: 12px;
+  overflow: hidden;
+  background-repeat: repeat-x;
+  background-color: rgba(255, 255, 255, 0.06);
+  border: 1px solid rgba(255, 255, 255, 0.12);
+}
+.vw-spot__strip svg { position: absolute; inset: 0; overflow: visible; }
+.vw-spot__strip-dim { fill: rgba(3, 7, 13, 0.45); }
+.vw-spot__strip-glow { fill: none; stroke: var(--vw-spot-ink); stroke-width: 6; stroke-opacity: 0.35; stroke-linejoin: round; }
+.vw-spot__strip-line { fill: none; stroke: #ede9fe; stroke-width: 1.5; stroke-linejoin: round; }
+
 /* "Ask about this": the panel's one action. */
 .vw-spot__ask {
   display: flex;

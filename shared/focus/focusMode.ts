@@ -176,8 +176,11 @@ export function startFocus(viewer: any, shapes: SpherePoint[][], opts: FocusOpti
     // The furthest legal views to each side, at the current zoom.
     const left = clampToBox({ yaw: box.centerYaw + box.minYaw, pitch: start.pitch }, box, fv.h, fv.v)
     const right = clampToBox({ yaw: box.centerYaw + box.maxYaw, pitch: start.pitch }, box, fv.h, fv.v)
+    // Phones show a narrow slice, so the glide is slower there: time to take
+    // in each part of the object as it passes.
+    const narrow = (viewer.state?.size?.width ?? 1000) < 640
     const legMs = (a: SpherePoint, b: SpherePoint) =>
-      Math.round(Math.min(2200, Math.max(700, Math.abs(wrapAngle(b.yaw - a.yaw)) * (180 / Math.PI) * 22)))
+      Math.round(Math.min(narrow ? 3200 : 2200, Math.max(narrow ? 1000 : 700, Math.abs(wrapAngle(b.yaw - a.yaw)) * (180 / Math.PI) * (narrow ? 32 : 22))))
     let at: SpherePoint = start
     for (const to of [left, right, start]) {
       if (released) return false

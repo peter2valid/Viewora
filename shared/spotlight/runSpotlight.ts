@@ -69,7 +69,7 @@ const SHEET_GAP = 12
 /** The line from the object to the panel (off: the panel sits beside the object). */
 const SHOW_LEADER = false
 
-function panelHeight(obj: SpotlightObject, panelW: number, ask: boolean): number {
+function panelHeight(obj: SpotlightObject, panelW: number, ask: boolean, strip = false): number {
   const cpl = (px: number) => Math.max(8, Math.floor((panelW - 38) / px))
   const rows = (t: string, px: number) => Math.max(1, Math.ceil(t.length / cpl(px)))
   // Without a tag the title shares the head row with the close button.
@@ -77,9 +77,85 @@ function panelHeight(obj: SpotlightObject, panelW: number, ask: boolean): number
   return 34 + (obj.label ? 34 : 0) + titleRows * 26 + 8
     + obj.lines.reduce((n, l) => n + rows(l, 7.1) * 21 + 4, 0)
     + (ask ? 58 : 0)
+    + (strip ? STRIP_H + STRIP_GAP : 0)
 }
 
 const sheetWidth = (w: number) => Math.min(w - SHEET_GAP * 2, 480)
+
+/** Phones: the overview strip's height and the gap over it. */
+const STRIP_H = 92
+const STRIP_GAP = 12
+
+/** The object's extent round its centre: yaw unwrapped, relative to obj.yaw. */
+function objectSpan(obj: SpotlightObject) {
+  let yMin = 0, yMax = 0, pMin = Infinity, pMax = -Infinity
+  for (const [yaw, pitch] of obj.polygon) {
+    const dy = Math.atan2(Math.sin(yaw - obj.yaw), Math.cos(yaw - obj.yaw))
+    yMin = Math.min(yMin, dy); yMax = Math.max(yMax, dy)
+    pMin = Math.min(pMin, pitch); pMax = Math.max(pMax, pitch)
+  }
+  return { yMin, yMax, pMin, pMax }
+}
+
+/**
+ * Wider than the view can show even at its widest zoom (a phone held upright
+ * shows under 50° across): the sheet then carries the whole-object strip.
+ */
+function overflowsWidth(viewer: any, obj: SpotlightObject, w: number, h: number): boolean {
+  const maxFov: number = viewer.config?.maxFov
+  if (!w || !h || !Number.isFinite(maxFov) || !obj.polygon?.length) return false
+  const { yMin, yMax } = objectSpan(obj)
+  const halfH = Math.atan(Math.tan((maxFov * Math.PI) / 360) * (w / h))
+  return Math.max(-yMin, yMax) > halfH * 0.95
+}
+
+/**
+ * Phones: the whole object in one flat strip, cut from the scene's base photo
+ * (already loaded for the viewer, so no download) with its outline drawn on.
+ * An equirectangular crop at one scale both ways: near the horizon it reads
+ * as a normal photo. Yaw 0 is the photo's centre (no sphere correction here).
+ */
+function overviewStrip(obj: SpotlightObject, src: string, stripW: number): HTMLElement | null {
+  if (!src || !obj.polygon?.length || stripW < 80) return null
+  const { yMin, yMax, pMin, pMax } = objectSpan(obj)
+  const HALF_PI = Math.PI / 2
+  const margin = (yMax - yMin) * 0.08 + 0.02
+  let a0 = yMin - margin
+  let spanY = (yMax - yMin) + margin * 2
+  let spanP = spanY * (STRIP_H / stripW)
+  // A tall object: widen the crop so its whole height fits too.
+  if (spanP < (pMax - pMin) * 1.15) {
+    spanP = (pMax - pMin) * 1.15
+    spanY = spanP * (stripW / STRIP_H)
+    a0 = (yMin + yMax) / 2 - spanY / 2
+  }
+  spanP = Math.min(spanP, Math.PI)
+  let top = (pMin + pMax) / 2 + spanP / 2
+  if (top > HALF_PI) top = HALF_PI
+  if (top - spanP < -HALF_PI) top = -HALF_PI + spanP
+  const k = stripW / spanY // px per radian, both ways
+  const imgW = 2 * Math.PI * k
+  const left = (obj.yaw + a0 + Math.PI) * k
+  const el = document.createElement('div')
+  el.className = 'vw-spot__strip'
+  el.style.height = `${STRIP_H}px`
+  el.style.backgroundImage = `url("${src.replace(/"/g, '%22')}")`
+  el.style.backgroundSize = `${fmt(imgW)}px ${fmt(Math.PI * k)}px`
+  el.style.backgroundPosition = `${fmt(-(((left % imgW) + imgW) % imgW))}px ${fmt(-(HALF_PI - top) * k)}px`
+  const pts = obj.polygon.map(([yaw, pitch]) => ({
+    x: (Math.atan2(Math.sin(yaw - obj.yaw), Math.cos(yaw - obj.yaw)) - a0) * k,
+    y: (top - pitch) * k,
+  }))
+  const art = svg('svg', { width: stripW, height: STRIP_H, viewBox: `0 0 ${stripW} ${STRIP_H}`, 'aria-hidden': 'true' })
+  const d = smoothClosedD(pts, 0, 0)
+  art.appendChild(svg('path', { d: `M0 0H${stripW}V${STRIP_H}H0Z` + d, 'fill-rule': 'evenodd', class: 'vw-spot__strip-dim' }))
+  art.appendChild(svg('path', { d, class: 'vw-spot__strip-glow' }))
+  art.appendChild(svg('path', { d, class: 'vw-spot__strip-line' }))
+  el.appendChild(art)
+  el.setAttribute('role', 'img')
+  el.setAttribute('aria-label', SPOT_TEXT.overview(obj.title))
+  return el
+}
 
 /**
  * The pitch to aim at so obj sits in the middle of the view above a covered
@@ -287,8 +363,10 @@ export function runSpotlight(viewer: any, obj: SpotlightObject, opts: RunOptions
   const w0: number = size0?.width || container.clientWidth || 0
   const h0: number = size0?.height || container.clientHeight || 0
   const sheet0 = w0 > 0 && w0 < SHEET_MAX_W
+  // Too wide for the phone's view: the sheet shows the whole object in a strip.
+  const stripSrc: string = sheet0 && overflowsWidth(viewer, obj, w0, h0) ? (viewer.config?.panorama?.baseUrl || '') : ''
   const frameInset = sheet0
-    ? inset + SHEET_GAP + Math.min(Math.round(h0 * SHEET_MAX_SHARE), panelHeight(obj, sheetWidth(w0), !!opts.ask)) + 8
+    ? inset + SHEET_GAP + Math.min(Math.round(h0 * SHEET_MAX_SHARE), panelHeight(obj, sheetWidth(w0), !!opts.ask, !!stripSrc)) + 8
     : inset
   const zoomTo = fitZoom(viewer, obj, frameInset, sheet0)
   const to = { yaw: obj.yaw, pitch: framedPitch(viewer, obj, frameInset, zoomTo) }
@@ -465,6 +543,12 @@ export function runSpotlight(viewer: any, obj: SpotlightObject, opts: RunOptions
       head.append(title.el, close)
       panel.append(head, sr, ...lines.map(l => l.el))
     }
+    // Phones, an object wider than the view: the whole of it at a glance.
+    let hasStrip = false
+    if (useSheet && stripSrc) {
+      const strip = overviewStrip(obj, stripSrc, sheetWidth(w) - 34)
+      if (strip) { panel.append(strip); hasStrip = true }
+    }
     // "Ask about this": not typed, it's there with the panel.
     if (opts.ask) {
       const ask = document.createElement('button')
@@ -481,7 +565,7 @@ export function runSpotlight(viewer: any, obj: SpotlightObject, opts: RunOptions
     const panelW = useSheet ? sheetWidth(w) : Math.min(320, w - 32)
     wrapEl.style.width = `${panelW}px`
     wrapEl.appendChild(panel)
-    const ph = panelHeight(obj, panelW, !!opts.ask)
+    const ph = panelHeight(obj, panelW, !!opts.ask, hasStrip)
 
     const clamp = (v: number, a: number, b: number) => Math.max(a, Math.min(b, v))
     let px: number; let py: number

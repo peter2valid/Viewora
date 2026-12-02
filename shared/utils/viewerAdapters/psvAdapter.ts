@@ -1126,6 +1126,13 @@ function useDevicePixelsForTileLevels(viewer: any): void {
   }
 }
 
+/** A phone: touch first, and its short side under 600 CSS px (tablets are wider). */
+function isPhoneScreen(): boolean {
+  if (typeof window === 'undefined') return false
+  const short = Math.min(window.screen?.width || 0, window.screen?.height || 0)
+  return !!window.matchMedia?.('(pointer: coarse)').matches && short > 0 && short < 600
+}
+
 type WideZoom = { value: () => number; step: (amount: number) => void; reset: () => void }
 
 /**
@@ -1135,6 +1142,13 @@ type WideZoom = { value: () => number; step: (amount: number) => void; reset: ()
  * new panorama, in VR, and when code zooms the view (journeys, spotlights).
  */
 function installWideZoom(viewer: any): WideZoom {
+  // Laptops and tablets: off. Their screens already show a wide view, and the
+  // pull-back only bent it (2026-12-02). Phones keep it.
+  if (!isPhoneScreen()) {
+    const off: WideZoom = { value: () => 0, step: () => {}, reset: () => {} }
+    viewer.__wideZoom = off
+    return off
+  }
   let wide = 0
   let gestureUntil = 0
   const apply = (v: number) => {
