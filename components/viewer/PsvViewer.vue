@@ -3170,9 +3170,14 @@ function onRailTouchStart(e: TouchEvent) {
   tooltipFlashTimer = setTimeout(() => btn.classList.remove('tooltip-show'), 1200)
 }
 
-// Re-measure the dock lift whenever the dock or what it would cover changes.
+// Re-measure the dock lift whenever the dock or what it would cover changes,
+// including everything that takes the dock away and brings it back (its v-if:
+// a guided visit, the areas rail, a route guide, the venue map). Without them,
+// "Explore on my own" brought the dock back with the rail still where it was
+// without it, overlapping it until the dock was folded and opened again.
 watch(
-  () => [dockCollapsed.value, chromeHidden.value, dockItems.value.length, dockFloors.value.length, ctaEnabled.value, vtReady.value, floorMapCompact.value, contactCount.value, socialLinks.value.length, compactNavActive.value, floorMapFloors.value.length],
+  () => [dockCollapsed.value, chromeHidden.value, dockItems.value.length, dockFloors.value.length, ctaEnabled.value, vtReady.value, floorMapCompact.value, contactCount.value, socialLinks.value.length, compactNavActive.value, floorMapFloors.value.length,
+    !!routeGuide.value, journeyRunning.value, showAreaRail.value, showVenue.value, floorMapView.value],
   scheduleDockLift,
 )
 
