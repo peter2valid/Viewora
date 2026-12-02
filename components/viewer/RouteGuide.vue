@@ -94,7 +94,7 @@ const props = defineProps<{
 }>()
 
 const emit = defineEmits<{
-  (e: 'walk', sceneId: string, yaw: number): void
+  (e: 'walk', sceneId: string, yaw: number, afterId: string | null): void
   (e: 'rejoin', sceneId: string): void
   (e: 'show-map'): void
   (e: 'change-destination'): void
@@ -236,7 +236,8 @@ watch([index, () => props.transitioning], ([, moving]) => {
 
 function goNext() {
   const id = nextId.value, spot = nextHotspot.value
-  if (id && spot && !props.transitioning) emit('walk', id, spot.yaw)
+  // The stop after it too, so the arrival already faces the way on.
+  if (id && spot && !props.transitioning) emit('walk', id, spot.yaw, path.value[index.value + 2] ?? null)
 }
 
 onBeforeUnmount(() => {

@@ -13,6 +13,16 @@
 //     the same plan: face along the line from this pin to the next.
 //  4. start-view: nothing to go on, so the room's chosen start view is used.
 //
+// Then the arrival turns to the way on ('onward'), so the chevron to take
+// next sits straight ahead, as in Street View:
+//  - a route (guided route, guided visit) names the next room: face its arrow;
+//  - a room with only one arrow besides the one back: face it;
+//  - several: face the one nearest the heading worked out above, if it is
+//    within ONWARD_SNAP of it (a T-junction keeps looking straight on).
+// The compass and plan headings rest on hand-set or measured facings that
+// can be well off (BBS Mall, 2026-12-02: arrows all one-way, Entrance Hallway
+// arrived 105° off its only way on), so a single way on always wins.
+//
 // A room's orientation on the plan is its hand-set facing direction
 // (scenes.north_offset). Rooms without one are measured instead: each arrow
 // sits on the real doorway in the photo and points at a pin on the plan, so
@@ -41,7 +51,7 @@ export interface WalkScene {
   plan_y?: number | null
 }
 export interface WalkPlan { id: string; width?: number | null; height?: number | null }
-export interface WalkLink { type?: string; yaw: number; targetSceneId?: string | null; linkStyle?: string | null }
+export interface WalkLink { type?: string; yaw: number; pitch?: number | null; targetSceneId?: string | null; linkStyle?: string | null }
 
 export interface WalkContext {
   scenes: WalkScene[]
@@ -49,13 +59,15 @@ export interface WalkContext {
   linksByScene: Record<string, WalkLink[]>
 }
 
-export type HeadingSource = 'back-link' | 'compass' | 'plan' | 'start-view'
+export type HeadingSource = 'back-link' | 'compass' | 'plan' | 'start-view' | 'onward'
 
 export interface WalkRoute {
   /** Which way to turn in this room before stepping; null = straight ahead. */
   travelYaw: number | null
   /** Yaw in the next room that faces the same way; null = use its start view. */
   arriveYaw: number | null
+  /** Pitch to arrive at (radians): a little toward the onward arrow when facing one. */
+  arrivePitch: number
   source: HeadingSource
   /** Step length relative to a typical step in this tour (1 = typical). */
   stepScale: number
@@ -85,6 +97,17 @@ function planVector(ctx: WalkContext, a?: WalkScene, b?: WalkScene): { dx: numbe
 const bearingDeg = (v: { dx: number; dy: number }) => (Math.atan2(v.dx, -v.dy) * 180) / Math.PI
 
 const deg = (r: number) => (r * 180) / Math.PI
+
+/** How far from the worked-out heading a way on may be, among several, to turn to it. */
+const ONWARD_SNAP = rad(60)
+
+const angleBetween = (a: number, b: number) => Math.abs(Math.atan2(Math.sin(a - b), Math.cos(a - b)))
+
+/**
+ * Level, like walking. Only an arrow up a stair or ramp tilts the view, by
+ * half, so it stays in sight; arrows on the floor sit below the horizon anyway.
+ */
+const pitchToward = (l: WalkLink) => Math.min(0.35, Math.max(0, Number(l.pitch ?? 0) / 2))
 
 /**
  * Plan bearing (degrees) that the photo's centre faces: the hand-set
@@ -123,9 +146,12 @@ function typicalStep(ctx: WalkContext, byId: Map<string, WalkScene>): number | n
 
 /**
  * Plan a walk from `fromId` to `toId`. `clickedYaw` is the arrow the visitor
- * clicked in this room, when there was one.
+ * clicked in this room, when there was one; `nextId` is the room after
+ * `toId` when a route already knows it.
  */
-export function planWalk(ctx: WalkContext, fromId: string | null, toId: string, clickedYaw?: number | null): WalkRoute {
+export function planWalk(
+  ctx: WalkContext, fromId: string | null, toId: string, clickedYaw?: number | null, nextId?: string | null,
+): WalkRoute {
   const byId = new Map(ctx.scenes.map(s => [s.id, s]))
   const a = fromId ? byId.get(fromId) : undefined
   const b = byId.get(toId)
@@ -146,7 +172,7 @@ export function planWalk(ctx: WalkContext, fromId: string | null, toId: string, 
   const back = fromId ? linkTo(ctx, toId, fromId) : undefined
   if (back?.linkStyle === 'interior') {
     // Leaving a car by an arrow: face the car you just got out of.
-    return { travelYaw: null, arriveYaw: normYaw(back.yaw), source: 'back-link', stepScale: 1, step: false }
+    return { travelYaw: null, arriveYaw: normYaw(back.yaw), arrivePitch: 0, source: 'back-link', stepScale: 1, step: false }
   }
   if (back) {
     arriveYaw = normYaw(back.yaw + Math.PI); source = 'back-link'
@@ -156,11 +182,27 @@ export function planWalk(ctx: WalkContext, fromId: string | null, toId: string, 
     arriveYaw = normYaw(rad(bearing - northB)); source = 'plan'
   }
 
+  // Turn to the way on.
+  let arrivePitch = 0
+  const onward = (ctx.linksByScene[toId] ?? []).filter(l =>
+    l.type === 'scene_link' && !!l.targetSceneId && l.targetSceneId !== fromId && l.targetSceneId !== toId
+    && l.linkStyle !== 'interior' && Number.isFinite(l.yaw))
+  let way: WalkLink | undefined = nextId ? onward.find(l => l.targetSceneId === nextId) : undefined
+  if (!way && fromId && onward.length === 1) way = onward[0]
+  if (!way && arriveYaw !== null) {
+    let best = ONWARD_SNAP
+    for (const l of onward) {
+      const d = angleBetween(normYaw(l.yaw), arriveYaw)
+      if (d <= best) { best = d; way = l }
+    }
+  }
+  if (way) { arriveYaw = normYaw(way.yaw); arrivePitch = pitchToward(way); source = 'onward' }
+
   let stepScale = 1
   if (vec) {
     const typical = typicalStep(ctx, byId)
     if (typical) stepScale = Math.min(1.35, Math.max(0.7, Math.sqrt(Math.hypot(vec.dx, vec.dy) / typical)))
   }
 
-  return { travelYaw, arriveYaw, source, stepScale, step: true }
+  return { travelYaw, arriveYaw, arrivePitch, source, stepScale, step: true }
 }

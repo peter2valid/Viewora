@@ -1109,16 +1109,17 @@ let walkedInto: string | null = null
  * how far to step, and which way to face on arrival so the visitor keeps
  * walking the same way (shared/utils/walkHeading.ts). The start view is used
  * only when the tour has no arrow back and no floor-plan direction to go on.
+ * `afterId`: the room after that one, when a route knows it, to arrive facing it.
  */
-function walkTo(targetId: string, clickedYaw?: number | null) {
+function walkTo(targetId: string, clickedYaw?: number | null, afterId?: string | null) {
   const route = planWalk({
     scenes: tourScenes.value as any[],
     plans: ((props.tour as any)?.floor_plans ?? []) as any[],
     linksByScene: buildAllHotspots() as any,
-  }, vtActiveNodeId.value, targetId, clickedYaw)
+  }, vtActiveNodeId.value, targetId, clickedYaw, afterId)
   const raw = tourScenes.value.find((x: any) => x.id === targetId)
   const arrive = route.arriveYaw !== null
-    ? { yaw: route.arriveYaw, pitch: 0 }
+    ? { yaw: route.arriveYaw, pitch: route.arrivePitch }
     : startViewFor(raw)
   return { towardYaw: route.travelYaw, arrive, stepScale: route.stepScale, step: route.step, previewUrl: previewFor(targetId) }
 }
@@ -1859,8 +1860,8 @@ function startRouteGuide(plan: VenueWalkRoute) {
   routeGuide.value = plan
   openSceneFromVenue(plan.sceneIds[0])
 }
-function onGuideWalk(sceneId: string, yaw: number) {
-  if (vtHandle.value) void walkThroughFloorCursor(vtHandle.value, sceneId, yaw, 'venue-guide')
+function onGuideWalk(sceneId: string, yaw: number, afterId: string | null = null) {
+  if (vtHandle.value) void walkThroughFloorCursor(vtHandle.value, sceneId, yaw, 'venue-guide', afterId)
 }
 /**
  * Back to the map on the same route, from where the visitor now stands —
@@ -2105,7 +2106,7 @@ const journeyApi: JourneyApi = {
       if (vtFocusing.value) dismissInfoCard(h)
       await waitFor(() => !vtTransitioning.value, 4000, stopped)
       const arrow = (buildAllHotspots()[here] ?? []).find(x => x.type === 'scene_link' && x.targetSceneId === next)
-      await walkThroughFloorCursor(h, next, arrow?.yaw ?? null, 'journey')
+      await walkThroughFloorCursor(h, next, arrow?.yaw ?? null, 'journey', path[2] ?? null)
       await waitFor(() => vtActiveNodeId.value === next && !vtTransitioning.value, 10000, stopped)
       await waitFor(() => false, 250, stopped) // a beat in each room, like a step
     }
@@ -3021,14 +3022,14 @@ async function handleMarkerClick(handle: PsvViewerHandle, markerId: string, type
 }
 
 // Same walk as clicking the floor arrow of that link.
-async function walkThroughFloorCursor(handle: PsvViewerHandle, targetSceneId: string, yaw: number | null, via: string) {
+async function walkThroughFloorCursor(handle: PsvViewerHandle, targetSceneId: string, yaw: number | null, via: string, afterId: string | null = null) {
   if (vtTransitioning.value || vtActiveNodeId.value === targetSceneId) return
   vtTransitioning.value = true
   navVia = via
   pendingEntry = null
   walkedInto = targetSceneId
   try {
-    const success = await vtWalkToNode(handle, targetSceneId, walkTo(targetSceneId, yaw))
+    const success = await vtWalkToNode(handle, targetSceneId, walkTo(targetSceneId, yaw, afterId))
     if (!success) { vtTransitioning.value = false; walkedInto = null; navVia = null }
   } catch {
     vtTransitioning.value = false

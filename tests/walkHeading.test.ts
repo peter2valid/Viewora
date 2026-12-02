@@ -101,7 +101,8 @@ test('a room with no facing direction set is measured from its arrows and pins',
       { id: 'C', floor_plan_id: 'f', plan_x: 0.9, plan_y: 0.5 },
     ],
     plans: [{ id: 'f', width: 1000, height: 1000 }],
-    linksByScene: { A: [link(0, 'B')], B: [link(30, 'C')] },
+    // E isn't on the plan; with two ways on, neither near straight ahead, B keeps the measured heading.
+    linksByScene: { A: [link(0, 'B')], B: [link(30, 'C'), link(120, 'E')] },
   }
   // Walking up the plan (bearing 0°) into B means yaw -60° = 300° there.
   const r = planWalk(ctx, 'A', 'B', deg(0))
@@ -122,4 +123,44 @@ test('stepping out of a car by an arrow faces the car, with no step', () => {
   close(r.arriveYaw, 75)
   assert.equal(r.step, false)
   assert.equal(planWalk(ctx, 'showroom', 'seat', deg(75)).step, true)
+})
+
+test('arrives facing the only way on, even when the compass says otherwise', () => {
+  // BBS Mall Entrance Hallway: one-way arrows, compass put the arrival 105° off its way on.
+  const ctx: WalkContext = {
+    scenes: [{ id: 'A', north_offset: 119 }, { id: 'B', north_offset: -135 }, { id: 'C' }],
+    plans: [],
+    linksByScene: { A: [link(31, 'B')], B: [link(180, 'C')] },
+  }
+  const r = planWalk(ctx, 'A', 'B', deg(31))
+  close(r.arriveYaw, 180)
+  assert.equal(r.source, 'onward')
+  assert.equal(r.arrivePitch, 0)
+})
+
+test('with several ways on, turns to the one nearest straight ahead, but not round a junction', () => {
+  const ctx: WalkContext = {
+    scenes: [{ id: 'A' }, { id: 'B' }, { id: 'C' }, { id: 'D' }],
+    plans: [],
+    // Straight ahead in B (away from the arrow back) is 170°.
+    linksByScene: { A: [link(40, 'B')], B: [link(350, 'A'), link(200, 'C'), link(260, 'D')] },
+  }
+  close(planWalk(ctx, 'A', 'B', deg(40)).arriveYaw, 200)
+  // A T-junction: both ways on 90° off straight ahead, so keep looking straight.
+  const t: WalkContext = { ...ctx, linksByScene: { ...ctx.linksByScene, B: [link(350, 'A'), link(80, 'C'), link(260, 'D')] } }
+  const r = planWalk(t, 'A', 'B', deg(40))
+  close(r.arriveYaw, 170)
+  assert.equal(r.source, 'back-link')
+})
+
+test('a route that knows the next room faces its arrow, and tilts up a stair', () => {
+  const ctx: WalkContext = {
+    scenes: [{ id: 'A' }, { id: 'B' }, { id: 'C' }, { id: 'D' }],
+    plans: [],
+    linksByScene: { A: [link(40, 'B')], B: [link(350, 'A'), link(200, 'C'), { ...link(60, 'D'), pitch: 0.4 }] },
+  }
+  const r = planWalk(ctx, 'A', 'B', deg(40), 'D')
+  close(r.arriveYaw, 60)
+  assert.equal(r.source, 'onward')
+  assert.equal(r.arrivePitch, 0.2)
 })
