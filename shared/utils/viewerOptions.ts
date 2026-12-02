@@ -8,6 +8,8 @@ export interface ViewerOptions {
   dock?: DockStart
   /** The scene the tour opens on. Absent (or deleted since): the first scene. */
   start_scene_id?: string | null
+  /** Scenes for guided visits only: left out when a visitor explores on their own. */
+  guided_only_scene_ids?: string[]
 }
 
 export function viewerOptionsOf(tourOrSpace: any): ViewerOptions {
@@ -38,4 +40,29 @@ export function startSceneId(tourOrSpace: any, sceneIds: string[]): string | nul
  */
 export function hasOwnStartView(scene: { initial_yaw?: number | null; initial_pitch?: number | null } | null | undefined): boolean {
   return !!(Number(scene?.initial_yaw ?? 0) || Number(scene?.initial_pitch ?? 0))
+}
+
+/**
+ * Scenes kept for guided visits (people at work, a process): the visit walks
+ * through them, but exploring visitors never see them. Only ids of scenes that
+ * still exist; and never every scene, or there'd be nothing left to explore.
+ */
+export function guidedOnlySceneIds(tourOrSpace: any, sceneIds: string[]): Set<string> {
+  const list = viewerOptionsOf(tourOrSpace).guided_only_scene_ids
+  if (!Array.isArray(list) || !list.length) return new Set()
+  const exists = new Set(sceneIds)
+  const ids = new Set(list.filter(id => exists.has(id)))
+  return ids.size >= exists.size ? new Set() : ids
+}
+
+/** Each scene's hotspots without the links into guided-only scenes (what explorers see). */
+export function withoutLinksInto<T extends { type?: string; targetSceneId?: string | null }>(
+  byScene: Record<string, T[]>, hidden: Set<string>,
+): Record<string, T[]> {
+  if (!hidden.size) return byScene
+  const out: Record<string, T[]> = {}
+  for (const [id, list] of Object.entries(byScene)) {
+    out[id] = list.filter(h => !(h.type === 'scene_link' && h.targetSceneId && hidden.has(h.targetSceneId)))
+  }
+  return out
 }

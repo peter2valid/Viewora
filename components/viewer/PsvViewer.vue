@@ -886,7 +886,7 @@ import {
 } from '~/shared/utils/viewerAdapters/floorPlanMap'
 import { attachFloorCursor, type FloorCursorController } from '~/shared/utils/viewerAdapters/floorCursor'
 import { attachGroundArrows, type GroundArrowsController } from '~/shared/utils/viewerAdapters/groundArrows'
-import { dockStartsOpen, hasOwnStartView, startSceneId } from '~/shared/utils/viewerOptions'
+import { dockStartsOpen, guidedOnlySceneIds, hasOwnStartView, startSceneId, withoutLinksInto } from '~/shared/utils/viewerOptions'
 import { attachSpotlights, setSpotlightUrls, spotlightWeakDevice, type SpotlightController, type SpotlightObject } from '~/shared/spotlight'
 import { SPOT_TEXT } from '~/shared/spotlight/strings'
 import { resolveNadirCover } from '~/shared/utils/viewerAdapters/nadirCover'
@@ -1129,7 +1129,7 @@ function walkTo(targetId: string, clickedYaw?: number | null, afterId?: string |
   const route = planWalk({
     scenes: tourScenes.value as any[],
     plans: ((props.tour as any)?.floor_plans ?? []) as any[],
-    linksByScene: buildAllHotspots() as any,
+    linksByScene: (journeyRunning.value ? buildAllHotspots() : explorerHotspots()) as any,
   }, vtActiveNodeId.value, targetId, clickedYaw, afterId)
   const raw = tourScenes.value.find((x: any) => x.id === targetId)
   // A direction the owner set for this scene ("Start facing here") wins on every
@@ -1291,8 +1291,20 @@ const tourScenes = computed<any[]>(() => {
     return String(a.id || '').localeCompare(String(b.id || ''))
   })
 })
-const sceneCount = computed(() => tourScenes.value.length)
-const floorMapFloors = computed(() => buildFloorMapFloors((props.tour as any)?.floor_plans, tourScenes.value))
+// Scenes kept for guided visits (Tour Settings → "Guided visits only"): a visit
+// walks through them; visitors exploring on their own never see them (no dock
+// card, map dot, arrow or link, and the tour never opens on one). The editor's
+// preview shows everything.
+const guidedOnly = computed(() => props.journeyPreview
+  ? new Set<string>()
+  : guidedOnlySceneIds(props.tour, tourScenes.value.map((s: any) => s.id)))
+const exploreScenes = computed<any[]>(() => tourScenes.value.filter((s: any) => !guidedOnly.value.has(s.id)))
+/** Hotspots as explorers see them: no links into guided-only scenes. */
+function explorerHotspots(): Record<string, Hotspot[]> {
+  return withoutLinksInto(buildAllHotspots(), guidedOnly.value)
+}
+const sceneCount = computed(() => exploreScenes.value.length)
+const floorMapFloors = computed(() => buildFloorMapFloors((props.tour as any)?.floor_plans, exploreScenes.value))
 /**
  * The floor-plan minimap (bottom left) and "Find a shop" are two ways of
  * finding your way around, so never both: a venue with a shop directory gets
@@ -1335,7 +1347,7 @@ const folderOf = computed(() => sceneFolders(tourScenes.value as any[], interior
 
 // Scenes as groupable entries — `group` is the scene's category, if any.
 const groupableScenes = computed<GroupableScene[]>(() =>
-  tourScenes.value.map((s: any, idx: number) => ({
+  exploreScenes.value.map((s: any, idx: number) => ({
     id: s.id,
     label: s.name || `Scene ${idx + 1}`,
     group: folderOf.value[s.id] ?? null,
@@ -1994,6 +2006,15 @@ function endJourney() {
   journeyOn.value = false
   journeyState.value = 'intro'
   viewerCommand.value = null
+  leaveGuidedOnlyScene()
+}
+/** Not left standing in a guided-only scene once the visit is over: go to where explorers start. */
+function leaveGuidedOnlyScene() {
+  const here = vtActiveNodeId.value
+  if (!here || !guidedOnly.value.has(here) || !vtHandle.value) return
+  const to = startSceneId(props.tour, exploreScenes.value.map((s: any) => s.id))
+  if (!to || to === here) return
+  void vtGoToNode(vtHandle.value, to)
 }
 
 // ── Areas (left list) and directions ──
@@ -2380,7 +2401,7 @@ onUnmounted(endSpotPlacing)
 // First room's photo, tiny (≈4 KB, instant) and medium (≈15–40 KB) — both
 // rendered blurred, so the low resolution never shows. Server-rendered with
 // the page; a preload hint starts the tiny one before any JS runs.
-const introScene = computed(() => tourScenes.value[0] ?? null)
+const introScene = computed(() => exploreScenes.value[0] ?? tourScenes.value[0] ?? null)
 const introSrc = computed(() => introScene.value?.thumbnail_url || props.tour?.space?.cover_image_url || '')
 const introLo = computed(() => {
   if (!introSrc.value) return ''
@@ -2700,7 +2721,9 @@ async function initVT() {
   }, 60)
 
   const mappedScenes = tourScenes.value.map(mapRawScene)
-  const hotspotsByScene = buildAllHotspots()
+  // Every scene is loaded (a visit goes everywhere); only the links into
+  // guided-only scenes are left out, so explorers see no way in.
+  const hotspotsByScene = explorerHotspots()
 
   // ── Scene memory — restore from URL hash if present ─────────────────────
   // When a viewer is refreshed or the link is shared with #scene=<id>,
@@ -2708,11 +2731,11 @@ async function initVT() {
   const hashSceneId = typeof window !== 'undefined'
     ? (window.location.hash.match(/#scene=([^&]+)/)?.[1] ?? '')
     : ''
-  const validHashScene = hashSceneId && tourScenes.value.some(s => s.id === hashSceneId)
+  const validHashScene = hashSceneId && exploreScenes.value.some(s => s.id === hashSceneId)
     ? hashSceneId
     : ''
   // A shared #scene= link wins; else the scene the owner chose in Tour Settings; else the first.
-  const startNodeId = validHashScene || (startSceneId(props.tour, tourScenes.value.map((s: any) => s.id)) ?? '')
+  const startNodeId = validHashScene || (startSceneId(props.tour, exploreScenes.value.map((s: any) => s.id)) ?? '')
   const autoRotate = props.tour?.space?.property_360_settings?.[0]?.auto_rotate_enabled ?? false
   floorMapCompact.value = window.matchMedia('(max-width: 640px)').matches
 
@@ -2875,7 +2898,7 @@ async function initVT() {
         floorMapCtl.value = null
       }
     }
-    const allHS = buildAllHotspots()
+    const allHS = explorerHotspots()
     const floorNav = floorNavEnabled()
     const isFloorLink = (h: Hotspot) => h.type === 'scene_link' && !!h.targetSceneId && !isInteriorLink(h) && (floorNav || isFloorIcon(h.icon))
     if (Object.values(allHS).some(list => list.some(isFloorLink))) {
@@ -3609,7 +3632,7 @@ let vrAimSince = 0
 let vrLast = 0
 
 const vrDoorSource = computed(() => {
-  const list = (buildAllHotspots()[vtActiveNodeId.value] ?? [])
+  const list = (explorerHotspots()[vtActiveNodeId.value] ?? [])
     .filter(h => h.type === 'scene_link' && h.targetSceneId && Number.isFinite(h.yaw) && Number.isFinite(h.pitch))
   return list.map(h => ({
     id: h.id,
@@ -3691,15 +3714,16 @@ function scheduleNextAutoplayScene() {
   if (autoplayTimer) clearTimeout(autoplayTimer)
   autoplayTimer = setTimeout(async () => {
     if (!autoplaying.value || !vtHandle.value) return
-    const idx = tourScenes.value.findIndex((s: any) => s.id === vtActiveNodeId.value)
-    const isLast = idx === tourScenes.value.length - 1
+    const list = exploreScenes.value
+    const idx = list.findIndex((s: any) => s.id === vtActiveNodeId.value)
+    const isLast = idx === list.length - 1
     if (isLast) {
       autoplaying.value = false
       if (autoplayTimer) { clearTimeout(autoplayTimer); autoplayTimer = null }
       showPostTourModal.value = true
       return
     }
-    const next = tourScenes.value[idx + 1]
+    const next = list[idx + 1] // idx -1 (a guided-only scene): the first
     if (!next) return
     vtTransitioning.value = true
     navVia = 'autoplay'

@@ -37,3 +37,22 @@ test('a scene has its own direction only once one is saved', () => {
   assert.equal(hasOwnStartView({ initial_yaw: 0, initial_pitch: 0 }), false)
   assert.equal(hasOwnStartView({}), false)
 })
+
+test('guided-only scenes: only existing ones, and never all of them', async () => {
+  const { guidedOnlySceneIds } = await import('../shared/utils/viewerOptions.ts')
+  const tour = (ids: string[]) => ({ space: { property_360_settings: [{ viewer_options: { guided_only_scene_ids: ids } }] } })
+  assert.deepEqual([...guidedOnlySceneIds(tour(['b', 'gone']), ['a', 'b', 'c'])], ['b'])
+  assert.equal(guidedOnlySceneIds(tour(['a', 'b']), ['a', 'b']).size, 0)
+  assert.equal(guidedOnlySceneIds({}, ['a']).size, 0)
+})
+
+test('explorers get no links into guided-only scenes; other hotspots stay', async () => {
+  const { withoutLinksInto } = await import('../shared/utils/viewerOptions.ts')
+  const by = { a: [
+    { id: '1', type: 'scene_link', targetSceneId: 'furnace' },
+    { id: '2', type: 'scene_link', targetSceneId: 'yard' },
+    { id: '3', type: 'info', targetSceneId: null },
+  ] }
+  assert.deepEqual(withoutLinksInto(by, new Set(['furnace'])).a.map(h => h.id), ['2', '3'])
+  assert.equal(withoutLinksInto(by, new Set()), by)
+})
