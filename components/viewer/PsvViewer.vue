@@ -771,11 +771,11 @@
     />
     <!-- Exploring on their own: one tap back to the guided layout -->
     <button
-      v-if="exploring && areas.length && hasTourData && vtReady && !chromeHidden && !props.hideOwnChrome && !showVenue && !routeGuide"
+      v-if="(exploring || areas.length === 1) && areas.length && hasTourData && vtReady && !chromeHidden && !props.hideOwnChrome && !showVenue && !routeGuide && !journeyRunning"
       ref="guidedBackEl"
       type="button" class="guided-back" :style="guidedBackTop !== null ? { top: `${guidedBackTop}px` } : undefined" @click.stop="openVisits"
     >
-      <svg width="15" height="15" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M8 5v14l11-7z"/></svg>
+      <svg width="12" height="12" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M8 5v14l11-7z"/></svg>
       Guided visit
     </button>
 
@@ -2038,7 +2038,9 @@ function onPhotoViewed(i: number) {
 // Anything that takes over the screen (VR, a journey, the maps) closes the photos.
 watch(() => showPhotos.value && !showPhotoSwitch.value && !chromeHidden.value, (stray) => { if (stray) setPhotosOpen(false) })
 
-const showAreaRail = computed(() => areas.value.length > 0 && hasTourData.value && vtReady.value
+// One area: the list would only repeat the guided visit, so the usual tour shows
+// with a single "Guided visit" pill instead. Two or more: the list.
+const showAreaRail = computed(() => areas.value.length > 1 && hasTourData.value && vtReady.value
   && !exploring.value && !showVenue.value && !routeGuide.value && !chromeHidden.value && !props.hideOwnChrome)
 // Phones: "Guided visit" sits level with the page's brand heading, which wraps clear of it.
 const guidedBackEl = ref<HTMLElement | null>(null)
@@ -4759,12 +4761,20 @@ watch(() => vtTransitioning.value, (loading) => {
    where the "Areas" button sits on phones in guided mode). */
 .guided-back {
   position: absolute; z-index: 47; top: calc(12px + env(safe-area-inset-top, 0px)); right: 12px;
-  display: inline-flex; align-items: center; gap: 7px; height: 40px; padding: 0 16px;
-  border: 0; border-radius: 999px; background: #e11d48; color: #fff;
-  font: inherit; font-size: 14px; font-weight: 800; cursor: pointer;
-  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.3);
+  display: inline-flex; align-items: center; gap: 8px; height: 40px; padding: 0 16px 0 5px;
+  border: 1px solid rgba(255, 255, 255, 0.18); border-radius: 999px;
+  background: rgba(22, 24, 30, 0.42); color: #fff;
+  backdrop-filter: blur(22px) saturate(170%); -webkit-backdrop-filter: blur(22px) saturate(170%);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.14), 0 4px 16px rgba(0, 0, 0, 0.18);
+  font: inherit; font-size: 14px; font-weight: 700; letter-spacing: -0.01em; cursor: pointer;
+  transition: background 140ms ease, transform 100ms ease;
 }
-.guided-back:hover { background: #be123c; }
+.guided-back svg { box-sizing: content-box; padding: 7px; border-radius: 50%; background: #fff; color: #111; }
+.guided-back:hover { background: rgba(22, 24, 30, 0.58); }
+.guided-back:active { transform: scale(0.97); }
+.guided-back:focus-visible { outline: 2px solid #fff; outline-offset: 2px; }
+@supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) { .guided-back { background: rgba(22, 24, 30, 0.86); } }
+@media (prefers-reduced-motion: reduce) { .guided-back { transition: none; } .guided-back:active { transform: none; } }
 /* Phones: the tour's brand card can reach the right half; sit just below it. */
 @media (max-width: 600px) { .guided-back { top: calc(92px + env(safe-area-inset-top, 0px)); height: 38px; padding: 0 14px; } }
 

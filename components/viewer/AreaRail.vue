@@ -21,7 +21,7 @@
     id="area-rail-list"
     class="ar"
     :class="{ 'ar--drawer': compact }"
-    aria-label="Areas of the hospital"
+    aria-label="Areas"
     @click.stop
     @pointerdown.stop
     @wheel.stop
@@ -34,7 +34,7 @@
     <div class="ar-actions">
       <button v-if="hasVisits" type="button" class="ar-action" @click="pick('visits')">
         <svg width="15" height="15" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M8 5v14l11-7z"/></svg>
-        Guided visits
+        <span>Guided visits</span>
       </button>
       <button
         v-if="areas.length > 1"
@@ -45,12 +45,12 @@
         @click="toggleRoute"
       >
         <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 11l18-8-8 18-2-8z"/></svg>
-        Directions
+        <span>Directions</span>
       </button>
       <!-- Always there: leave the guided layout for the usual tour, at any point -->
-      <button type="button" class="ar-action" @click="pick('explore')">
+      <button type="button" class="ar-action" aria-label="Explore on my own" title="Explore on my own" @click="pick('explore')">
         <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M15.5 8.5l-2 5-5 2 2-5z"/></svg>
-        Explore on my own
+        <span>{{ compact ? 'Explore on my own' : 'Explore' }}</span>
       </button>
     </div>
 
@@ -196,46 +196,62 @@ function go() {
 </script>
 
 <style scoped>
+/* iOS-style material: a frosted panel over the photo, a hairline light edge,
+   no heavy shadow. A solid panel where blur isn't supported. */
 .ar {
+  --ar-glass: rgba(22, 24, 30, 0.40);
   position: absolute; z-index: 47; top: 12px; left: 12px; max-height: calc(100% - 24px);
-  width: 148px; display: flex; flex-direction: column; gap: 8px; padding: 10px 8px;
-  border-radius: 16px; background: rgba(12, 14, 20, 0.62); color: #fff;
-  backdrop-filter: blur(10px); -webkit-backdrop-filter: blur(10px);
-  box-shadow: 0 8px 28px rgba(0, 0, 0, 0.25);
-  font-family: inherit;
+  width: 124px; display: flex; flex-direction: column; gap: 8px; padding: 10px 8px 8px;
+  border: 1px solid rgba(255, 255, 255, 0.16); border-radius: 22px;
+  background: var(--ar-glass); color: #fff;
+  backdrop-filter: blur(24px) saturate(170%); -webkit-backdrop-filter: blur(24px) saturate(170%);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.14), 0 6px 20px rgba(0, 0, 0, 0.16);
+  font-family: inherit; letter-spacing: -0.01em;
 }
 .ar--drawer {
-  z-index: 60; top: 0; left: auto; right: 0; bottom: 0; max-height: none; width: min(300px, 82vw); border-radius: 18px 0 0 18px;
-  padding: calc(14px + env(safe-area-inset-top, 0px)) 12px calc(14px + env(safe-area-inset-bottom, 0px));
-  background: rgba(12, 14, 20, 0.92);
+  --ar-glass: rgba(22, 24, 30, 0.62);
+  z-index: 60; top: 8px; left: auto; right: 8px; bottom: 8px; max-height: none; width: min(300px, 82vw); border-radius: 26px;
+  padding: calc(14px + env(safe-area-inset-top, 0px)) 12px calc(12px + env(safe-area-inset-bottom, 0px));
 }
-.ar-scrim { position: absolute; inset: 0; z-index: 59; background: rgba(0, 0, 0, 0.35); }
+.ar-scrim { position: absolute; inset: 0; z-index: 59; background: rgba(0, 0, 0, 0.28); }
 .ar-open {
   /* Top right: the tour's brand card is top left. */
+  --ar-glass: rgba(22, 24, 30, 0.42);
   position: absolute; z-index: 47; top: calc(12px + env(safe-area-inset-top, 0px)); right: 12px;
-  display: inline-flex; align-items: center; gap: 6px; height: 38px; padding: 0 14px;
-  border: 0; border-radius: 999px; background: rgba(12, 14, 20, 0.72); color: #fff;
-  font: inherit; font-size: 14px; font-weight: 700; cursor: pointer;
-  backdrop-filter: blur(10px); -webkit-backdrop-filter: blur(10px);
+  display: inline-flex; align-items: center; gap: 7px; height: 40px; padding: 0 16px;
+  border: 1px solid rgba(255, 255, 255, 0.18); border-radius: 999px; background: var(--ar-glass); color: #fff;
+  font: inherit; font-size: 14px; font-weight: 700; letter-spacing: -0.01em; cursor: pointer;
+  backdrop-filter: blur(22px) saturate(170%); -webkit-backdrop-filter: blur(22px) saturate(170%);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.14), 0 4px 16px rgba(0, 0, 0, 0.18);
+}
+@supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
+  .ar, .ar--drawer, .ar-open { --ar-glass: rgba(22, 24, 30, 0.88); }
 }
 
-.ar-head { display: flex; align-items: center; justify-content: space-between; padding: 0 4px; }
-.ar-head__title { font-size: 11px; font-weight: 800; letter-spacing: 0.08em; text-transform: uppercase; color: rgba(255, 255, 255, 0.7); }
-.ar-close { width: 32px; height: 32px; border: 0; border-radius: 10px; background: rgba(255, 255, 255, 0.1); color: #fff; font-size: 22px; line-height: 1; cursor: pointer; }
+.ar-head { display: flex; align-items: center; justify-content: space-between; padding: 0 6px; }
+.ar-head__title { font-size: 11px; font-weight: 600; letter-spacing: 0.06em; text-transform: uppercase; color: rgba(255, 255, 255, 0.55); }
+.ar-close { display: grid; place-items: center; width: 32px; height: 32px; border: 0; border-radius: 50%; background: rgba(255, 255, 255, 0.12); color: #fff; font-size: 20px; line-height: 1; cursor: pointer; }
 
-.ar-actions { display: grid; gap: 6px; }
+.ar-actions { display: grid; gap: 4px; }
 .ar-action {
-  display: flex; align-items: center; gap: 7px; width: 100%; min-height: 36px; padding: 6px 10px;
-  border: 0; border-radius: 10px; background: rgba(255, 255, 255, 0.12); color: #fff;
-  font: inherit; font-size: 13px; font-weight: 700; text-align: left; cursor: pointer;
+  display: flex; align-items: center; gap: 8px; width: 100%; min-height: 36px; padding: 4px 10px 4px 4px;
+  border: 0; border-radius: 999px; background: rgba(255, 255, 255, 0.10); color: #fff;
+  font: inherit; font-size: 13px; font-weight: 600; text-align: left; cursor: pointer;
+  transition: background 140ms ease, transform 100ms ease;
 }
-.ar-action:hover, .ar-action.is-on { background: #fff; color: #111827; }
+.ar-action span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ar-action svg { flex-shrink: 0; box-sizing: content-box; padding: 7px; width: 12px; height: 12px; border-radius: 50%; background: rgba(255, 255, 255, 0.16); }
+.ar-action:first-child svg { background: #fff; color: #111; }
+.ar-action:hover { background: rgba(255, 255, 255, 0.18); }
+.ar-action.is-on { background: #fff; color: #111; }
+.ar-action.is-on svg { background: rgba(0, 0, 0, 0.08); }
+.ar-action:active, .ar-item:active { transform: scale(0.97); }
 
-.ar-route { flex-shrink: 0; display: grid; gap: 8px; padding: 10px 8px; border-radius: 12px; background: rgba(255, 255, 255, 0.08); }
-.ar-field { display: grid; gap: 3px; font-size: 11px; font-weight: 700; color: rgba(255, 255, 255, 0.7); }
+.ar-route { flex-shrink: 0; display: grid; gap: 8px; padding: 10px 8px; border-radius: 16px; background: rgba(255, 255, 255, 0.08); }
+.ar-field { display: grid; gap: 3px; font-size: 11px; font-weight: 600; color: rgba(255, 255, 255, 0.6); }
 .ar-pick {
   display: flex; align-items: center; justify-content: space-between; gap: 6px; width: 100%; min-height: 34px;
-  padding: 6px 8px; border: 0; border-radius: 8px; background: #fff; color: #111827;
+  padding: 6px 10px; border: 0; border-radius: 10px; background: rgba(255, 255, 255, 0.92); color: #111;
   font: inherit; font-size: 13px; font-weight: 600; line-height: 1.25; text-align: left; cursor: pointer;
 }
 .ar-pick__text { min-width: 0; overflow-wrap: anywhere; }
@@ -243,45 +259,58 @@ function go() {
 .ar-pick svg { flex-shrink: 0; transition: transform 0.15s; }
 .ar-pick.is-open svg { transform: rotate(180deg); }
 .ar-opts {
-  list-style: none; margin: 4px 0 0; padding: 4px; display: grid; gap: 2px; border-radius: 8px;
+  list-style: none; margin: 4px 0 0; padding: 4px; display: grid; gap: 2px; border-radius: 12px;
   background: #fff; max-height: 220px; overflow-y: auto; overscroll-behavior: contain;
 }
 .ar-opt {
-  display: block; width: 100%; padding: 7px 8px; border: 0; border-radius: 6px; background: transparent;
-  color: #111827; font: inherit; font-size: 13px; font-weight: 600; line-height: 1.25; text-align: left;
+  display: block; width: 100%; padding: 8px 10px; border: 0; border-radius: 8px; background: transparent;
+  color: #111; font: inherit; font-size: 13px; font-weight: 600; line-height: 1.25; text-align: left;
   overflow-wrap: anywhere; cursor: pointer;
 }
 .ar-opt:hover:not(:disabled) { background: #f3f4f6; }
-.ar-opt.is-on { background: #ffe4e6; color: #be123c; }
+.ar-opt.is-on { background: #111; color: #fff; }
 .ar-opt:disabled { color: #9ca3af; cursor: default; }
 .ar-go {
-  min-height: 36px; border: 0; border-radius: 10px; background: #e11d48; color: #fff;
-  font: inherit; font-size: 13px; font-weight: 800; cursor: pointer;
+  min-height: 38px; border: 0; border-radius: 999px; background: #fff; color: #111;
+  font: inherit; font-size: 13px; font-weight: 700; cursor: pointer;
 }
 .ar-go:disabled { opacity: 0.45; cursor: default; }
 
-.ar-list { list-style: none; margin: 0; padding: 2px 0; display: grid; gap: 4px; min-height: 0; overflow-y: auto; overscroll-behavior: contain; scrollbar-width: thin; }
+.ar-list { list-style: none; margin: 0; padding: 4px 0 2px; display: grid; gap: 2px; min-height: 0; overflow-y: auto; overscroll-behavior: contain; scrollbar-width: none; }
+.ar-list::-webkit-scrollbar { display: none; }
 .ar-item {
-  display: flex; flex-direction: column; align-items: center; gap: 5px; width: 100%; padding: 6px 4px;
-  border: 0; border-radius: 12px; background: transparent; color: #fff; font: inherit; cursor: pointer;
+  display: flex; flex-direction: column; align-items: center; gap: 7px; width: 100%; padding: 8px 4px 6px;
+  border: 0; border-radius: 16px; background: transparent; color: #fff; font: inherit; cursor: pointer;
+  transition: background 140ms ease, transform 100ms ease;
 }
-.ar-item:hover { background: rgba(255, 255, 255, 0.1); }
-.ar-item.is-here { background: rgba(255, 255, 255, 0.16); }
+.ar-item:hover { background: rgba(255, 255, 255, 0.08); }
+.ar-item.is-here { background: rgba(255, 255, 255, 0.12); }
+/* The photo in a ring with a gap, like a story: white on the area you're in. */
 .ar-thumb {
-  position: relative; display: block; width: 64px; height: 64px; border-radius: 50%; overflow: hidden;
-  background: rgba(255, 255, 255, 0.15); box-shadow: 0 0 0 2px rgba(255, 255, 255, 0.85);
+  position: relative; display: block; width: 52px; height: 52px; border-radius: 50%; overflow: hidden;
+  background: rgba(255, 255, 255, 0.12); box-shadow: 0 0 0 1.5px rgba(255, 255, 255, 0.35);
 }
-.ar-item.is-here .ar-thumb { box-shadow: 0 0 0 3px #e11d48; }
+.ar-item.is-here .ar-thumb { box-shadow: 0 0 0 2.5px rgba(22, 24, 30, 0.9), 0 0 0 4.5px #fff; }
 .ar-thumb img { width: 100%; height: 100%; object-fit: cover; }
 .ar-thumb__play {
-  position: absolute; right: 2px; bottom: 2px; padding: 3px; box-sizing: content-box;
-  border-radius: 50%; background: #e11d48; color: #fff;
+  position: absolute; right: 1px; bottom: 1px; width: 9px; height: 9px; padding: 4px; box-sizing: content-box;
+  border-radius: 50%; background: #fff; color: #111;
 }
-.ar-name { max-width: 100%; font-size: 12.5px; font-weight: 600; line-height: 1.25; text-align: center; overflow-wrap: anywhere; }
-.ar-item.is-here .ar-name { font-weight: 800; }
+.ar-name {
+  max-width: 100%; font-size: 12px; font-weight: 500; line-height: 1.25; text-align: center; color: rgba(255, 255, 255, 0.86);
+  display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; overflow-wrap: anywhere;
+}
+.ar-item.is-here .ar-name { font-weight: 700; color: #fff; }
+.ar-action:focus-visible, .ar-item:focus-visible, .ar-open:focus-visible, .ar-close:focus-visible, .ar-go:focus-visible, .ar-pick:focus-visible { outline: 2px solid #fff; outline-offset: 2px; }
+@media (prefers-reduced-motion: reduce) {
+  .ar-action, .ar-item { transition: none; }
+  .ar-action:active, .ar-item:active { transform: none; }
+}
 
 /* Drawer: rows instead of a column of circles */
 .ar--drawer .ar-item { flex-direction: row; justify-content: flex-start; gap: 12px; padding: 6px 8px; }
-.ar--drawer .ar-thumb { width: 48px; height: 48px; flex-shrink: 0; }
-.ar--drawer .ar-name { text-align: left; font-size: 14px; }
+.ar--drawer .ar-item { padding: 8px 10px; }
+.ar--drawer .ar-thumb { width: 44px; height: 44px; flex-shrink: 0; }
+.ar--drawer .ar-name { text-align: left; font-size: 15px; }
+.ar--drawer .ar-action { min-height: 44px; font-size: 15px; }
 </style>
