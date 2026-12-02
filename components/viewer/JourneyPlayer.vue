@@ -114,6 +114,10 @@
         </div>
       </div>
     </div>
+    <!-- Tap feedback: a chevron flashes on the side that was tapped. -->
+    <div v-if="edgeFlash" :key="edgeFlashKey" class="jp-edge-flash" :class="`jp-edge-flash--${edgeFlash}`" aria-hidden="true">
+      <svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path :d="edgeFlash === 'left' ? 'M15 6l-6 6 6 6' : 'M9 6l6 6-6 6'"/></svg>
+    </div>
   </div>
 </template>
 
@@ -694,6 +698,67 @@ watch(() => props.command?.nonce, () => {
 // While a spotlight plays, a tap is the spotlight's (on a phone it folds the
 // panel to show the object); a drag closes it and the visit pauses then.
 function onUserMove() { if (!spotOn.value) pause(true) }
+
+// ── Tap the left / right edge to go back / forward a step (like a story) ──
+// A press on an edge strip waits to see what it is: a quick tap skips, a
+// drag looks around (and pauses, as anywhere else), a long hold pauses.
+const EDGE_FRACTION = 0.18
+const EDGE_MAX_PX = 110
+const TAP_MS = 320
+const MOVE_PX = 10
+const edgeFlash = ref<'left' | 'right' | null>(null)
+const edgeFlashKey = ref(0)
+let flashTimer: ReturnType<typeof setTimeout> | null = null
+let edgePress: { side: 'left' | 'right'; x: number; y: number; id: number; holdTimer: ReturnType<typeof setTimeout> } | null = null
+
+function edgeOf(e: PointerEvent): 'left' | 'right' | null {
+  if (state.value !== 'playing' && state.value !== 'paused') return null
+  if (spotOn.value || journey.value.chapters.length < 2) return null
+  const t = e.target as HTMLElement | null
+  // The visit's own controls, hotspots and other buttons keep their taps.
+  if (t?.closest?.('.jp, .psv-marker, button, a, input')) return null
+  const view = watched
+  if (!view) return null
+  const r = view.getBoundingClientRect()
+  // Not the strip the story overlay covers at the bottom.
+  if (e.clientY > r.bottom - barInset()) return null
+  const edge = Math.min(r.width * EDGE_FRACTION, EDGE_MAX_PX)
+  if (e.clientX - r.left <= edge) return 'left'
+  if (r.right - e.clientX <= edge) return 'right'
+  return null
+}
+function clearEdgePress() {
+  if (!edgePress) return
+  clearTimeout(edgePress.holdTimer)
+  edgePress = null
+}
+function onPress(e: PointerEvent) {
+  const side = edgeOf(e)
+  if (!side) { onUserMove(); return }
+  clearEdgePress()
+  edgePress = {
+    side, x: e.clientX, y: e.clientY, id: e.pointerId,
+    // Held down: pause, like holding a story.
+    holdTimer: setTimeout(() => { if (edgePress) { clearEdgePress(); onUserMove() } }, TAP_MS),
+  }
+}
+function onPressMove(e: PointerEvent) {
+  if (!edgePress || e.pointerId !== edgePress.id) return
+  if (Math.hypot(e.clientX - edgePress.x, e.clientY - edgePress.y) > MOVE_PX) { clearEdgePress(); onUserMove() }
+}
+function onPressUp(e: PointerEvent) {
+  if (!edgePress || e.pointerId !== edgePress.id) return
+  const side = edgePress.side
+  clearEdgePress()
+  const next = side === 'right' ? chapter.value + 1 : chapter.value - 1
+  if (next < 0 || next >= journey.value.chapters.length) return
+  edgeFlash.value = side
+  edgeFlashKey.value++
+  if (flashTimer) clearTimeout(flashTimer)
+  flashTimer = setTimeout(() => { edgeFlash.value = null }, 450)
+  void goChapter(next, stopAfter.value !== null)
+}
+function onPressCancel() { clearEdgePress() }
 let watched: HTMLElement | null = null
 onMounted(() => {
   clip = new Audio()
@@ -702,7 +767,10 @@ onMounted(() => {
   try { captionsOn.value = localStorage.getItem(CAPTIONS_KEY) !== '0' } catch { /* private mode */ }
   watched = props.api.container()
   props.api.setCover?.(() => (state.value === 'idle' || state.value === 'intro' ? 0 : barInset()))
-  watched?.addEventListener('pointerdown', onUserMove, true)
+  watched?.addEventListener('pointerdown', onPress, true)
+  watched?.addEventListener('pointermove', onPressMove, true)
+  watched?.addEventListener('pointerup', onPressUp, true)
+  watched?.addEventListener('pointercancel', onPressCancel, true)
   watched?.addEventListener('wheel', onUserMove, { capture: true, passive: true })
 })
 onBeforeUnmount(() => {
@@ -714,7 +782,12 @@ onBeforeUnmount(() => {
   clip = null
   for (const el of preloaded.values()) el.removeAttribute('src')
   preloaded.clear()
-  watched?.removeEventListener('pointerdown', onUserMove, true)
+  watched?.removeEventListener('pointerdown', onPress, true)
+  watched?.removeEventListener('pointermove', onPressMove, true)
+  watched?.removeEventListener('pointerup', onPressUp, true)
+  watched?.removeEventListener('pointercancel', onPressCancel, true)
+  clearEdgePress()
+  if (flashTimer) clearTimeout(flashTimer)
   watched?.removeEventListener('wheel', onUserMove, true)
 })
 </script>
@@ -810,7 +883,13 @@ onBeforeUnmount(() => {
   .jp-controls__side { gap: 6px; }
   .jp-story--done .jp-controls .jp-pill { flex: 1; justify-content: center; padding: 0 12px; white-space: nowrap; font-size: 14px; }
 }
+.jp-edge-flash { position: absolute; top: 50%; display: grid; place-items: center; width: 56px; height: 56px; margin-top: -28px; border-radius: 50%;
+  background: rgba(6, 8, 12, 0.55); color: #fff; pointer-events: none; animation: jp-edge 450ms ease-out forwards; }
+.jp-edge-flash--left { left: 16px; }
+.jp-edge-flash--right { right: 16px; }
+@keyframes jp-edge { 0% { opacity: 0; transform: scale(0.85); } 25% { opacity: 1; transform: scale(1); } 100% { opacity: 0; } }
 @media (prefers-reduced-motion: reduce) {
+  .jp-edge-flash { animation: none; opacity: 0.9; }
   .jp-bars__seg b, .jp-round, .jp-play, .jp-pill, .jp-btn, .jp-choice { transition: none; }
   .jp-round:active, .jp-play:active, .jp-btn:active { transform: none; }
 }
