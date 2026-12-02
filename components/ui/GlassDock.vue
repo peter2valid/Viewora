@@ -801,7 +801,14 @@ onBeforeUnmount(() => {
   transform: translate(-50%, calc(100% + 60px)) !important;
   opacity: 0 !important;
   pointer-events: none !important;
+  /* Gone once faded: no taps, no keyboard focus. The public viewer on phones
+     folds it with only a short drop (it stays over the scene), and its
+     pointer-events-auto parts kept catching touches while invisible, so
+     swipes there scrolled the hidden strip instead of turning the view. */
+  visibility: hidden;
+  transition: transform 0.38s cubic-bezier(0.4, 0, 0.2, 1), opacity 0.38s ease, visibility 0s linear 0.38s;
 }
+.glass-dock-container--collapsed :deep(*) { pointer-events: none !important; }
 
 .glass-dock__controls {
   display: flex;

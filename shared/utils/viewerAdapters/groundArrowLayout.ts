@@ -5,9 +5,8 @@
 // other one impossible to reach from the ring. Now both are drawn: arrows
 // closer than SPREAD_ANGLE are fanned apart around their middle (spreadYaws),
 // the ring grows (or the arrows shrink) until neighbours can't overlap
-// (groundArrowMetrics), and a fanned arrow carries its room's name, since it
-// no longer points exactly at the doorway. Tapping still walks to the real
-// direction.
+// (groundArrowMetrics). Tapping still walks to the real direction, and the
+// room's name shows on hover (desktop) and in the button's label.
 
 export interface ArrowLink { hotspotId: string; targetSceneId: string; name: string; yaw: number; pitch: number }
 

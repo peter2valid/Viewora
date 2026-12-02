@@ -11,7 +11,7 @@
 
 import type { PsvViewerHandle } from './psvAdapter'
 import {
-  angleDiff, CHEVRON_ASPECT, groundArrowMetrics, groundArrowPose, groundArrows, MERGE_ANGLE, projectRingPoint,
+  angleDiff, CHEVRON_ASPECT, groundArrowMetrics, groundArrowPose, groundArrows, MERGE_ANGLE,
   ringReach, RING_EYE_RAISE, RING_GAP, RING_PERSPECTIVE, smallestGap, spreadYaws, type ArrowLink,
 } from './groundArrowLayout'
 
@@ -65,15 +65,8 @@ const CSS = `
   background: rgba(17, 24, 39, 0.82); color: #fff; font: 600 12px/1.4 system-ui, -apple-system, sans-serif;
   opacity: 0; transition: opacity 120ms ease; }
 .vo-ga__label--on { opacity: 1; }
-/* Name tags on fanned arrows (two rooms in nearly the same direction): flat
-   on the screen, just below each arrow, so a tap goes where it says. */
-.vo-ga__tag { position: absolute; left: 0; top: 0; max-width: 120px; padding: 2px 8px; border-radius: 999px;
-  overflow: hidden; text-overflow: ellipsis; white-space: nowrap; pointer-events: none;
-  background: rgba(17, 24, 39, 0.72); color: #fff; font: 600 11px/1.4 system-ui, -apple-system, sans-serif;
-  transition: opacity 160ms ease; }
-.vo-ga--hidden .vo-ga__tag { opacity: 0; }
 @media (prefers-reduced-motion: reduce) {
-  .vo-ga__plane, .vo-ga__chev, .vo-ga__top path, .vo-ga__label, .vo-ga__tag { transition: none; }
+  .vo-ga__plane, .vo-ga__chev, .vo-ga__top path, .vo-ga__label { transition: none; }
 }
 `
 
@@ -121,7 +114,7 @@ export function attachGroundArrows(
   // source of the doubled controls whenever the scene dock was collapsed.
   container.classList.add('vo-ground-arrows-active')
 
-  let arrows: { link: ArrowLink; btn: HTMLButtonElement; arm: HTMLElement; drawYaw: number; tag: HTMLElement | null }[] = []
+  let arrows: { link: ArrowLink; btn: HTMLButtonElement; arm: HTMLElement; drawYaw: number }[] = []
   let gap = Math.PI
   let hovered: ArrowLink | null = null
   let highlighted: ArrowLink | null = null
@@ -140,7 +133,6 @@ export function attachGroundArrows(
     plane.textContent = ''
     hovered = highlighted = null
     showLabel()
-    root.querySelectorAll('.vo-ga__tag').forEach(t => t.remove())
     const links = sceneId ? groundArrows(opts.getLinks(sceneId)) : []
     // Rooms in nearly the same direction: fan their arrows apart.
     const drawn = spreadYaws(links.map(l => l.yaw))
@@ -171,16 +163,7 @@ export function attachGroundArrows(
       btn.addEventListener('blur', () => { if (hovered === link) hovered = null; showLabel() })
       arm.appendChild(btn)
       plane.appendChild(arm)
-      // Moved off its doorway: say where it goes.
-      let tag: HTMLElement | null = null
-      if (Math.abs(angleDiff(drawn[i], link.yaw)) > 0.05) {
-        tag = document.createElement('div')
-        tag.className = 'vo-ga__tag'
-        tag.setAttribute('aria-hidden', 'true')
-        tag.textContent = link.name
-        root.appendChild(tag)
-      }
-      return { link, btn, arm, drawYaw: drawn[i], tag }
+      return { link, btn, arm, drawYaw: drawn[i] }
     })
     place()
   }
@@ -236,13 +219,6 @@ export function attachGroundArrows(
       // Rotate the unchanged chevron with its arm so it always points along
       // the destination direction, exactly like a ground navigation marker.
       a.arm.style.transform = `rotateZ(${degrees.toFixed(2)}deg) translateY(${-metrics.radius}px)`
-      if (a.tag) {
-        // Same projection as the CSS 3D ring: the tag sits just above its
-        // arrow (into the ring for one behind you, so never on the dock).
-        const p = projectRingPoint(metrics.radius * Math.sin(rel), -metrics.radius * Math.cos(rel), pose.tilt)
-        const off = (depth / 2) * p.scale * Math.cos((pose.tilt * Math.PI) / 180) + 4
-        a.tag.style.transform = `translate(-50%, -100%) translate(${p.x.toFixed(1)}px, ${(p.y - off).toFixed(1)}px)`
-      }
     }
     const blocked = opts.isBlocked() || arrows.length === 0
     root.classList.toggle('vo-ga--hidden', blocked)
