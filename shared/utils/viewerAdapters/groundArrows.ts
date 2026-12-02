@@ -181,7 +181,8 @@ export function attachGroundArrows(
     const cr = container!.getBoundingClientRect()
     const mid = cr.left + cr.width / 2
     let clear = 0
-    for (const el of viewerRoot.querySelectorAll<HTMLElement>('.glass-dock-container, .glass-dock-expand-trigger, .vo-powered')) {
+    // The guided visit's story overlay counts too: the ring sits above it.
+    for (const el of viewerRoot.querySelectorAll<HTMLElement>('.glass-dock-container, .glass-dock-expand-trigger, .vo-powered, .jp-story__body')) {
       if (el.classList.contains('glass-dock-container--collapsed') || el.getClientRects().length === 0) continue
       const style = getComputedStyle(el)
       if (style.display === 'none' || style.visibility === 'hidden' || Number(style.opacity) === 0) continue
