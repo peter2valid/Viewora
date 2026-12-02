@@ -1,7 +1,8 @@
 <script setup lang="ts">
 import { ref, computed, watch } from 'vue'
 import type { EditorHotspot } from '../mappers'
-import { HOTSPOT_ICONS_BY_KEY, ICON_GROUPS, PICKER_ICON_DEFS, TYPE_DEFAULT_ICON, navPickerIcon } from '~/shared/utils/hotspotIcons'
+import { HOTSPOT_ICONS_BY_KEY, ICON_GROUPS, PICKER_ICON_DEFS, TYPE_DEFAULT_ICON, navIconPreview, navPickerIcon } from '~/shared/utils/hotspotIcons'
+import { DEFAULT_NAV_COLOR, NAV_COLORS } from '~/shared/utils/navGlyphs'
 import { HOTSPOT_LABEL_MAX, HOTSPOT_TEXT_MAX, type EditDraft } from '~/features/editor/hotspotPayload'
 import { PLOT_STATUS_META, directionsUrl } from '~/shared/utils/viewerAdapters/landMarkers'
 import type { PlotStatus } from '~/domain/hotspot'
@@ -99,6 +100,11 @@ const effectiveIcon = computed(() =>
     : props.draft.icon || TYPE_DEFAULT_ICON[props.draft.type] || 'info-3d-light'
 )
 
+/** Navigation hotspots pick from the navigation styles only; other types never see them. */
+const iconGroups = computed(() =>
+  ICON_GROUPS.filter(g => (props.draft.type === 'scene_link') === (g.key === 'nav')),
+)
+
 const isMediaType = computed(() => props.draft.type === 'video' || props.draft.type === 'youtube')
 const isYouTube = computed(() => props.draft.type === 'youtube')
 
@@ -166,7 +172,7 @@ function setLinkStyle(style: 'interior' | undefined) {
         >
           <div class="hs-item-icon">
             <img
-              :src="HOTSPOT_ICONS_BY_KEY[hs.type === 'scene_link' ? navPickerIcon(hs.icon) : hs.icon || TYPE_DEFAULT_ICON[hs.type] || 'info-3d-light']"
+              :src="hs.type === 'scene_link' ? navIconPreview(hs.icon, hs.navColor) : HOTSPOT_ICONS_BY_KEY[hs.icon || TYPE_DEFAULT_ICON[hs.type] || 'info-3d-light']"
               class="w-full h-full object-contain"
               draggable="false"
               alt=""
@@ -432,11 +438,32 @@ function setLinkStyle(style: 'interior' | undefined) {
           <div class="hs-section hs-section--gap">
             <span class="hs-section-title">Appearance</span>
 
+            <!-- Navigation colour -->
+            <div v-if="draft.type === 'scene_link'" class="hs-field">
+              <label class="hs-field-label" id="hs-nav-colour">Colour</label>
+              <div class="hs-nav-colors" role="radiogroup" aria-labelledby="hs-nav-colour">
+                <button
+                  v-for="c in NAV_COLORS"
+                  :key="c.key"
+                  type="button"
+                  role="radio"
+                  class="hs-nav-color"
+                  :class="{ 'hs-nav-color--on': (draft.navColor || DEFAULT_NAV_COLOR) === c.key }"
+                  :aria-checked="(draft.navColor || DEFAULT_NAV_COLOR) === c.key"
+                  :title="c.label"
+                  @click="updateDraft({ navColor: c.key === DEFAULT_NAV_COLOR ? '' : c.key })"
+                >
+                  <span class="hs-nav-color-dot" :style="{ background: c.fill }" />
+                  <span class="hs-nav-color-name">{{ c.label }}</span>
+                </button>
+              </div>
+            </div>
+
             <!-- Icon grid -->
             <div class="hs-field">
-              <label class="hs-field-label">Icon</label>
+              <label class="hs-field-label">{{ draft.type === 'scene_link' ? 'Style' : 'Icon' }}</label>
               <div class="hs-icon-groups">
-                <div v-for="group in ICON_GROUPS" :key="group.key" class="hs-icon-group">
+                <div v-for="group in iconGroups" :key="group.key" class="hs-icon-group">
                   <span class="hs-icon-group-label">{{ group.label }}</span>
                   <div class="hs-icon-grid">
                     <button
@@ -447,7 +474,7 @@ function setLinkStyle(style: 'interior' | undefined) {
                       :class="effectiveIcon === iconDef.key ? 'hs-icon-btn--active' : ''"
                       @click="updateDraft({ icon: iconDef.key })"
                     >
-                      <img :src="iconDef.url" class="w-full h-full object-contain" draggable="false" :alt="iconDef.label" />
+                      <img :src="iconDef.group === 'nav' ? navIconPreview(iconDef.key, draft.navColor) : iconDef.url" class="w-full h-full object-contain" draggable="false" :alt="iconDef.label" />
                     </button>
                   </div>
                 </div>
@@ -965,6 +992,20 @@ function setLinkStyle(style: 'interior' | undefined) {
   align-items: center;
   gap: 8px;
 }
+.hs-nav-colors { display: flex; flex-wrap: wrap; gap: 6px; }
+.hs-nav-color {
+  display: inline-flex; align-items: center; gap: 6px;
+  min-height: 32px; padding: 4px 10px 4px 6px; border-radius: 999px;
+  background: rgba(255,255,255,0.04); border: 1px solid rgba(255,255,255,0.08);
+  color: rgba(255,255,255,0.6); font-size: 11px; font-weight: 600; cursor: pointer;
+  transition: background 130ms, border-color 130ms, color 130ms;
+}
+.hs-nav-color:hover { background: rgba(255,255,255,0.08); color: rgba(255,255,255,0.85); }
+.hs-nav-color:active { transform: scale(0.97); }
+.hs-nav-color:focus-visible { outline: 2px solid #818cf8; outline-offset: 2px; }
+.hs-nav-color--on { border-color: #818cf8; color: #fff; background: rgba(129,140,248,0.12); }
+.hs-nav-color-dot { width: 16px; height: 16px; border-radius: 50%; box-shadow: inset 0 0 0 1.5px rgba(255,255,255,0.35), 0 0 0 1px rgba(0,0,0,0.35); }
+@media (prefers-reduced-motion: reduce) { .hs-nav-color { transition: none; } }
 .hs-label-colors {
   display: flex;
   gap: 6px;

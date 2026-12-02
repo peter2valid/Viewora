@@ -18,6 +18,7 @@ export function mapDbHotspot(h: any): EditorHotspot {
     icon: h?.content?.icon ?? undefined,
     labelColor: h?.content?.label_color ?? undefined,
     labelBold: h?.content?.label_bold ?? undefined,
+    navColor: h?.content?.nav_color ?? undefined,
     scale: h?.content?.scale ?? undefined,
     hoverScale: h?.content?.hoverScale ?? undefined,
     strokeScale: h?.content?.strokeScale ?? undefined,

@@ -190,6 +190,7 @@ function hotspotSignature(hs: Hotspot): string {
     // re-render the marker until something else about it changed.
     hs.labelColor ?? '',
     hs.labelBold ? '1' : '',
+    hs.navColor ?? '',
     hs.kind ?? '',
     JSON.stringify(hs.points || []),
     hs.plotStatus ?? '',
@@ -1576,6 +1577,7 @@ export function addHotspot(handle: PsvViewerHandle | null, hotspot: Hotspot): vo
         yaw: hotspot.yaw,
         pitch: hotspot.pitch,
         glyph: floorGlyph(hotspot.icon),
+        color: hotspot.navColor,
         scale,
         hoverScale: hoverAmount,
       }

@@ -32,7 +32,7 @@
 import { screenFitPass } from './screenSprites'
 import { attachFloorBeacons } from './floorBeacon'
 import type { PsvViewerHandle } from './psvAdapter'
-import type { FloorGlyph } from '~/shared/utils/hotspotIcons'
+import { DISC_ONLY_GLYPHS, discKind, discSvg, glyphBody, type FloorGlyph } from '~/shared/utils/navGlyphs'
 
 export const FLOOR_CURSOR_PREFIX = 'floor-cursor:'
 const ARROW_ID = FLOOR_CURSOR_PREFIX + 'arrow'
@@ -64,22 +64,9 @@ const FALLBACK_RANGE = Math.PI / 2
 /** Pin standing on each hotspot disc: a screen-sized DOM marker, so it stays readable far away. */
 const PIN_WIDTH = 30
 const PIN_HEIGHT = 40
-/** What stands on a disc in the public viewer: the editor's glyphs, or 'beacon' (nothing drawn). */
-type StandGlyph = FloorGlyph | 'beacon'
-const GLYPH_PATHS: Record<StandGlyph, string> = {
-  // The beacon has no pin: an invisible tap area where the pin stood, so the
-  // hotspot is as easy to tap and hover as before. The rings show it instead.
-  beacon: '<rect x="0" y="0" width="30" height="40" fill="#000" fill-opacity="0.004"/>',
-  pin: '<path d="M15 39C15 39 2 23.6 2 14.5a13 13 0 0 1 26 0C28 23.6 15 39 15 39Z" fill="#e53935" stroke="#fff" stroke-width="2"/>'
-    + '<circle cx="15" cy="14.5" r="5.5" fill="#fff"/>',
-  up: '<path d="M15 2L28 17.5H20.5V38H9.5V17.5H2Z" fill="#e53935" stroke="#fff" stroke-width="2" stroke-linejoin="round"/>',
-  down: '<path d="M15 39L28 23.5H20.5V2H9.5V23.5H2Z" fill="#e53935" stroke="#fff" stroke-width="2" stroke-linejoin="round"/>',
-  // Open door: frame, lit doorway, leaf swung toward the viewer (hinged on the right), knob.
-  door: '<path d="M3 2H27V39H3ZM6.5 5.5V35.5H23.5V5.5Z" fill="#e53935" fill-rule="evenodd"/>'
-    + '<rect x="6.5" y="5.5" width="17" height="30" fill="#fff" fill-opacity="0.92"/>'
-    + '<path d="M23.5 5.5L11.5 2.5V38.5L23.5 35.5Z" fill="#e53935" stroke="#fff" stroke-width="1.5" stroke-linejoin="round"/>'
-    + '<circle cx="14.2" cy="21" r="1.4" fill="#fff"/>',
-}
+/** A stand glyph as drawn: colour key, and whether only the disc shows (public beacon/ring). */
+interface StandLook { glyph: FloorGlyph; color?: string; discOnly?: boolean }
+
 /**
  * Pins are drawn inside the 3D scene, like the floor discs, instead of as
  * page elements over it. A page element is composited separately from the
@@ -111,20 +98,20 @@ const GL_RES = 4
 const glW = (touch: boolean) => PIN_WIDTH + 2 * glPad(touch)
 const glH = (touch: boolean) => PIN_HEIGHT + 2 * glPad(touch)
 /** Same look as glyphHtml (shadow included), as an image the scene can draw. */
-function glyphImage(glyph: StandGlyph, touch: boolean): string {
+function glyphImage(look: StandLook, touch: boolean): string {
   const pad = glPad(touch), w = glW(touch), h = glH(touch)
   const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${w * GL_RES}" height="${h * GL_RES}" viewBox="${-pad} ${-pad} ${w} ${h}">`
     // Shadow region = the whole image (the default ignores strokes and can clip them).
     + `<defs><filter id="s" filterUnits="userSpaceOnUse" x="${-pad}" y="${-pad}" width="${w}" height="${h}">`
     + '<feDropShadow dx="0" dy="2" stdDeviation="1.5" flood-color="#000" flood-opacity="0.45"/></filter></defs>'
-    + `<g filter="url(#s)">${GLYPH_PATHS[glyph]}</g></svg>`
+    + `<g filter="url(#s)">${glyphBody(look.glyph, look.color, look.discOnly)}</g></svg>`
   return 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(svg)
 }
 const GL_IMAGES = new Map<string, string>()
-function glyphImageCached(glyph: StandGlyph, touch: boolean): string {
-  const key = `${glyph}:${touch}`
+function glyphImageCached(look: StandLook, touch: boolean): string {
+  const key = `${look.glyph}:${look.color ?? ''}:${!!look.discOnly}:${touch}`
   let url = GL_IMAGES.get(key)
-  if (!url) { url = glyphImage(glyph, touch); GL_IMAGES.set(key, url) }
+  if (!url) { url = glyphImage(look, touch); GL_IMAGES.set(key, url) }
   return url
 }
 
@@ -133,14 +120,14 @@ function glyphImageCached(glyph: StandGlyph, touch: boolean): string {
  * unit at the sphere's radius 10) is the page pin's pixels at the current
  * zoom; fitGlPins then corrects size and orientation on every camera move.
  */
-function glPinConfig(id: string, spot: { yaw: number; pitch: number; glyph: StandGlyph; scale: number }, viewer: any, touch: boolean) {
+function glPinConfig(id: string, spot: StandLook & { yaw: number; pitch: number; scale: number }, viewer: any, touch: boolean) {
   const position = { yaw: spot.yaw, pitch: spot.pitch }
   const vFov = ((viewer?.state?.vFov ?? 60) * Math.PI) / 180
   const height = viewer?.state?.size?.height || 800
   const k = spot.scale * (2000 * Math.tan(vFov / 2)) / height
   return {
     id,
-    imageLayer: glyphImageCached(spot.glyph, touch),
+    imageLayer: glyphImageCached(spot, touch),
     position,
     size: { width: glW(touch) * k, height: glH(touch) * k },
     // Glyph bottom (its tip) on the spot, like the page pin's 'bottom center'.
@@ -150,9 +137,9 @@ function glPinConfig(id: string, spot: { yaw: number; pitch: number; glyph: Stan
   }
 }
 
-function glyphHtml(glyph: StandGlyph): string {
+function glyphHtml(look: StandLook): string {
   return '<svg width="100%" height="100%" viewBox="0 0 30 40" aria-hidden="true" style="display:block;overflow:visible;filter:drop-shadow(0 2px 3px rgba(0,0,0,.45))">'
-    + GLYPH_PATHS[glyph] + '</svg>'
+    + glyphBody(look.glyph, look.color, look.discOnly) + '</svg>'
 }
 
 export interface FloorCursorLink {
@@ -162,6 +149,8 @@ export interface FloorCursorLink {
   yaw: number
   pitch: number
   glyph: FloorGlyph
+  /** NAV_COLORS key (navGlyphs.ts); missing = red. */
+  color?: string
   /** Hotspot size (1 = default). */
   scale: number
   /** Pin zoom on hover (mouse only). */
@@ -203,6 +192,11 @@ export function hasFloorDisc(spot: { pitch: number; glyph?: FloorGlyph }): boole
   return !isRaisedSpot(spot.pitch) && spot.glyph !== 'door'
 }
 
+/** Public viewer: beacon and ring are the disc itself (no pin), so they always have one. */
+export function isDiscOnly(spot: { glyph?: FloorGlyph }): boolean {
+  return !!spot.glyph && DISC_ONLY_GLYPHS.has(spot.glyph)
+}
+
 export function supportsFloorCursor(): boolean {
   return typeof window !== 'undefined' && !!window.matchMedia?.('(hover: hover) and (pointer: fine)').matches
 }
@@ -215,17 +209,23 @@ const TOUCH_PIN_PAD = 8
  * config). Hidden for raised hotspots (isRaisedSpot) and doors: always built, so the
  * editor can show/hide it as a pin is dragged across the floor line.
  */
-export function floorDiscMarker(id: string, spot: { yaw: number; pitch: number; scale: number; glyph?: FloorGlyph }, beacon = false) {
+export function floorDiscMarker(
+  id: string,
+  spot: { yaw: number; pitch: number; scale: number; glyph?: FloorGlyph; color?: string },
+  /** Public viewer: the glyph's own disc (beacon light, coloured ring). The editor keeps the plain disc. */
+  styled = false,
+) {
+  const discOnly = styled && isDiscOnly(spot)
   const position = { yaw: spot.yaw, pitch: spot.pitch }
   const size = sizeAt(SPOT_SIZE, spotPitch(spot)) * spot.scale
   return {
     id,
-    imageLayer: IMG + (beacon ? 'spot-beacon.svg' : 'spot.svg'),
+    imageLayer: styled && spot.glyph ? discSvg(discKind(spot.glyph), spot.color) : IMG + 'spot.svg',
     position,
     size: { width: size, height: size },
     rotation: { pitch: Math.PI / 2 },
-    // The beacon is its disc: shown even where a pin stood on a raised spot.
-    visible: beacon || hasFloorDisc(spot),
+    // Beacon and ring are their disc: shown even where a pin stood on a raised spot.
+    visible: discOnly || hasFloorDisc(spot),
     zIndex: 1,
   }
 }
@@ -233,7 +233,7 @@ export function floorDiscMarker(id: string, spot: { yaw: number; pitch: number; 
 /** Pin or arrow standing on the disc: screen-sized, so it stays readable far away. */
 export function floorPinMarker(
   id: string,
-  spot: { yaw: number; pitch: number; glyph: StandGlyph; scale: number; hoverScale: number },
+  spot: StandLook & { yaw: number; pitch: number; scale: number; hoverScale: number },
   touch: boolean,
 ) {
   const w = Math.round(PIN_WIDTH * spot.scale)
@@ -243,7 +243,7 @@ export function floorPinMarker(
   const pad = touch ? TOUCH_PIN_PAD : 0
   return {
     id,
-    html: glyphHtml(spot.glyph),
+    html: glyphHtml(spot),
     position: { yaw: spot.yaw, pitch: spot.pitch },
     size: { width: w + 2 * pad, height: h + 2 * pad },
     anchor: 'bottom center',
@@ -281,7 +281,7 @@ export function attachFloorCursor(
   const gl = glPins()
   const beacon = beaconsOn()
   const beacons = beacon ? attachFloorBeacons(viewer, markers, { isBlocked: opts.isBlocked }) : null
-  const isBeacon = (link: FloorCursorLink) => beacon && link.glyph === 'pin'
+  const isBeacon = (link: FloorCursorLink) => link.glyph === 'beacon'
   /** Pin (scene-drawn) currently grown by hover. */
   let hoveredPin: FloorCursorLink | null = null
   let links: FloorCursorLink[] = []
@@ -337,7 +337,9 @@ export function attachFloorCursor(
 
   /** New scene on screen: hotspot discs instead of the chevrons. */
   function syncScene(sceneId: string | null | undefined) {
-    links = sceneId ? opts.getLinks(sceneId) : []
+    // ?beacon=0: beacons drawn as the pin they replaced, for comparison.
+    links = (sceneId ? opts.getLinks(sceneId) : [])
+      .map(l => (!beacon && l.glyph === 'beacon' ? { ...l, glyph: 'pin' as FloorGlyph } : l))
     target = null
     pinned = null
     shown = null
@@ -346,10 +348,10 @@ export function attachFloorCursor(
       // The chevron (MarkersPlugin marker with the hotspot's id) stays for phones.
       if (hasMarker(link.hotspotId)) markers.updateMarker({ id: link.hotspotId, visible: false })
       const data = { type: 'floor-cursor', targetSceneId: link.targetSceneId }
-      const disc = { ...floorDiscMarker(SPOT_PREFIX + link.hotspotId, link, isBeacon(link)), data }
+      const disc = { ...floorDiscMarker(SPOT_PREFIX + link.hotspotId, link, true), data }
       if (hasMarker(disc.id)) markers.updateMarker(disc)
       else markers.addMarker(disc)
-      const stand = { ...link, glyph: (isBeacon(link) ? 'beacon' : link.glyph) as StandGlyph }
+      const stand = { ...link, discOnly: true }
       const pin = gl
         ? { ...glPinConfig(PIN_PREFIX + link.hotspotId, stand, viewer, touch), data }
         : { ...floorPinMarker(PIN_PREFIX + link.hotspotId, stand, touch), data }
@@ -358,7 +360,7 @@ export function attachFloorCursor(
     }
     hoveredPin = null
     if (gl) { safely(fitGlPins); viewer.needsUpdate() }
-    beacons?.set(links.filter(isBeacon).map(l => SPOT_PREFIX + l.hotspotId))
+    beacons?.set(links.filter(isBeacon).map(l => ({ discId: SPOT_PREFIX + l.hotspotId, color: l.color })))
     if (!cursor) return
     ensureCursorMarkers()
     schedule()
@@ -437,7 +439,7 @@ export function attachFloorCursor(
 
   function highlight(link: FloorCursorLink, at: { x: number; y: number }) {
     ensureCursorMarkers()
-    if (!hasFloorDisc(link) && !isBeacon(link)) {
+    if (!hasFloorDisc(link) && !isDiscOnly(link)) {
       // No disc to outline (raised pin, door): just the room name.
       hideHighlight()
     } else {
@@ -606,7 +608,7 @@ export function attachFloorCursor(
   let imagesReady = false
   let destroyed = false
   const onNodeChanged = (e: any) => { if (imagesReady) safely(() => syncScene(e?.node?.id)) }
-  Promise.all(['arrow.svg', 'ring.svg', 'spot.svg', 'spot-beacon.svg', 'spot-active.svg'].map(name => new Promise<void>((resolve) => {
+  Promise.all(['arrow.svg', 'ring.svg', 'spot.svg', 'spot-active.svg'].map(name => new Promise<void>((resolve) => {
     const im = new Image()
     im.onload = () => { (im.decode?.() ?? Promise.resolve()).catch(() => {}).finally(() => resolve()) }
     im.onerror = () => resolve()

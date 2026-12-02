@@ -1,8 +1,8 @@
-// Hotspot beacon: small red rings rising off a navigation hotspot's floor disc.
+// Hotspot beacon: small rings (in the hotspot's colour, red by default) rising off a navigation hotspot's floor disc.
 //
 // The public viewer draws the ordinary "Floor Pin" hotspot as the white floor
-// disc with a red light in its centre (spot-beacon.svg, a disc in the 3D
-// scene like before) and no pin standing on it. From the light, two thin red
+// disc with a light in its centre (navGlyphs.discSvg, in the hotspot's colour; a disc in the 3D
+// scene like before) and no pin standing on it. From the light, two thin
 // rings lift, fade and start again, half a cycle apart. Door and Floor
 // Up/Down hotspots keep their glyph (floorCursor.ts).
 //
@@ -16,6 +16,7 @@
 // Placed in the same animation frame as the draw, so they don't trail it.
 
 import { Vector3 } from 'three'
+import { navFillRgba } from '~/shared/utils/navGlyphs'
 
 /** Ring diameter as a share of the disc's (the light is ~0.23). */
 const RING_SHARE = 0.3
@@ -41,10 +42,10 @@ const CSS = `
 .vo-beacon--off { display: none; }
 .vo-beacon__ring, .vo-beacon__halo { position: absolute; left: -50px; top: -50px; width: 100px; height: 100px;
   box-sizing: border-box; border-radius: 50%; transform-origin: 50% 50%; will-change: transform, opacity; }
-.vo-beacon__ring { border: 7px solid rgba(229, 57, 53, 0.95); box-shadow: 0 0 10px rgba(229, 57, 53, 0.55);
+.vo-beacon__ring { border: 7px solid var(--vo-bc-95, rgba(229, 57, 53, 0.95)); box-shadow: 0 0 10px var(--vo-bc-55, rgba(229, 57, 53, 0.55));
   opacity: 0; animation: vo-beacon-rise ${CYCLE_S}s ease-out infinite; }
 .vo-beacon__ring + .vo-beacon__ring { animation-delay: ${CYCLE_S / 2}s; }
-.vo-beacon__halo { background: radial-gradient(circle, rgba(229, 57, 53, 0.55) 0%, rgba(229, 57, 53, 0.18) 45%, transparent 70%);
+.vo-beacon__halo { background: radial-gradient(circle, var(--vo-bc-55, rgba(229, 57, 53, 0.55)) 0%, var(--vo-bc-18, rgba(229, 57, 53, 0.18)) 45%, transparent 70%);
   transform: var(--vo-bm-halo); animation: vo-beacon-glow ${CYCLE_S}s ease-in-out infinite; }
 @keyframes vo-beacon-rise {
   0% { opacity: 0; transform: translate(0, 0) var(--vo-bm) scale(0.55); }
@@ -67,8 +68,8 @@ function ensureStyle() {
 }
 
 export interface FloorBeaconController {
-  /** Beacons on these disc markers (MarkersPlugin ids), or none. */
-  set: (discIds: string[]) => void
+  /** Beacons on these disc markers (MarkersPlugin ids), each in its hotspot colour, or none. */
+  set: (spots: { discId: string; color?: string }[]) => void
   destroy: () => void
 }
 
@@ -90,11 +91,14 @@ export function attachFloorBeacons(
   let beacons: { discId: string; el: HTMLElement; last: string }[] = []
   let destroyed = false
 
-  function set(discIds: string[]) {
+  function set(spots: { discId: string; color?: string }[]) {
     layer.textContent = ''
-    beacons = discIds.map((discId) => {
+    beacons = spots.map(({ discId, color }) => {
       const el = document.createElement('div')
       el.className = 'vo-beacon vo-beacon--off'
+      el.style.setProperty('--vo-bc-95', navFillRgba(color, 0.95))
+      el.style.setProperty('--vo-bc-55', navFillRgba(color, 0.55))
+      el.style.setProperty('--vo-bc-18', navFillRgba(color, 0.18))
       el.innerHTML = '<div class="vo-beacon__halo"></div><div class="vo-beacon__ring"></div><div class="vo-beacon__ring"></div>'
       layer.appendChild(el)
       return { discId, el, last: '' }

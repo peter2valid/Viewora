@@ -71,9 +71,28 @@
             />
           </div>
 
-          <!-- Navigation icons (floor pin, up, down, door) — shown directly, no "Edit more" -->
+          <!-- Navigation style + colour — shown directly, no "Edit more" -->
           <div v-if="draft.linkStyle !== 'interior'" class="qe-section">
-            <span class="qe-section-label">Navigation Icon</span>
+            <span class="qe-section-label">Colour</span>
+            <div class="qe-nav-colors" role="radiogroup" aria-label="Hotspot colour">
+              <button
+                v-for="c in NAV_COLORS"
+                :key="c.key"
+                type="button"
+                role="radio"
+                class="qe-nav-color"
+                :class="{ 'qe-nav-color--on': (draft.navColor || DEFAULT_NAV_COLOR) === c.key }"
+                :aria-checked="(draft.navColor || DEFAULT_NAV_COLOR) === c.key"
+                :aria-label="c.label"
+                :title="c.label"
+                @click="emit('update-draft', { navColor: c.key === DEFAULT_NAV_COLOR ? '' : c.key })"
+              >
+                <span class="qe-nav-color-dot" :style="{ background: c.fill }" />
+              </button>
+            </div>
+          </div>
+          <div v-if="draft.linkStyle !== 'interior'" class="qe-section">
+            <span class="qe-section-label">Style</span>
             <div class="qe-nav-icons">
               <button
                 v-for="icon in NAV_ICONS"
@@ -83,7 +102,7 @@
                 :title="icon.label"
                 @click="emit('update-draft', { icon: icon.key })"
               >
-                <img :src="icon.url" :alt="icon.label" />
+                <img :src="navIconPreview(icon.key, draft.navColor)" alt="" />
                 <span class="qe-nav-icon-label">{{ icon.label }}</span>
               </button>
             </div>
@@ -188,7 +207,7 @@
                   <span class="qe-blue-dot-preview"></span>
                 </button>
               </div>
-              <template v-for="group in ICON_GROUPS" :key="group.key">
+              <template v-for="group in ICON_GROUPS.filter(g => g.key !== 'nav')" :key="group.key">
                 <span class="qe-icon-group-label">{{ group.label }}</span>
                 <div class="qe-icon-row">
                   <button
@@ -251,7 +270,8 @@
 
 <script setup lang="ts">
 import { computed, ref, watch, onMounted, onBeforeUnmount } from 'vue'
-import { ICON_GROUPS, PICKER_ICON_DEFS, navPickerIcon } from '~/shared/utils/hotspotIcons'
+import { ICON_GROUPS, PICKER_ICON_DEFS, navIconPreview, navPickerIcon } from '~/shared/utils/hotspotIcons'
+import { DEFAULT_NAV_COLOR, NAV_COLORS } from '~/shared/utils/navGlyphs'
 import { HOTSPOT_LABEL_MAX, HOTSPOT_TEXT_MAX, type EditDraft } from '~/features/editor/hotspotPayload'
 import RoomPicker from '~/features/editor/components/RoomPicker.vue'
 import HotspotTypeSwitch from '~/features/editor/components/HotspotTypeSwitch.vue'
@@ -557,9 +577,24 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKeydown))
 /* ── Navigation icons (Move type) ── */
 .qe-nav-icons {
   display: grid;
-  grid-template-columns: repeat(2, 1fr);
+  grid-template-columns: repeat(auto-fill, minmax(76px, 1fr));
   gap: 6px;
 }
+.qe-nav-icon-btn:focus-visible, .qe-nav-color:focus-visible { outline: 2px solid #818cf8; outline-offset: 2px; }
+.qe-nav-colors { display: flex; flex-wrap: wrap; gap: 6px; }
+.qe-nav-color {
+  width: 36px; height: 36px; border-radius: 50%;
+  display: grid; place-items: center;
+  background: rgba(255,255,255,0.06);
+  border: 1.5px solid transparent;
+  cursor: pointer;
+  transition: border-color 130ms, background 130ms;
+}
+.qe-nav-color:hover { background: rgba(255,255,255,0.12); }
+.qe-nav-color:active { transform: scale(0.94); }
+.qe-nav-color--on { border-color: #818cf8; }
+.qe-nav-color-dot { width: 20px; height: 20px; border-radius: 50%; box-shadow: inset 0 0 0 1.5px rgba(255,255,255,0.35), 0 0 0 1px rgba(0,0,0,0.35); }
+@media (prefers-reduced-motion: reduce) { .qe-nav-icon-btn, .qe-nav-color { transition: none; } .qe-nav-icon-btn:hover { transform: none; } }
 .qe-nav-icon-btn {
   display: flex;
   flex-direction: column;

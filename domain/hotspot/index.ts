@@ -16,6 +16,8 @@ export interface Hotspot {
   targetSceneId?: string
   description?: string
   icon?: string | null
+  /** scene_link only: NAV_COLORS key (shared/utils/navGlyphs.ts); missing = red. */
+  navColor?: string
   labelColor?: string
   labelBold?: boolean
   scale?: number

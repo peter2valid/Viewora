@@ -15,6 +15,8 @@ export type EditDraft = {
   targetSceneId: string
   type: HotspotType
   icon: string | null
+  /** scene_link colour (NAV_COLORS key); '' = default red. */
+  navColor?: string
   labelColor: string
   labelBold: boolean
   scale: number
@@ -57,6 +59,7 @@ export function draftFromHotspot(h: EditorHotspot, targetSceneId = h.targetScene
     targetSceneId,
     type: (h.type as HotspotType) || 'info',
     icon: h.icon || '',
+    navColor: h.navColor || '',
     labelColor: h.labelColor || '',
     labelBold: h.labelBold ?? false,
     scale: h.scale || 1,
@@ -107,6 +110,7 @@ export function buildContent(d: EditDraft): Record<string, any> {
     icon: d.icon || undefined,
     label_color: d.labelColor || undefined,
     label_bold: d.labelBold || undefined,
+    nav_color: d.type === 'scene_link' && d.navColor ? d.navColor : undefined,
     scale: Number(d.scale || 1),
     hoverScale: Number(d.hoverScale || 1.3),
     strokeScale: Number(d.strokeScale || 1),

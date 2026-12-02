@@ -1,3 +1,5 @@
+import { DEFAULT_NAV_COLOR, navPreview, type FloorGlyph } from './navGlyphs'
+
 export interface HotspotIconDef {
   key: string
   label: string
@@ -35,12 +37,20 @@ export const HOTSPOT_ICON_DEFS: HotspotIconDef[] = [
   { key: 'star-green',         label: 'Star Green',      group: 'star',   url: '/hotspot-icons/star-green.png' },
 
   // ── Navigation (scene links) ──────────────────────────────
-  // Drawn as a disc on the floor with a pin, arrow or door standing on it (floorCursor.ts).
-  { key: 'nav-floor-pin',      label: 'Floor Pin',       group: 'nav',    url: '/hotspot-icons/nav-floor-pin.svg' },
-  { key: 'nav-floor-up',       label: 'Floor Up',        group: 'nav',    url: '/hotspot-icons/nav-floor-up.svg' },
-  { key: 'nav-floor-down',     label: 'Floor Down',      group: 'nav',    url: '/hotspot-icons/nav-floor-down.svg' },
-  { key: 'nav-floor-door',     label: 'Door',            group: 'nav',    url: '/hotspot-icons/nav-floor-door.svg' },
-  // Older nav icons: drawn as the Floor Pin since floor navigation became the default.
+  // Drawn on the floor by floorCursor.ts from navGlyphs.ts, in the hotspot's
+  // own colour (content.nav_color). Previews are generated from the same glyphs.
+  // nav-floor-pin keeps its key (saved hotspots) but is drawn as the beacon.
+  { key: 'nav-floor-pin',         label: 'Beacon',      group: 'nav', url: navPreview('beacon', DEFAULT_NAV_COLOR) },
+  { key: 'nav-floor-ring',        label: 'Ring',        group: 'nav', url: navPreview('ring', DEFAULT_NAV_COLOR) },
+  { key: 'nav-floor-marker',      label: 'Pin',         group: 'nav', url: navPreview('pin', DEFAULT_NAV_COLOR) },
+  { key: 'nav-floor-up',          label: 'Arrow up',    group: 'nav', url: navPreview('up', DEFAULT_NAV_COLOR) },
+  { key: 'nav-floor-down',        label: 'Arrow down',  group: 'nav', url: navPreview('down', DEFAULT_NAV_COLOR) },
+  { key: 'nav-floor-door',        label: 'Door',        group: 'nav', url: navPreview('door', DEFAULT_NAV_COLOR) },
+  { key: 'nav-floor-stairs-up',   label: 'Stairs up',   group: 'nav', url: navPreview('stairs-up', DEFAULT_NAV_COLOR) },
+  { key: 'nav-floor-stairs-down', label: 'Stairs down', group: 'nav', url: navPreview('stairs-down', DEFAULT_NAV_COLOR) },
+  { key: 'nav-floor-lift',        label: 'Lift',        group: 'nav', url: navPreview('lift', DEFAULT_NAV_COLOR) },
+  { key: 'nav-floor-exit',        label: 'Outside',     group: 'nav', url: navPreview('exit', DEFAULT_NAV_COLOR) },
+  // Older nav icons: drawn as the beacon since floor navigation became the default.
   { key: 'nav-up',             label: 'Arrow (White)',   group: 'nav',    url: '/hotspot-icons/nav-floor-white.svg', legacy: true },
   { key: 'nav-up-white',       label: 'Arrow (Black)',   group: 'nav',    url: '/hotspot-icons/nav-floor-black.svg', legacy: true },
   { key: 'nav-sphere',         label: 'Sphere',          group: 'nav',    url: '/hotspot-icons/nav-sphere.png', legacy: true },
@@ -55,24 +65,39 @@ export const FLOOR_UP_ICON = 'nav-floor-up'
 export const FLOOR_DOWN_ICON = 'nav-floor-down'
 export const FLOOR_DOOR_ICON = 'nav-floor-door'
 
-/** What stands on a navigation hotspot's floor disc. */
-export type FloorGlyph = 'pin' | 'up' | 'down' | 'door'
+export type { FloorGlyph }
 
-export function isFloorIcon(icon: string | null | undefined): boolean {
-  return icon === FLOOR_PIN_ICON || icon === FLOOR_UP_ICON || icon === FLOOR_DOWN_ICON || icon === FLOOR_DOOR_ICON
+/** Icon key → what the public viewer draws. */
+const FLOOR_ICON_GLYPH: Record<string, FloorGlyph> = {
+  'nav-floor-pin': 'beacon',
+  'nav-floor-ring': 'ring',
+  'nav-floor-marker': 'pin',
+  'nav-floor-up': 'up',
+  'nav-floor-down': 'down',
+  'nav-floor-door': 'door',
+  'nav-floor-stairs-up': 'stairs-up',
+  'nav-floor-stairs-down': 'stairs-down',
+  'nav-floor-lift': 'lift',
+  'nav-floor-exit': 'exit',
 }
 
-/** Older and missing nav icons get the pin. */
+export function isFloorIcon(icon: string | null | undefined): boolean {
+  return !!icon && icon in FLOOR_ICON_GLYPH
+}
+
+/** Older and missing nav icons get the beacon. */
 export function floorGlyph(icon: string | null | undefined): FloorGlyph {
-  return icon === FLOOR_UP_ICON ? 'up'
-    : icon === FLOOR_DOWN_ICON ? 'down'
-    : icon === FLOOR_DOOR_ICON ? 'door'
-    : 'pin'
+  return (icon && FLOOR_ICON_GLYPH[icon]) || 'beacon'
 }
 
 /** The picker entry a navigation hotspot shows as selected. */
 export function navPickerIcon(icon: string | null | undefined): string {
   return isFloorIcon(icon) ? icon! : FLOOR_PIN_ICON
+}
+
+/** Preview of a navigation hotspot's icon in its colour (pickers, hotspot list). */
+export function navIconPreview(icon: string | null | undefined, color: string | null | undefined): string {
+  return navPreview(floorGlyph(icon), color)
 }
 
 export const HOTSPOT_ICONS_BY_KEY: Record<string, string> = Object.fromEntries(
