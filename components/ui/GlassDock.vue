@@ -152,6 +152,11 @@
                 <span v-if="item.kind === 'back'" class="glass-dock__thumbFallback glass-dock__thumbBack" aria-hidden="true">
                   <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M15 18l-6-6 6-6"/></svg>
                 </span>
+                <!-- A short tag on the photo (e.g. "Guided": a guided-visit-only scene). -->
+                <span v-if="item.tag" class="glass-dock__tag" aria-hidden="true">
+                  <svg width="7" height="7" viewBox="0 0 24 24" fill="currentColor"><path d="M8 5v14l11-7z"/></svg>
+                  {{ item.tag }}
+                </span>
                 <span v-if="item.kind === 'group' && item.count" class="glass-dock__count" aria-hidden="true">
                   <svg width="9" height="9" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linejoin="round"><rect x="3" y="7" width="14" height="14" rx="2"/><path d="M7 3h14v14"/></svg>
                   {{ item.count }}
@@ -282,6 +287,8 @@ type DockItem = {
   ariaLabel?: string
   badge?: 'loading' | 'failed' | 'warn' | null
   tooltip?: string | null
+  /** A short word on the photo's corner, e.g. "Guided". */
+  tag?: string | null
   /** 'group' = a category folder (shows a shot count); 'back' = leave the folder. */
   kind?: 'group' | 'back'
   count?: number
@@ -1381,6 +1388,14 @@ onBeforeUnmount(() => {
 .glass-dock__item--group .glass-dock__thumb {
   /* Stacked-cards look: this card holds several shots. */
   box-shadow: 3px -3px 0 -1px rgba(255, 255, 255, 0.35), 6px -6px 0 -2px rgba(255, 255, 255, 0.18);
+}
+.glass-dock__tag {
+  position: absolute; left: 4px; top: 4px; z-index: 3;
+  display: inline-flex; align-items: center; gap: 3px;
+  padding: 2px 6px 2px 5px; border-radius: 999px;
+  background: rgba(0, 0, 0, 0.72); color: #fff;
+  font-size: 9px; font-weight: 700; letter-spacing: 0.02em; line-height: 1.1;
+  pointer-events: none;
 }
 .glass-dock__count {
   position: absolute; right: 4px; bottom: 4px; z-index: 3;

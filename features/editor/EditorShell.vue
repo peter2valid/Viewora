@@ -896,6 +896,7 @@ const sceneChips = computed(() => {
       badge,
       warnReason,
       imageUrl: scenePreviewUrl(s),
+      guidedOnly: guidedOnlyIds.value.has(s.id),
     }
   })
 })

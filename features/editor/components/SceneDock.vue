@@ -29,7 +29,7 @@ import { computed, onMounted, ref } from 'vue'
 import GlassDock from '~/components/ui/GlassDock.vue'
 
 const props = withDefaults(defineProps<{
-  scenes: { id: string; label: string; name?: string; group?: string | null; ready: boolean; imageUrl: string | null; badge?: 'loading' | 'failed' | 'warn' | null; warnReason?: string | null }[]
+  scenes: { id: string; label: string; name?: string; group?: string | null; ready: boolean; imageUrl: string | null; badge?: 'loading' | 'failed' | 'warn' | null; warnReason?: string | null; guidedOnly?: boolean }[]
   activeSceneId: string
   addScenePending: boolean
   showAdd?: boolean
@@ -66,7 +66,12 @@ const dockItems = computed(() =>
     // A ready scene can still carry a 'warn' badge (unreachable / dead-end) —
     // only fall back to the 'loading' spinner when there's no explicit badge.
     badge: s.badge ?? (s.ready ? null : 'loading'),
-    tooltip: s.badge === 'warn' ? s.warnReason : (s.id === props.activeSceneId ? 'Tap again to rename or set a category' : null),
+    // Guided visits only (Tour Settings → Who sees this scene): hidden from explorers.
+    tag: s.guidedOnly ? 'Guided' : null,
+    tooltip: s.badge === 'warn' ? s.warnReason
+      : s.id === props.activeSceneId ? 'Tap again to rename or set a category'
+      : s.guidedOnly ? 'Guided visits only: hidden when visitors explore on their own'
+      : null,
   }))
 )
 </script>
