@@ -28,6 +28,7 @@ import type { SpotlightEndReason, SpotlightObject, SpotlightRun } from './types'
 import { SPOT_TEXT } from './strings'
 import { startFocus, type FocusSession } from '~/shared/focus/focusMode'
 import { focusBox, needsPanning } from '~/shared/focus/geometry'
+import { overviewFrame, projectTo, renderOverview, type OverviewFrame } from './overview'
 import './spotlight.css'
 
 export interface RunOptions {
@@ -69,7 +70,7 @@ const SHEET_GAP = 12
 /** The line from the object to the panel (off: the panel sits beside the object). */
 const SHOW_LEADER = false
 
-function panelHeight(obj: SpotlightObject, panelW: number, ask: boolean, strip = false): number {
+function panelHeight(obj: SpotlightObject, panelW: number, ask: boolean, stripH = 0): number {
   const cpl = (px: number) => Math.max(8, Math.floor((panelW - 38) / px))
   const rows = (t: string, px: number) => Math.max(1, Math.ceil(t.length / cpl(px)))
   // Without a tag the title shares the head row with the close button.
@@ -77,14 +78,15 @@ function panelHeight(obj: SpotlightObject, panelW: number, ask: boolean, strip =
   return 34 + (obj.label ? 34 : 0) + titleRows * 26 + 8
     + obj.lines.reduce((n, l) => n + rows(l, 7.1) * 21 + 4, 0)
     + (ask ? 58 : 0)
-    + (strip ? STRIP_H + STRIP_GAP : 0)
+    + (stripH ? stripH + STRIP_GAP : 0)
 }
 
 const sheetWidth = (w: number) => Math.min(w - SHEET_GAP * 2, 480)
 
-/** Phones: the overview strip's height and the gap over it. */
-const STRIP_H = 92
+/** Phones: the gap over the overview strip. */
 const STRIP_GAP = 12
+/** The sheet's side padding and border: the strip's width is the sheet's less this. */
+const STRIP_INNER = 34
 
 /** The object's extent round its centre: yaw unwrapped, relative to obj.yaw. */
 function objectSpan(obj: SpotlightObject) {
@@ -109,53 +111,6 @@ function overflowsWidth(viewer: any, obj: SpotlightObject, w: number, h: number)
   return Math.max(-yMin, yMax) > halfH * 0.95
 }
 
-/**
- * Phones: the whole object in one flat strip, cut from the scene's base photo
- * (already loaded for the viewer, so no download) with its outline drawn on.
- * An equirectangular crop at one scale both ways: near the horizon it reads
- * as a normal photo. Yaw 0 is the photo's centre (no sphere correction here).
- */
-function overviewStrip(obj: SpotlightObject, src: string, stripW: number): HTMLElement | null {
-  if (!src || !obj.polygon?.length || stripW < 80) return null
-  const { yMin, yMax, pMin, pMax } = objectSpan(obj)
-  const HALF_PI = Math.PI / 2
-  const margin = (yMax - yMin) * 0.08 + 0.02
-  let a0 = yMin - margin
-  let spanY = (yMax - yMin) + margin * 2
-  let spanP = spanY * (STRIP_H / stripW)
-  // A tall object: widen the crop so its whole height fits too.
-  if (spanP < (pMax - pMin) * 1.15) {
-    spanP = (pMax - pMin) * 1.15
-    spanY = spanP * (stripW / STRIP_H)
-    a0 = (yMin + yMax) / 2 - spanY / 2
-  }
-  spanP = Math.min(spanP, Math.PI)
-  let top = (pMin + pMax) / 2 + spanP / 2
-  if (top > HALF_PI) top = HALF_PI
-  if (top - spanP < -HALF_PI) top = -HALF_PI + spanP
-  const k = stripW / spanY // px per radian, both ways
-  const imgW = 2 * Math.PI * k
-  const left = (obj.yaw + a0 + Math.PI) * k
-  const el = document.createElement('div')
-  el.className = 'vw-spot__strip'
-  el.style.height = `${STRIP_H}px`
-  el.style.backgroundImage = `url("${src.replace(/"/g, '%22')}")`
-  el.style.backgroundSize = `${fmt(imgW)}px ${fmt(Math.PI * k)}px`
-  el.style.backgroundPosition = `${fmt(-(((left % imgW) + imgW) % imgW))}px ${fmt(-(HALF_PI - top) * k)}px`
-  const pts = obj.polygon.map(([yaw, pitch]) => ({
-    x: (Math.atan2(Math.sin(yaw - obj.yaw), Math.cos(yaw - obj.yaw)) - a0) * k,
-    y: (top - pitch) * k,
-  }))
-  const art = svg('svg', { width: stripW, height: STRIP_H, viewBox: `0 0 ${stripW} ${STRIP_H}`, 'aria-hidden': 'true' })
-  const d = smoothClosedD(pts, 0, 0)
-  art.appendChild(svg('path', { d: `M0 0H${stripW}V${STRIP_H}H0Z` + d, 'fill-rule': 'evenodd', class: 'vw-spot__strip-dim' }))
-  art.appendChild(svg('path', { d, class: 'vw-spot__strip-glow' }))
-  art.appendChild(svg('path', { d, class: 'vw-spot__strip-line' }))
-  el.appendChild(art)
-  el.setAttribute('role', 'img')
-  el.setAttribute('aria-label', SPOT_TEXT.overview(obj.title))
-  return el
-}
 
 /**
  * The pitch to aim at so obj sits in the middle of the view above a covered
@@ -365,8 +320,10 @@ export function runSpotlight(viewer: any, obj: SpotlightObject, opts: RunOptions
   const sheet0 = w0 > 0 && w0 < SHEET_MAX_W
   // Too wide for the phone's view: the sheet shows the whole object in a strip.
   const stripSrc: string = sheet0 && overflowsWidth(viewer, obj, w0, h0) ? (viewer.config?.panorama?.baseUrl || '') : ''
+  const overview: OverviewFrame | null = stripSrc ? overviewFrame(obj.polygon, obj.yaw) : null
+  const stripHeight = (sheetW: number) => (overview ? Math.round((sheetW - STRIP_INNER) / overview.aspect) : 0)
   const frameInset = sheet0
-    ? inset + SHEET_GAP + Math.min(Math.round(h0 * SHEET_MAX_SHARE), panelHeight(obj, sheetWidth(w0), !!opts.ask, !!stripSrc)) + 8
+    ? inset + SHEET_GAP + Math.min(Math.round(h0 * SHEET_MAX_SHARE), panelHeight(obj, sheetWidth(w0), !!opts.ask, stripHeight(sheetWidth(w0)))) + 8
     : inset
   const zoomTo = fitZoom(viewer, obj, frameInset, sheet0)
   const to = { yaw: obj.yaw, pitch: framedPitch(viewer, obj, frameInset, zoomTo) }
@@ -544,10 +501,10 @@ export function runSpotlight(viewer: any, obj: SpotlightObject, opts: RunOptions
       panel.append(head, sr, ...lines.map(l => l.el))
     }
     // Phones, an object wider than the view: the whole of it at a glance.
-    let hasStrip = false
-    if (useSheet && stripSrc) {
-      const strip = overviewStrip(obj, stripSrc, sheetWidth(w) - 34)
-      if (strip) { panel.append(strip); hasStrip = true }
+    let stripH = 0
+    if (useSheet && overview) {
+      stripH = stripHeight(sheetWidth(w))
+      panel.append(buildStrip(overview, sheetWidth(w) - STRIP_INNER, stripH))
     }
     // "Ask about this": not typed, it's there with the panel.
     if (opts.ask) {
@@ -565,7 +522,7 @@ export function runSpotlight(viewer: any, obj: SpotlightObject, opts: RunOptions
     const panelW = useSheet ? sheetWidth(w) : Math.min(320, w - 32)
     wrapEl.style.width = `${panelW}px`
     wrapEl.appendChild(panel)
-    const ph = panelHeight(obj, panelW, !!opts.ask, hasStrip)
+    const ph = panelHeight(obj, panelW, !!opts.ask, stripH)
 
     const clamp = (v: number, a: number, b: number) => Math.max(a, Math.min(b, v))
     let px: number; let py: number
@@ -785,6 +742,7 @@ export function runSpotlight(viewer: any, obj: SpotlightObject, opts: RunOptions
     // Done reading: it closes by itself, a little later if the visitor folded
     // it to look at the object.
     const autoClose = () => {
+      if (closeLightbox) { linger = gsap.delayedCall(2, autoClose); return }
       if (mini) {
         const idle = (performance.now() - lastLook) / 1000
         if (idle < MINI_LINGER_S) { linger = gsap.delayedCall(MINI_LINGER_S - idle + 0.1, autoClose); return }
@@ -854,7 +812,116 @@ export function runSpotlight(viewer: any, obj: SpotlightObject, opts: RunOptions
     on(viewer, 'zoom-updated', moved)
     on(viewer, 'size-updated', () => dismiss('moved'))
     on(document, 'visibilitychange', () => { if (document.hidden) dismiss('hidden') })
-    on(window, 'keydown', (e: KeyboardEvent) => { if (e.key === 'Escape') dismiss('close') })
+    on(window, 'keydown', (e: KeyboardEvent) => {
+      if (e.key !== 'Escape') return
+      if (closeLightbox) closeLightbox()
+      else dismiss('close')
+    })
+  }
+
+  // ── Phones, an object wider than the view: the whole of it at a glance. ──
+  /** The drawn picture (shared by the strip and the full-screen view). */
+  let overviewCanvas: HTMLCanvasElement | null = null
+  let closeLightbox: (() => void) | null = null
+  /** Keeps a touch, click or wheel on our own UI from reaching the panorama. */
+  const shield = (el: HTMLElement) => {
+    const stop = (e: Event) => e.stopPropagation()
+    for (const t of ['pointerdown', 'pointerup', 'mousedown', 'mouseup', 'click']) on(el, t, stop)
+    for (const t of ['touchstart', 'touchmove', 'touchend', 'wheel']) on(el, t, stop, { passive: true })
+  }
+
+  /** The picture with the outline glowing on it and the rest dimmed, W × H CSS px. */
+  function overviewArt(frame: OverviewFrame, W: number, H: number): SVGSVGElement {
+    const pr = projectTo(frame, W, H)
+    const pts = obj.polygon.map(([yaw, pitch]) => pr(yaw, pitch)).filter((q): q is { x: number; y: number } => !!q)
+    const art = svg('svg', { viewBox: `0 0 ${fmt(W)} ${fmt(H)}`, preserveAspectRatio: 'none', 'aria-hidden': 'true' })
+    if (pts.length < 3) return art
+    const d = smoothClosedD(pts, 0, 0)
+    art.appendChild(svg('path', { d: `M0 0H${fmt(W)}V${fmt(H)}H0Z` + d, 'fill-rule': 'evenodd', class: 'vw-spot__strip-dim' }))
+    art.appendChild(svg('path', { d, class: 'vw-spot__strip-glow' }))
+    art.appendChild(svg('path', { d, class: 'vw-spot__strip-line' }))
+    return art
+  }
+
+  function buildStrip(frame: OverviewFrame, W: number, H: number): HTMLElement {
+    const el = document.createElement('button')
+    el.type = 'button'
+    el.className = 'vw-spot__strip is-loading'
+    el.style.height = `${H}px`
+    el.setAttribute('aria-label', SPOT_TEXT.overview(obj.title))
+    const zoomIcon = document.createElement('span')
+    zoomIcon.className = 'vw-spot__strip-expand'
+    zoomIcon.setAttribute('aria-hidden', 'true')
+    zoomIcon.innerHTML = '<svg viewBox="0 0 24 24" width="14" height="14"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>'
+    el.append(overviewArt(frame, W, H), zoomIcon)
+    shield(el)
+    on(el, 'click', () => { if (overviewCanvas) openLightbox(frame) })
+    // Drawn after the panel is in (sliced between frames); 2× for sharp phones.
+    const dpr = Math.min(2, window.devicePixelRatio || 1)
+    renderOverview(stripSrc, frame, Math.round(Math.max(W * dpr, 1400)), () => state === 'closed').then(c => {
+      if (!c || state === 'closed') { if (!c) el.remove(); return }
+      overviewCanvas = c
+      const shown = document.createElement('canvas')
+      shown.width = c.width; shown.height = c.height
+      shown.getContext('2d')?.drawImage(c, 0, 0)
+      el.insertBefore(shown, el.firstChild)
+      el.classList.remove('is-loading')
+    })
+    return el
+  }
+
+  /** Full screen, like a photo: the picture at the screen's height, dragged along. */
+  function openLightbox(frame: OverviewFrame) {
+    if (closeLightbox || !overviewCanvas) return
+    const vw = container.clientWidth, vh = container.clientHeight
+    const H = Math.round(Math.min(vh - 150, Math.max(vw / frame.aspect, Math.min(420, vh * 0.55))))
+    const W = Math.round(H * frame.aspect)
+    const box = document.createElement('div')
+    box.className = 'vw-spot-lb'
+    box.setAttribute('role', 'dialog')
+    box.setAttribute('aria-label', SPOT_TEXT.overview(obj.title))
+    const bar = document.createElement('div')
+    bar.className = 'vw-spot-lb__bar'
+    const name = document.createElement('p')
+    name.className = 'vw-spot-lb__title'
+    name.textContent = obj.title
+    const x = document.createElement('button')
+    x.type = 'button'
+    x.className = 'vw-spot-lb__x'
+    x.setAttribute('aria-label', SPOT_TEXT.close)
+    x.innerHTML = '<svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>'
+    bar.append(name, x)
+    const scroller = document.createElement('div')
+    scroller.className = 'vw-spot-lb__scroll'
+    const pic = document.createElement('div')
+    pic.className = 'vw-spot-lb__pic'
+    pic.style.width = `${W}px`
+    pic.style.height = `${H}px`
+    const cv = document.createElement('canvas')
+    cv.width = overviewCanvas.width; cv.height = overviewCanvas.height
+    cv.getContext('2d')?.drawImage(overviewCanvas, 0, 0)
+    pic.append(cv, overviewArt(frame, W, H))
+    scroller.append(pic)
+    box.append(bar, scroller)
+    if (W > vw) {
+      const hint = document.createElement('p')
+      hint.className = 'vw-spot-lb__hint'
+      hint.textContent = SPOT_TEXT.dragAlong
+      box.append(hint)
+    }
+    shield(box)
+    container.appendChild(box)
+    scroller.scrollLeft = Math.max(0, (W - vw) / 2)
+    const close = () => {
+      if (!closeLightbox) return
+      closeLightbox = null
+      box.remove()
+    }
+    on(x, 'click', close)
+    // A tap on the dark round the picture closes it too.
+    on(box, 'click', (e: Event) => { if (e.target === box || e.target === scroller) close() })
+    closeLightbox = close
+    x.focus({ preventScroll: true })
   }
 
   // ── 3. Close: kill the timeline, fade out, hand the camera back. ──
@@ -869,6 +936,7 @@ export function runSpotlight(viewer: any, obj: SpotlightObject, opts: RunOptions
     focus?.release(); focus = null
     state = 'closed'
     liveRuns--
+    closeLightbox?.()
     for (const off of offs.splice(0)) off()
     if (starter) { cancelAnimationFrame(starter); starter = 0 }
     tl?.kill(); tl = null

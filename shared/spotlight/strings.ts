@@ -7,7 +7,9 @@ export const SPOT_TEXT = {
   /** Folded label, when the object is wider than the screen. */
   dragHint: 'Drag to see all of it',
   /** The whole-object strip on phones (screen readers). */
-  overview: (title: string) => `${title}, the whole of it`,
+  overview: (title: string) => `${title}, the whole of it: open full screen`,
+  /** Full-screen picture wider than the screen. */
+  dragAlong: 'Drag to look along it',
   showDescription: (title: string) => `${title}: show the description`,
   /** The label tag on an object (screen readers). */
   tagAria: (title: string) => `${title}: show details`,
