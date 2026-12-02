@@ -790,6 +790,39 @@ export function useHotspotEditor(
     saveHotspotEdit()
   }
 
+  /**
+   * Every hotspot of the copied kind in every scene. Scenes whose hotspots
+   * haven't been loaded yet are loaded first, so none is skipped.
+   */
+  const pastingToTour = ref(false)
+  async function pasteStyleToTour() {
+    const style = copiedStyle.value
+    if (!style || pastingToTour.value) return
+    pastingToTour.value = true
+    try {
+      const missing = sceneChips.value.map(c => c.id).filter(id => !isLocalSceneId(id) && hotspotsByScene.value[id] === undefined)
+      if (missing.length) await Promise.all(missing.map(id => fetchHotspots(id)))
+      const open = editorStore.selectedHotspotId
+      let count = 0
+      let sceneCount = 0
+      for (const [sceneId, list] of Object.entries(hotspotsByScene.value)) {
+        const targets = (list ?? []).filter(h => sameFamily(style, draftFromHotspot(h)))
+        if (!targets.length) continue
+        sceneCount++
+        for (const h of targets) {
+          if (h.id === open) editDraft.value = pasteStyle(editDraft.value, style)
+          restyle(sceneId, h, style)
+          count++
+        }
+      }
+      showToast(count
+        ? `Style pasted on ${count} hotspot${count === 1 ? '' : 's'} in ${sceneCount} scene${sceneCount === 1 ? '' : 's'}`
+        : 'No hotspots of this kind in the tour')
+    } finally {
+      pastingToTour.value = false
+    }
+  }
+
   /** From the hover menu: copy any hotspot's look without opening it. */
   function copyStyleFrom(id: string) {
     id = liveId(id)
@@ -901,5 +934,7 @@ export function useHotspotEditor(
     pasteStyleToDraft,
     copyStyleFrom,
     pasteStyleOnto,
+    pasteStyleToTour,
+    pastingToTour,
   }
 }

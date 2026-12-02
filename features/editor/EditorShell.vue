@@ -103,6 +103,8 @@
       @copy-style="copyHotspotStyle"
       @paste-style="pasteHotspotStyle"
       @paste-style-scene="pasteStyleToScene"
+      :pasting-to-tour="pastingToTour"
+      @paste-style-tour="pasteStyleToTour"
     />
 
     <LeftToolbar
@@ -935,6 +937,8 @@ const {
   pasteStyleToDraft,
   copyStyleFrom,
   pasteStyleOnto,
+  pasteStyleToTour,
+  pastingToTour,
 } = useHotspotEditor(
   apiFetch,
   editorStore,

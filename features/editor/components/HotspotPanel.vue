@@ -23,6 +23,7 @@ const props = defineProps<{
   copiedStyle?: HotspotStyle | null
   /** How many hotspots in this scene the copied style fits. */
   sceneStyleCount?: number
+  pastingToTour?: boolean
 }>()
 
 const emit = defineEmits<{
@@ -38,7 +39,23 @@ const emit = defineEmits<{
   (e: 'copy-style'): void
   (e: 'paste-style'): void
   (e: 'paste-style-scene'): void
+  (e: 'paste-style-tour'): void
 }>()
+
+/** "Whole tour" asks for a second click within 4 s before it changes every scene. */
+const confirmTour = ref(false)
+let confirmTimer: ReturnType<typeof setTimeout> | null = null
+function onTourPaste() {
+  if (!confirmTour.value) {
+    confirmTour.value = true
+    if (confirmTimer) clearTimeout(confirmTimer)
+    confirmTimer = setTimeout(() => { confirmTour.value = false }, 4000)
+    return
+  }
+  confirmTour.value = false
+  if (confirmTimer) clearTimeout(confirmTimer)
+  emit('paste-style-tour')
+}
 
 /** Paste only makes sense for a hotspot of the copied kind, or for its sizes and label. */
 const pasteFits = computed(() => !!props.copiedStyle && sameFamily(props.copiedStyle, props.draft))
@@ -716,6 +733,16 @@ function setLinkStyle(style: 'interior' | undefined) {
             title="Give every hotspot of this kind in this scene the copied look"
             @click="$emit('paste-style-scene')"
           >To all {{ sceneStyleCount }} here</button>
+          <!-- Every scene: a second click confirms (it can change hundreds of hotspots). -->
+          <button
+            v-if="copiedStyle"
+            type="button"
+            class="hs-style-btn hs-style-btn--all"
+            :class="{ 'hs-style-btn--confirm': confirmTour }"
+            :disabled="pastingToTour"
+            title="Give every hotspot of this kind, in every scene, the copied look"
+            @click="onTourPaste"
+          >{{ pastingToTour ? 'Pasting…' : confirmTour ? 'Click again: whole tour' : 'Whole tour' }}</button>
         </div>
 
         <!-- ── Footer ── -->
@@ -1316,6 +1343,7 @@ function setLinkStyle(style: 'interior' | undefined) {
 .hs-style-btn:disabled { opacity: 0.4; cursor: not-allowed; }
 .hs-style-btn:focus-visible { outline: 2px solid #818cf8; outline-offset: 2px; }
 .hs-style-btn--all { border-color: rgba(129,140,248,0.45); color: #c7d2fe; }
+.hs-style-btn--confirm { background: #4f46e5; border-color: #4f46e5; color: #fff; }
 @media (prefers-reduced-motion: reduce) { .hs-style-btn { transition: none; } .hs-style-btn:active:not(:disabled) { transform: none; } }
 
 /* ── Footer ── */
