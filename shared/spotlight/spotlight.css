@@ -43,10 +43,10 @@
 /* The outline: a soft violet band (halo strokes, widest and faintest first)
    round a thin gradient core. Stacked, they're dense at the edge and fade out. */
 .vw-spot__halo { fill: none; stroke: var(--vw-spot-ink); stroke-linejoin: round; stroke-linecap: round; }
-.vw-spot__halo--1 { stroke-width: 11; stroke-opacity: 0.09; }
-.vw-spot__halo--2 { stroke-width: 6.5; stroke-opacity: 0.18; }
-.vw-spot__halo--3 { stroke-width: 3.5; stroke-opacity: 0.32; }
-.vw-spot__line { stroke: var(--vw-spot-ink); stroke-width: 1.2; }
+.vw-spot__halo--1 { stroke-width: 16; stroke-opacity: 0.08; }
+.vw-spot__halo--2 { stroke-width: 9; stroke-opacity: 0.16; }
+.vw-spot__halo--3 { stroke-width: 4.5; stroke-opacity: 0.32; }
+.vw-spot__line { stroke: var(--vw-spot-ink); stroke-width: 1.5; }
 .vw-spot__corners { stroke: var(--vw-spot-ink); stroke-width: 1.4; opacity: 0; }
 .vw-spot__scan { fill: var(--vw-spot-ink); opacity: 0; fill-opacity: 0.55; }
 

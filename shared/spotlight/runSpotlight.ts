@@ -192,6 +192,30 @@ function svg<K extends keyof SVGElementTagNameMap>(tag: K, attrs: Record<string,
 
 const fmt = (n: number) => Math.round(n * 10) / 10
 
+/**
+ * A closed outline as a smooth curve: each corner becomes a quadratic bend
+ * through the midpoints of its two edges, so the polygon's kinks (SAM's ~20-60
+ * points round a body) vanish. Few points means Studio's "straight edges"
+ * (windows, signs): those keep their corners. Points under 2 px apart are merged.
+ */
+function smoothClosedD(pts: Array<{ x: number; y: number }>, ox: number, oy: number): string {
+  const p: Array<{ x: number; y: number }> = []
+  for (const q of pts) {
+    const last = p[p.length - 1]
+    if (!last || Math.hypot(q.x - last.x, q.y - last.y) >= 2) p.push({ x: q.x - ox, y: q.y - oy })
+  }
+  if (p.length > 2 && Math.hypot(p[0]!.x - p[p.length - 1]!.x, p[0]!.y - p[p.length - 1]!.y) < 2) p.pop()
+  if (p.length <= STRAIGHT_MAX_POINTS) return 'M' + p.map(q => `${fmt(q.x)} ${fmt(q.y)}`).join('L') + 'Z'
+  const mid = (a: { x: number; y: number }, b: { x: number; y: number }) => `${fmt((a.x + b.x) / 2)} ${fmt((a.y + b.y) / 2)}`
+  const n = p.length
+  let d = 'M' + mid(p[n - 1]!, p[0]!)
+  for (let i = 0; i < n; i++) d += `Q${fmt(p[i]!.x)} ${fmt(p[i]!.y)} ${mid(p[i]!, p[(i + 1) % n]!)}`
+  return d + 'Z'
+}
+
+/** Outlines this small are straight-edged on purpose (Studio's "Straight edges"). */
+const STRAIGHT_MAX_POINTS = 8
+
 function perimeter(pts: Array<{ x: number; y: number }>, closed: boolean): number {
   let len = 0
   for (let i = 1; i < pts.length; i++) len += Math.hypot(pts[i]!.x - pts[i - 1]!.x, pts[i]!.y - pts[i - 1]!.y)
@@ -334,7 +358,9 @@ export function runSpotlight(viewer: any, obj: SpotlightObject, opts: RunOptions
     const bx0 = Math.min(...xs); const bx1 = Math.max(...xs)
     const by0 = Math.min(...ys); const by1 = Math.max(...ys)
     const cy = (by0 + by1) / 2
-    const pathD = (ox: number, oy: number) => 'M' + pts.map(q => `${fmt(q.x - ox)} ${fmt(q.y - oy)}`).join('L') + 'Z'
+    // Smoothed (the curve is no longer than the polygon, so its perimeter
+    // still covers the dash that draws it on).
+    const pathD = (ox: number, oy: number) => smoothClosedD(pts, ox, oy)
 
     root = document.createElement('div')
     root.className = 'vw-spot' + (lite ? ' vw-spot--lite' : '')
@@ -568,6 +594,12 @@ export function runSpotlight(viewer: any, obj: SpotlightObject, opts: RunOptions
           if (v[0]! * dir[0]! + v[1]! * dir[1]! + v[2]! * dir[2]! < 0.15) return null
           try { const q = viewer.dataHelper.sphericalCoordsToViewerCoords({ yaw, pitch }); return Number.isFinite(q?.x) && Number.isFinite(q?.y) ? q : null } catch { return null }
         })
+        if (pts2.every(Boolean)) {
+          const d = smoothClosedD(pts2 as Array<{ x: number; y: number }>, 0, 0)
+          trackPath.setAttribute('d', d)
+          trackHalo.setAttribute('d', d)
+          return
+        }
         let d = ''
         let at = -1
         for (let i = 0; i < n; i++) {
