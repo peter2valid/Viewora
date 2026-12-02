@@ -81,9 +81,20 @@
               <span class="jp-story__eyebrow">{{ stepLabel }}</span>
               <span class="jp-story__title">{{ kind === 'area' || (state === 'done' && stopAfter === null) ? journey.title : journey.chapters[chapter]?.title }}</span>
             </p>
-            <!-- Fixed height: a long line scrolls up gently as it is said, so the strip never grows. -->
-            <div ref="captionBox" class="jp-caption" :class="{ 'jp-caption--off': !captionsOn && state === 'playing', 'jp-caption--long': captionOverflow > 0 }">
-              <p ref="captionInner" class="jp-caption__inner" :style="captionOverflow > 0 ? { transform: `translateY(${-captionShift}px)` } : undefined">
+            <!-- Lyrics-style: the piece being said is bright, the next one dim under
+                 it; when it's said it slides up and away. Two lines tall, however
+                 long the script. Screen readers get the whole line once. -->
+            <div ref="captionBox" class="jp-caption" :class="{ 'jp-caption--off': !captionsOn && state === 'playing', 'jp-caption--lyrics': lyrics }">
+              <template v-if="lyrics">
+                <div class="jp-lyrics" :style="{ transform: `translateY(${-lyricAt * 1.4}em)` }" aria-hidden="true">
+                  <span
+                    v-for="(c, i) in chunks" :key="`${caption.length}:${i}`" class="jp-lyric"
+                    :class="{ 'is-now': i === lyricAt, 'is-next': i === lyricAt + 1, 'is-past': i < lyricAt }"
+                  >{{ c }}</span>
+                </div>
+                <span class="jp-sr">{{ caption }}</span>
+              </template>
+              <p v-else class="jp-caption__inner">
                 <template v-if="state === 'paused' && pausedByUser">You're looking around. The visit carries on from here when you're ready.</template>
                 <template v-else-if="state === 'done' && stopAfter !== null">End of this step.</template>
                 <template v-else-if="state === 'done' && kind === 'area'">That's {{ journey.title }}. Pick another area, or look around.</template>
@@ -151,6 +162,7 @@
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { deg, journeyMinutes, speakMs, type Journey, type JourneyAction, type JourneyView } from '~/shared/utils/journey'
 import { runLine } from '~/shared/utils/lineClock'
+import { captionChunks, chunkAt } from '~/shared/utils/captionChunks'
 
 export interface JourneyApi {
   /** Walk to a scene through the tour's links. Resolves on arrival (or when stopped). */
@@ -269,23 +281,22 @@ const segFills = computed<number[]>(() => {
 watch(chapter, (i) => emit('chapter', i))
 
 /**
- * A long line doesn't grow the strip: its box stays two lines tall (three on
- * a phone) and the text scrolls up as the line is said, a little ahead of the
- * voice so the words being spoken are in view.
+ * Lyrics-style captions (captionChunks.ts): the line is cut into pieces that
+ * fit one caption line at the box's width; the one being said follows the
+ * voice (lineFrac).
  */
 const captionBox = ref<HTMLElement | null>(null)
-const captionInner = ref<HTMLElement | null>(null)
-const captionOverflow = ref(0)
+const maxChars = ref(60)
 function measureCaption() {
-  const box = captionBox.value, inner = captionInner.value
-  captionOverflow.value = box && inner ? Math.max(0, inner.scrollHeight - box.clientHeight) : 0
+  const box = captionBox.value
+  if (!box || !box.clientWidth) return
+  const fs = parseFloat(getComputedStyle(box).fontSize) || 16
+  maxChars.value = Math.max(16, Math.min(80, Math.floor(box.clientWidth / (fs * 0.55))))
 }
-const captionShift = computed(() => {
-  if (state.value !== 'playing' && state.value !== 'paused') return 0
-  if (pausedByUser.value) return 0
-  const f = Math.min(1, Math.max(0, (lineFrac.value - 0.15) / 0.7))
-  return Math.round(captionOverflow.value * f)
-})
+const chunks = computed(() => captionChunks(caption.value, maxChars.value))
+const lyrics = computed(() => captionsOn.value && chunks.value.length > 1
+  && (state.value === 'playing' || (state.value === 'paused' && !pausedByUser.value)))
+const lyricAt = computed(() => chunkAt(chunks.value, lineFrac.value))
 onMounted(() => window.addEventListener('resize', measureCaption))
 onBeforeUnmount(() => window.removeEventListener('resize', measureCaption))
 
@@ -900,8 +911,13 @@ onBeforeUnmount(() => {
 .jp-story__eyebrow { flex-shrink: 0; font-size: 12px; font-weight: 600; letter-spacing: 0.04em; text-transform: uppercase; color: rgba(255,255,255,0.6); font-variant-numeric: tabular-nums; }
 .jp-story__title { min-width: 0; font-size: 18px; font-weight: 700; line-height: 1.25; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; text-shadow: 0 1px 2px rgba(0,0,0,0.35); }
 .jp-caption { --lines: 3; position: relative; margin: 4px 0 0; max-height: calc(1.4em * var(--lines)); overflow: hidden; font-size: 16px; line-height: 1.4; }
-.jp-caption--long { height: calc(1.4em * var(--lines)); -webkit-mask-image: linear-gradient(to bottom, transparent 0, #000 0.4em); mask-image: linear-gradient(to bottom, transparent 0, #000 0.4em); }
-.jp-caption__inner { margin: 0; font-weight: 500; color: rgba(255,255,255,0.94); text-shadow: 0 1px 2px rgba(0,0,0,0.4); transition: transform 0.6s ease-out; }
+.jp-caption--lyrics { height: 2.8em; max-height: none; }
+.jp-lyrics { display: flex; flex-direction: column; transition: transform 180ms ease-out; }
+.jp-lyric { display: block; height: 1.4em; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 500; color: #fff; text-shadow: 0 1px 2px rgba(0,0,0,0.4); opacity: 0; transition: opacity 180ms ease-out; }
+.jp-lyric.is-now { opacity: 1; }
+.jp-lyric.is-next { opacity: 0.45; }
+.jp-sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+.jp-caption__inner { margin: 0; font-weight: 500; color: rgba(255,255,255,0.94); text-shadow: 0 1px 2px rgba(0,0,0,0.4); }
 .jp-caption--off { display: none; }
 .jp-story--spot .jp-caption { display: none; }
 
@@ -952,7 +968,7 @@ onBeforeUnmount(() => {
 @keyframes jp-edge { 0% { opacity: 0; transform: scale(0.85); } 25% { opacity: 1; transform: scale(1); } 100% { opacity: 0; } }
 @media (prefers-reduced-motion: reduce) {
   .jp-edge-flash { animation: none; opacity: 0.9; }
-  .jp-bars__seg b, .jp-round, .jp-play, .jp-pill, .jp-btn, .jp-choice, .jp-caption__inner { transition: none; }
+  .jp-bars__seg b, .jp-round, .jp-play, .jp-pill, .jp-btn, .jp-choice, .jp-lyrics, .jp-lyric { transition: none; }
   .jp-round:active, .jp-play:active, .jp-btn:active, .jp-choice:active { transform: none; }
 }
 </style>
