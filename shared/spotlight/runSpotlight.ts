@@ -26,7 +26,7 @@ import { gsap } from 'gsap'
 import { cameraMoveMs } from '~/shared/utils/viewerAdapters/psvAdapter'
 import type { SpotlightEndReason, SpotlightObject, SpotlightRun } from './types'
 import { SPOT_TEXT } from './strings'
-import { startFocus, type FocusSession } from '~/shared/focus/focusMode'
+import { panEnds, startFocus, type FocusSession } from '~/shared/focus/focusMode'
 import { focusBox, needsPanning } from '~/shared/focus/geometry'
 import { overviewFrame, projectTo, renderOverview, type OverviewFrame } from './overview'
 import './spotlight.css'
@@ -286,6 +286,13 @@ export function runSpotlight(viewer: any, obj: SpotlightObject, opts: RunOptions
   let landed = { yaw: obj.yaw, pitch: obj.pitch, zoom: obj.zoom }
   /** Folded to a small label by a tap (phones): the outline stays, the panel waits. */
   let mini = false
+  /**
+   * Wider than the view: the camera lands on its left end and glides once to
+   * the right end while the text and voice run (`gliding`); the outline then
+   * follows the view, redrawn each frame (`live`), since it never sits still.
+   */
+  let live = false
+  let gliding = false
   let fold: ((on: boolean) => void) | null = null
   let small = false
   /** Folded: redraw the following outline (after the view moved). */
@@ -326,7 +333,11 @@ export function runSpotlight(viewer: any, obj: SpotlightObject, opts: RunOptions
     ? inset + SHEET_GAP + Math.min(Math.round(h0 * SHEET_MAX_SHARE), panelHeight(obj, sheetWidth(w0), !!opts.ask, stripHeight(sheetWidth(w0)))) + 8
     : inset
   const zoomTo = fitZoom(viewer, obj, frameInset, sheet0)
-  const to = { yaw: obj.yaw, pitch: framedPitch(viewer, obj, frameInset, zoomTo) }
+  const shape = obj.polygon.map(([yaw, pitch]) => ({ yaw, pitch }))
+  const toPitch = framedPitch(viewer, obj, frameInset, zoomTo)
+  // Too wide to see at once: start at its left end (the glide goes right).
+  const ends = reduce ? null : panEnds(viewer, [shape], zoomTo, toPitch)
+  const to = ends ? ends.left : { yaw: obj.yaw, pitch: toPitch }
   let tilesHeld = true
   const releaseTiles = () => { if (tilesHeld) { tilesHeld = false; adapter?.vwHoldTiles?.(false) } }
   adapter?.vwHoldTiles?.(true)
@@ -345,9 +356,10 @@ export function runSpotlight(viewer: any, obj: SpotlightObject, opts: RunOptions
     // Focus for an object that doesn't fit the screen (or one marked focus):
     // the rest dims and stays dimmed while the visitor looks along it, the
     // camera can't wander off, and one sweep shows it end to end first.
-    if (wantsFocus()) {
-      focus = startFocus(viewer, [obj.polygon.map(([yaw, pitch]) => ({ yaw, pitch }))], { lite })
-      if (focus.wide && !reduce) {
+    if (ends || wantsFocus()) {
+      focus = startFocus(viewer, [shape], { lite })
+      if (ends) live = true // the glide runs with the text (see open)
+      else if (focus.wide && !reduce) {
         releaseTiles() // the sweep shows the whole object: its tiles are worth loading
         await focus.sweep()
         if (state !== 'moving') return
@@ -362,6 +374,21 @@ export function runSpotlight(viewer: any, obj: SpotlightObject, opts: RunOptions
     if (state !== 'moving') return
     open(secs, voice && Number.isFinite(voice.duration) ? voice : null)
   })
+
+  /** Left end → right end, once, timed to the narration; it stays at the right end. */
+  function startGlide(totalS: number) {
+    if (!ends || !focus || state !== 'open') return
+    releaseTiles() // everything along the way is shown: its tiles are worth loading
+    gliding = true
+    const ms = Math.min(14000, Math.max(3000, totalS * 1000 * 0.9))
+    focus.glide(ends.right, ms).then(() => {
+      gliding = false
+      if (state !== 'open') return
+      const p = viewer.getPosition?.()
+      landed = { yaw: p?.yaw ?? landed.yaw, pitch: p?.pitch ?? landed.pitch, zoom: viewer.getZoomLevel?.() ?? landed.zoom }
+      trackRedraw?.()
+    })
+  }
 
   /** The object is bigger than the view at the landed zoom, or marked focus. */
   function wantsFocus(): boolean {
@@ -628,14 +655,33 @@ export function runSpotlight(viewer: any, obj: SpotlightObject, opts: RunOptions
       // Folded, the view can be dragged and zoomed: a full-view outline then
       // follows the object (redrawn on the next frame after each move; only a
       // thin path, the dim is hidden while folded).
+      // The same aura as the outline: halos clipped to outside the shape (the
+      // clip's path is redrawn with it), a bright edge on top.
       const track = svg('svg', { class: 'vw-spot__track', width: w, height: h, viewBox: `0 0 ${w} ${h}`, 'aria-hidden': 'true' })
-      const trackHalo = svg('path', { class: 'vw-spot__halo vw-spot__halo--6', d: '' }) // narrow: no aura clip here
+      const tDefs = svg('defs', {})
+      const tClipId = `vw-spot-taura-${obj.id}`.replace(/[^\w-]/g, '')
+      const tClip = svg('clipPath', { id: tClipId })
+      const tClipPath = svg('path', { d: '', 'clip-rule': 'evenodd' })
+      tClip.appendChild(tClipPath)
+      const tGrad = svg('linearGradient', { id: `${tClipId}-g`, gradientUnits: 'userSpaceOnUse', x1: 0, y1: 0, x2: w, y2: h })
+      for (const [offset, color] of [['0', '#f5f3ff'], ['0.5', '#ddd6fe'], ['1', '#c4b5fd']] as const) tGrad.appendChild(svg('stop', { offset, 'stop-color': color }))
+      tDefs.append(tClip, tGrad)
+      const tAura = svg('g', { 'clip-path': `url(#${tClipId})` })
+      const trackHalos = (lite ? [2, 4, 6] : [1, 2, 3, 4, 5, 6]).map(n => svg('path', { class: `vw-spot__halo vw-spot__halo--${n}`, d: '' }))
+      tAura.append(...trackHalos)
       const trackPath = svg('path', { class: 'vw-spot__line', d: '' })
-      track.append(trackHalo, trackPath)
+      trackPath.style.stroke = `url(#${tClipId}-g)`
+      track.append(tDefs, tAura, trackPath)
+      const setTrack = (d: string, closed: boolean) => {
+        trackPath.setAttribute('d', d)
+        for (const p of trackHalos) p.setAttribute('d', d)
+        // Clip only round a whole shape (a broken one has no inside).
+        tClipPath.setAttribute('d', closed ? `M0 0H${w}V${h}H0Z` + d : `M0 0H${w}V${h}H0Z`)
+      }
       let trackFrame = 0
       const drawTrack = () => {
         trackFrame = 0
-        if (!mini) return
+        if (!mini && !live) return
         const cam = viewer.getPosition?.()
         if (!cam) return
         const dir = [Math.cos(cam.pitch) * Math.sin(cam.yaw), Math.sin(cam.pitch), Math.cos(cam.pitch) * Math.cos(cam.yaw)]
@@ -647,9 +693,7 @@ export function runSpotlight(viewer: any, obj: SpotlightObject, opts: RunOptions
           try { const q = viewer.dataHelper.sphericalCoordsToViewerCoords({ yaw, pitch }); return Number.isFinite(q?.x) && Number.isFinite(q?.y) ? q : null } catch { return null }
         })
         if (pts2.every(Boolean)) {
-          const d = smoothClosedD(pts2 as Array<{ x: number; y: number }>, 0, 0)
-          trackPath.setAttribute('d', d)
-          trackHalo.setAttribute('d', d)
+          setTrack(smoothClosedD(pts2 as Array<{ x: number; y: number }>, 0, 0), true)
           return
         }
         let d = ''
@@ -661,10 +705,16 @@ export function runSpotlight(viewer: any, obj: SpotlightObject, opts: RunOptions
           d += `L${fmt(b.x)} ${fmt(b.y)}`
           at = (i + 1) % n
         }
-        trackPath.setAttribute('d', d)
-        trackHalo.setAttribute('d', d)
+        setTrack(d, false)
       }
-      trackRedraw = () => { if (mini && !trackFrame) trackFrame = requestAnimationFrame(drawTrack) }
+      trackRedraw = () => { if ((mini || live) && !trackFrame) trackFrame = requestAnimationFrame(drawTrack) }
+      // Live: the moving outline stands in for the still one from the start.
+      if (live) {
+        root.insertBefore(track, outline)
+        drawTrack()
+        gsap.set(outline, { autoAlpha: 0 })
+        gsap.fromTo(track, { autoAlpha: 0 }, { autoAlpha: 1, duration: 0.4, delay: 0.1 })
+      }
       offs.push(() => { if (trackFrame) cancelAnimationFrame(trackFrame) })
       let returning = false
       fold = (on: boolean) => {
@@ -693,8 +743,10 @@ export function runSpotlight(viewer: any, obj: SpotlightObject, opts: RunOptions
           if (state !== 'open') return
           mini = false
           root?.classList.remove('vw-spot--mini')
-          gsap.set(track, { autoAlpha: 0 })
-          gsap.set(outline, { autoAlpha: 1 })
+          if (!live) {
+            gsap.set(track, { autoAlpha: 0 })
+            gsap.set(outline, { autoAlpha: 1 })
+          }
           gsap.to(aside, { autoAlpha: 1, duration: 0.2, overwrite: 'auto' })
           gsap.to(dim, { opacity: 1, duration: 0.25, overwrite: 'auto' })
           gsap.to(pill, { autoAlpha: 0, y: 8, duration: 0.2 })
@@ -759,6 +811,9 @@ export function runSpotlight(viewer: any, obj: SpotlightObject, opts: RunOptions
     const start = () => {
       starter = 0
       if (state !== 'open') return
+      // The glide starts with the text and the voice: it shows the object
+      // end to end while it's being described.
+      if (live) startGlide(totalS)
       if (reduce) {
         // No tracing, no typing: it's simply there, with the voice.
         gsap.set(leader ? [dim, corners, leader] : [dim, corners], { opacity: 1 })
@@ -803,6 +858,8 @@ export function runSpotlight(viewer: any, obj: SpotlightObject, opts: RunOptions
     // outline follows the object, so something wider than the screen can be
     // looked along. The label brings the panel back.
     const moved = () => {
+      if (gliding) { trackRedraw?.(); return }
+      if (live && !mini && !awayFromLanding()) { trackRedraw?.(); return }
       if (mini) { lastLook = performance.now(); trackRedraw?.(); return }
       if (!awayFromLanding()) return
       if (fold) fold(true)

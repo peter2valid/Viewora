@@ -40,6 +40,8 @@ export interface FocusSession {
   readonly wide: boolean
   /** One pass end to end and back; resolves false if the visitor took over. */
   sweep: () => Promise<boolean>
+  /** One glide to `to` over `ms` (past the hold); resolves false if the visitor took over. */
+  glide: (to: SpherePoint, ms: number) => Promise<boolean>
   /** Ends the focus: the dim fades out and the camera is free again. */
   release: () => void
 }
@@ -114,6 +116,22 @@ function fadeOverlay(viewer: any, plugin: any, id: string, a: number, b: number,
   }
   mesh.material.opacity = a
   requestAnimationFrame(step)
+}
+
+/**
+ * A shape wider than the view at `zoom`: the views at its left and right ends
+ * (the furthest the hold allows), at `pitch`. Null when it fits across.
+ */
+export function panEnds(viewer: any, shapes: SpherePoint[][], zoom: number, pitch: number): { left: SpherePoint; right: SpherePoint } | null {
+  const raw = focusBox(shapes.filter(s => s.length >= 3))
+  if (!raw) return null
+  const box = growBox(raw, HOLD_MARGIN)
+  const f = fovs(viewer, zoom)
+  if (box.maxYaw - box.minYaw <= f.h * 0.92) return null
+  return {
+    left: clampToBox({ yaw: box.centerYaw + box.minYaw, pitch }, box, f.h, f.v),
+    right: clampToBox({ yaw: box.centerYaw + box.maxYaw, pitch }, box, f.h, f.v),
+  }
 }
 
 /**
@@ -193,6 +211,15 @@ export function startFocus(viewer: any, shapes: SpherePoint[][], opts: FocusOpti
     return true
   }
 
+  async function glide(to: SpherePoint, ms: number): Promise<boolean> {
+    if (released) return false
+    animating++
+    let ok: unknown = false
+    try { ok = await viewer.animate({ yaw: to.yaw, pitch: to.pitch, speed: Math.round(ms) }) } catch { ok = false } finally { animating-- }
+    if (ok !== true) hold()
+    return ok === true
+  }
+
   function release() {
     if (released) return
     released = true
@@ -209,7 +236,7 @@ export function startFocus(viewer: any, shapes: SpherePoint[][], opts: FocusOpti
     if (live.get(viewer) === session) live.delete(viewer)
   }
 
-  const session: FocusSession = { holding, wide, sweep, release }
+  const session: FocusSession = { holding, wide, sweep, glide, release }
   live.set(viewer, session)
   return session
 }
