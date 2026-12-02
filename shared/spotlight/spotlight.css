@@ -40,13 +40,17 @@
   stroke-linejoin: round;
   stroke-linecap: round;
 }
-/* The outline: a soft violet band (halo strokes, widest and faintest first)
-   round a thin gradient core. Stacked, they're dense at the edge and fade out. */
+/* The outline: an aura. A bright lavender edge, with violet halos clipped to
+   outside the object (so only their outer half shows), widest and faintest
+   first: dense at the edge, fading out ~20 px. No filter. */
 .vw-spot__halo { fill: none; stroke: var(--vw-spot-ink); stroke-linejoin: round; stroke-linecap: round; }
-.vw-spot__halo--1 { stroke-width: 16; stroke-opacity: 0.08; }
-.vw-spot__halo--2 { stroke-width: 9; stroke-opacity: 0.16; }
-.vw-spot__halo--3 { stroke-width: 4.5; stroke-opacity: 0.32; }
-.vw-spot__line { stroke: var(--vw-spot-ink); stroke-width: 1.5; }
+.vw-spot__halo--1 { stroke-width: 46; stroke-opacity: 0.05; }
+.vw-spot__halo--2 { stroke-width: 36; stroke-opacity: 0.075; }
+.vw-spot__halo--3 { stroke-width: 27; stroke-opacity: 0.1; }
+.vw-spot__halo--4 { stroke-width: 19; stroke-opacity: 0.14; }
+.vw-spot__halo--5 { stroke-width: 12; stroke-opacity: 0.22; }
+.vw-spot__halo--6 { stroke: #c4b5fd; stroke-width: 6; stroke-opacity: 0.5; }
+.vw-spot__line { stroke: #ede9fe; stroke-width: 2; }
 .vw-spot__corners { stroke: var(--vw-spot-ink); stroke-width: 1.4; opacity: 0; }
 .vw-spot__scan { fill: var(--vw-spot-ink); opacity: 0; fill-opacity: 0.55; }
 

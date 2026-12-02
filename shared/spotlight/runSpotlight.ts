@@ -372,7 +372,8 @@ export function runSpotlight(viewer: any, obj: SpotlightObject, opts: RunOptions
     dim.appendChild(svg('path', { d: `M0 0H${w}V${h}H0Z` + pathD(0, 0), 'fill-rule': 'evenodd' }))
 
     // Outline: an SVG the size of the object (+ room for the brackets).
-    const pad = 14
+    // Room round the object for the aura (it spreads ~20 px out) and the brackets.
+    const pad = 24
     const ow = Math.ceil(bx1 - bx0) + pad * 2
     const oh = Math.ceil(by1 - by0) + pad * 2
     const ox = bx0 - pad
@@ -388,22 +389,32 @@ export function runSpotlight(viewer: any, obj: SpotlightObject, opts: RunOptions
     outline.appendChild(defs)
     const gradId = `vw-spot-grad-${obj.id}`.replace(/[^\w-]/g, '')
     const grad = svg('linearGradient', { id: gradId, gradientUnits: 'userSpaceOnUse', x1: 0, y1: 0, x2: ow, y2: oh })
-    for (const [offset, color] of [['0', '#c4b5fd'], ['0.5', '#8b5cf6'], ['1', '#6366f1']] as const) {
+    for (const [offset, color] of [['0', '#f5f3ff'], ['0.5', '#ddd6fe'], ['1', '#c4b5fd']] as const) {
       grad.appendChild(svg('stop', { offset, 'stop-color': color }))
     }
     defs.appendChild(grad)
+    // An aura: the halos are clipped to outside the object (the box minus the
+    // shape, even-odd), so the glow spreads outward and the object stays clean.
+    const auraId = `vw-spot-aura-${obj.id}`.replace(/[^\w-]/g, '')
+    const auraClip = svg('clipPath', { id: auraId })
+    auraClip.appendChild(svg('path', { d: `M0 0H${ow}V${oh}H0Z` + d, 'clip-rule': 'evenodd' }))
+    defs.appendChild(auraClip)
+    const aura = svg('g', { 'clip-path': `url(#${auraId})` })
     const strokes: SVGPathElement[] = []
-    for (const cls of lite ? ['vw-spot__halo vw-spot__halo--2'] : ['vw-spot__halo vw-spot__halo--1', 'vw-spot__halo vw-spot__halo--2', 'vw-spot__halo vw-spot__halo--3']) {
-      strokes.push(svg('path', { d, class: cls, 'stroke-dasharray': len, 'stroke-dashoffset': len }))
+    for (const n of lite ? [2, 4, 6] : [1, 2, 3, 4, 5, 6]) {
+      const halo = svg('path', { d, class: `vw-spot__halo vw-spot__halo--${n}`, 'stroke-dasharray': len, 'stroke-dashoffset': len })
+      aura.appendChild(halo)
+      strokes.push(halo)
     }
     const line = svg('path', { d, class: 'vw-spot__line', 'stroke-dasharray': len, 'stroke-dashoffset': len })
     line.style.stroke = `url(#${gradId})` // inline: the class's stroke would win over an attribute
     strokes.push(line)
     let scan: SVGRectElement | null = null
-    outline.append(...strokes)
+    outline.append(aura, line)
     // Corner brackets round the object: drawn once, fade in.
     const k = Math.min(14, (ow - pad) / 4, (oh - pad) / 4)
-    const L = 4; const R = ow - 4; const T = 4; const B = oh - 4
+    const e = pad - 10 // brackets 10 px out from the object, as before
+    const L = e; const R = ow - e; const T = e; const B = oh - e
     const corners = svg('path', {
       class: 'vw-spot__corners',
       d: `M${L} ${T + k}V${T}H${L + k}M${R - k} ${T}H${R}V${T + k}M${R} ${B - k}V${B}H${R - k}M${L + k} ${B}H${L}V${B - k}`,
@@ -577,7 +588,7 @@ export function runSpotlight(viewer: any, obj: SpotlightObject, opts: RunOptions
       // follows the object (redrawn on the next frame after each move; only a
       // thin path, the dim is hidden while folded).
       const track = svg('svg', { class: 'vw-spot__track', width: w, height: h, viewBox: `0 0 ${w} ${h}`, 'aria-hidden': 'true' })
-      const trackHalo = svg('path', { class: 'vw-spot__halo vw-spot__halo--2', d: '' })
+      const trackHalo = svg('path', { class: 'vw-spot__halo vw-spot__halo--6', d: '' }) // narrow: no aura clip here
       const trackPath = svg('path', { class: 'vw-spot__line', d: '' })
       track.append(trackHalo, trackPath)
       let trackFrame = 0
