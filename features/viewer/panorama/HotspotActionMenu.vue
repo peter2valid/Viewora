@@ -24,6 +24,20 @@
         </svg>
       </button>
 
+      <!-- Copy style / Paste style (left): Canva-style, one click from the hotspot -->
+      <button class="hsm-btn hsm-btn--copy" @click.stop="$emit('copy-style')" aria-label="Copy this hotspot's style">
+        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+          <rect x="9" y="9" width="12" height="12" rx="2"/><path d="M5 15H4a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1h10a1 1 0 0 1 1 1v1"/>
+        </svg>
+        <span class="hsm-tip">Copy style</span>
+      </button>
+      <button v-if="canPaste" class="hsm-btn hsm-btn--paste" @click.stop="$emit('paste-style')" aria-label="Paste the copied style on this hotspot">
+        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M9 4h6v3H9z"/><path d="M15 5h3a1 1 0 0 1 1 1v14a1 1 0 0 1-1 1H6a1 1 0 0 1-1-1V6a1 1 0 0 1 1-1h3"/><path d="M9 14l2 2 4-4"/>
+        </svg>
+        <span class="hsm-tip">Paste style</span>
+      </button>
+
       <!-- Delete (bottom) -->
       <button class="hsm-btn hsm-btn--bottom hsm-btn--danger" @click.stop="$emit('delete')" aria-label="Delete hotspot">
         <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
@@ -44,12 +58,16 @@ defineProps<{
   rightPx?: number
   /** Distance of Move (above) and Delete (below) from the centre; taller badges push them out. */
   vertPx?: number
+  /** A style has been copied: show Paste style. */
+  canPaste?: boolean
 }>()
 
 defineEmits<{
   (e: 'edit'): void
   (e: 'delete'): void
   (e: 'reposition'): void
+  (e: 'copy-style'): void
+  (e: 'paste-style'): void
   (e: 'menu-enter'): void
   (e: 'menu-leave'): void
 }>()
@@ -102,11 +120,29 @@ defineEmits<{
 .hsm-btn--top    { margin-top: calc(-19px - var(--hsm-vert, 58px)); }
 .hsm-btn--right  { margin-left: calc(-19px + var(--hsm-right, 58px)); }
 .hsm-btn--bottom { margin-top: calc(-19px + var(--hsm-vert, 58px)); }
+/* Left side, above and below the centre line, mirroring Edit on the right. */
+.hsm-btn--copy   { margin-left: calc(-19px - var(--hsm-right, 58px)); margin-top: -42px; }
+.hsm-btn--paste  { margin-left: calc(-19px - var(--hsm-right, 58px)); margin-top: 4px; color: #4f46e5; }
+
+/* Name on hover, to the left (the icons alone aren't obvious). */
+.hsm-tip {
+  position: absolute; right: calc(100% + 8px); top: 50%; transform: translateY(-50%);
+  padding: 3px 8px; border-radius: 6px; white-space: nowrap; pointer-events: none;
+  background: rgba(17, 24, 39, 0.88); color: #fff; font: 600 11px/1.4 system-ui, sans-serif;
+  opacity: 0; transition: opacity 120ms ease;
+}
+.hsm-btn:hover .hsm-tip, .hsm-btn:focus-visible .hsm-tip { opacity: 1; }
+.hsm-btn:focus-visible { outline: 2px solid #4f46e5; outline-offset: 2px; }
 
 /* ── Button pop-in animation ─────────────────────────────── */
 .hsm-btn--top    { animation: btn-pop 210ms cubic-bezier(0.34, 1.56, 0.64, 1) 0ms   forwards; }
 .hsm-btn--right  { animation: btn-pop 210ms cubic-bezier(0.34, 1.56, 0.64, 1) 45ms  forwards; }
 .hsm-btn--bottom { animation: btn-pop 210ms cubic-bezier(0.34, 1.56, 0.64, 1) 90ms  forwards; }
+.hsm-btn--copy   { animation: btn-pop 210ms cubic-bezier(0.34, 1.56, 0.64, 1) 135ms forwards; }
+.hsm-btn--paste  { animation: btn-pop 210ms cubic-bezier(0.34, 1.56, 0.64, 1) 160ms forwards; }
+@media (prefers-reduced-motion: reduce) {
+  .hsm-btn { animation: none !important; opacity: 1; transform: none; transition: none; }
+}
 
 @keyframes btn-pop {
   0%   { opacity: 0; transform: scale(0.3); }

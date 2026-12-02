@@ -42,6 +42,9 @@
         @edit="onMenuEdit"
         @delete="onMenuDelete"
         @reposition="onMenuReposition"
+        :can-paste="!!props.canPasteStyle"
+        @copy-style="onMenuCopyStyle"
+        @paste-style="onMenuPasteStyle"
         @menu-enter="onMenuEnter"
         @menu-leave="onMenuLeave"
       />
@@ -83,6 +86,8 @@ import HotspotActionMenu from '~/features/viewer/panorama/HotspotActionMenu.vue'
 import { attachSpotlights, isSpotlightMarkerId, spotlightWeakDevice, type SpotlightController } from '~/shared/spotlight'
 
 const props = defineProps<{
+  /** A hotspot style is copied: the hover menu offers Paste style. */
+  canPasteStyle?: boolean
   scene: TourScene | null
   hotspots?: Hotspot[]
   isEditing?: boolean
@@ -101,6 +106,8 @@ const emit = defineEmits<{
   (e: 'add-hotspot', payload: { yaw: number; pitch: number; screenX: number; screenY: number }): void
   (e: 'hotspot-click', id: string): void
   (e: 'hotspot-edit', id: string): void
+  (e: 'hotspot-copy-style', id: string): void
+  (e: 'hotspot-paste-style', id: string): void
   (e: 'hotspot-delete', id: string): void
   (e: 'hotspot-reposition', id: string): void
   (e: 'hotspot-drag-drop', payload: { id: string; yaw: number; pitch: number }): void
@@ -388,6 +395,18 @@ function onMenuEdit() {
   const id = menu.hotspotId
   closeMenu()
   if (id) emit('hotspot-edit', id)
+}
+
+function onMenuCopyStyle() {
+  const id = menu.hotspotId
+  closeMenu()
+  if (id) emit('hotspot-copy-style', id)
+}
+
+function onMenuPasteStyle() {
+  const id = menu.hotspotId
+  closeMenu()
+  if (id) emit('hotspot-paste-style', id)
 }
 
 function onMenuDelete() {

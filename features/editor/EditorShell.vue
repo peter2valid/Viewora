@@ -50,6 +50,9 @@
       @add-hotspot="handleViewerAddHotspot"
       @hotspot-click="handleHotspotClick"
       @hotspot-edit="handleHotspotEdit"
+      :can-paste-style="!!copiedStyle"
+      @hotspot-copy-style="copyStyleFrom"
+      @hotspot-paste-style="pasteStyleOnto"
       @hotspot-delete="deleteHotspot"
       @hotspot-reposition="handleHotspotReposition"
       @hotspot-drag-drop="handleHotspotDragDrop"
@@ -930,6 +933,8 @@ const {
   pasteHotspotStyle,
   pasteStyleToScene,
   pasteStyleToDraft,
+  copyStyleFrom,
+  pasteStyleOnto,
 } = useHotspotEditor(
   apiFetch,
   editorStore,

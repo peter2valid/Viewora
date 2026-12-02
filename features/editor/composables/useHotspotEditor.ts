@@ -790,6 +790,30 @@ export function useHotspotEditor(
     saveHotspotEdit()
   }
 
+  /** From the hover menu: copy any hotspot's look without opening it. */
+  function copyStyleFrom(id: string) {
+    id = liveId(id)
+    const h = activeSceneHotspots.value.find(x => x.id === id)
+    if (!h) return
+    const d = editorStore.selectedHotspotId === id ? editDraft.value : draftFromHotspot(h)
+    const style = copyStyle(d)
+    copiedStyle.value = style
+    saveCopiedStyle(style)
+    showToast('Style copied. Hover another hotspot and press Paste style.')
+  }
+
+  /** From the hover menu: paste onto any hotspot and save it, without opening it. */
+  function pasteStyleOnto(id: string) {
+    const style = copiedStyle.value
+    if (!style) return
+    id = liveId(id)
+    if (editorStore.selectedHotspotId === id) { pasteHotspotStyle(); return }
+    const h = activeSceneHotspots.value.find(x => x.id === id)
+    if (!h) return
+    restyle(selectedSceneId.value, h, style)
+    showToast(sameFamily(style, draftFromHotspot(h)) ? 'Style pasted' : 'Different kind of hotspot: size and label style pasted')
+  }
+
   /** A new hotspot (quick editor): the look goes on the draft; Save keeps it. */
   function pasteStyleToDraft() {
     if (copiedStyle.value) editDraft.value = pasteStyle(editDraft.value, copiedStyle.value)
@@ -875,5 +899,7 @@ export function useHotspotEditor(
     pasteHotspotStyle,
     pasteStyleToScene,
     pasteStyleToDraft,
+    copyStyleFrom,
+    pasteStyleOnto,
   }
 }

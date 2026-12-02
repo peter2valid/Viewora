@@ -17,6 +17,9 @@
       @add-hotspot="emit('add-hotspot', $event)"
       @hotspot-click="emit('hotspot-click', $event)"
       @hotspot-edit="emit('hotspot-edit', $event)"
+      :can-paste-style="canPasteStyle"
+      @hotspot-copy-style="emit('hotspot-copy-style', $event)"
+      @hotspot-paste-style="emit('hotspot-paste-style', $event)"
       @hotspot-delete="emit('hotspot-delete', $event)"
       @hotspot-reposition="emit('hotspot-reposition', $event)"
       @hotspot-drag-drop="emit('hotspot-drag-drop', $event)"
@@ -39,6 +42,7 @@ defineProps<{
   activeScene: TourScene | null
   spaceType?: string
   hotspots?: Hotspot[]
+  canPasteStyle?: boolean
   isEditing?: boolean
   isTracing?: boolean
   tracePoints?: Array<{ yaw: number; pitch: number }>
@@ -52,6 +56,8 @@ const emit = defineEmits<{
   (e: 'add-hotspot', payload: { yaw: number; pitch: number; screenX: number; screenY: number }): void
   (e: 'hotspot-click', id: string): void
   (e: 'hotspot-edit', id: string): void
+  (e: 'hotspot-copy-style', id: string): void
+  (e: 'hotspot-paste-style', id: string): void
   (e: 'hotspot-delete', id: string): void
   (e: 'hotspot-reposition', id: string): void
   (e: 'hotspot-drag-drop', payload: { id: string; yaw: number; pitch: number }): void
