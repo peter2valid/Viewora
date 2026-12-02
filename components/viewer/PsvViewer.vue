@@ -886,7 +886,7 @@ import {
 } from '~/shared/utils/viewerAdapters/floorPlanMap'
 import { attachFloorCursor, type FloorCursorController } from '~/shared/utils/viewerAdapters/floorCursor'
 import { attachGroundArrows, type GroundArrowsController } from '~/shared/utils/viewerAdapters/groundArrows'
-import { dockStartsOpen } from '~/shared/utils/viewerOptions'
+import { dockStartsOpen, hasOwnStartView, startSceneId } from '~/shared/utils/viewerOptions'
 import { attachSpotlights, setSpotlightUrls, spotlightWeakDevice, type SpotlightController, type SpotlightObject } from '~/shared/spotlight'
 import { SPOT_TEXT } from '~/shared/spotlight/strings'
 import { resolveNadirCover } from '~/shared/utils/viewerAdapters/nadirCover'
@@ -1132,7 +1132,9 @@ function walkTo(targetId: string, clickedYaw?: number | null, afterId?: string |
     linksByScene: buildAllHotspots() as any,
   }, vtActiveNodeId.value, targetId, clickedYaw, afterId)
   const raw = tourScenes.value.find((x: any) => x.id === targetId)
-  const arrive = route.arriveYaw !== null
+  // A direction the owner set for this scene ("Start facing here") wins on every
+  // arrival; scenes without one keep the heading worked out from the walk.
+  const arrive = route.arriveYaw !== null && !hasOwnStartView(raw)
     ? { yaw: route.arriveYaw, pitch: route.arrivePitch }
     : startViewFor(raw)
   return { towardYaw: route.travelYaw, arrive, stepScale: route.stepScale, step: route.step, previewUrl: previewFor(targetId) }
@@ -2705,7 +2707,8 @@ async function initVT() {
   const validHashScene = hashSceneId && tourScenes.value.some(s => s.id === hashSceneId)
     ? hashSceneId
     : ''
-  const startNodeId = validHashScene || (tourScenes.value[0]?.id ?? '')
+  // A shared #scene= link wins; else the scene the owner chose in Tour Settings; else the first.
+  const startNodeId = validHashScene || (startSceneId(props.tour, tourScenes.value.map((s: any) => s.id)) ?? '')
   const autoRotate = props.tour?.space?.property_360_settings?.[0]?.auto_rotate_enabled ?? false
   floorMapCompact.value = window.matchMedia('(max-width: 640px)').matches
 
@@ -2781,6 +2784,8 @@ async function initVT() {
           // Orient the camera so the viewer faces the door they just walked
           // through, not the scene default. This makes navigation feel natural
           // — you "walk in" and immediately see the room you came from.
+          const ownView = hasOwnStartView(tourScenes.value.find((x: any) => x.id === nodeId))
+          if (ownView) pendingEntry = null // the owner's direction for this scene wins (below)
           if (pendingEntry && pendingEntry.targetSceneId === nodeId) {
             const entry     = pendingEntry
             pendingEntry    = null

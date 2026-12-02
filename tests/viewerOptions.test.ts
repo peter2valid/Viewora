@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { dockStartsOpen } from '../shared/utils/viewerOptions.ts'
+import { dockStartsOpen, hasOwnStartView, startSceneId } from '../shared/utils/viewerOptions.ts'
 
 const tour = (dock?: string) => ({ space: { property_360_settings: [{ viewer_options: dock ? { dock } : null }] } })
 
@@ -18,4 +18,22 @@ test('no choice (or an old tour) keeps the page default', () => {
 
 test('works on a space as well as a tour', () => {
   assert.equal(dockStartsOpen({ property_360_settings: [{ viewer_options: { dock: 'closed' } }] }, true), false)
+})
+
+const withStart = (id?: string | null) => ({ space: { property_360_settings: [{ viewer_options: { start_scene_id: id } }] } })
+
+test('the tour opens on the chosen scene, else the first', () => {
+  assert.equal(startSceneId(withStart('b'), ['a', 'b', 'c']), 'b')
+  assert.equal(startSceneId(withStart(null), ['a', 'b']), 'a')
+  assert.equal(startSceneId(tour(), ['a', 'b']), 'a')
+  // A start scene that was deleted since: the first one.
+  assert.equal(startSceneId(withStart('gone'), ['a', 'b']), 'a')
+  assert.equal(startSceneId(withStart('b'), []), null)
+})
+
+test('a scene has its own direction only once one is saved', () => {
+  assert.equal(hasOwnStartView({ initial_yaw: 90, initial_pitch: 0 }), true)
+  assert.equal(hasOwnStartView({ initial_yaw: 0, initial_pitch: -1 }), true)
+  assert.equal(hasOwnStartView({ initial_yaw: 0, initial_pitch: 0 }), false)
+  assert.equal(hasOwnStartView({}), false)
 })

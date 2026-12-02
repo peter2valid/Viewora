@@ -292,7 +292,7 @@
 definePageMeta({ layout: false })
 
 import { ref, computed, watch, onMounted, onBeforeUnmount, nextTick, h } from 'vue'
-import { dockStartsOpen } from '~/shared/utils/viewerOptions'
+import { dockStartsOpen, startSceneId } from '~/shared/utils/viewerOptions'
 import { useAsyncData, useHead, useRoute, useSeoMeta, useSupabaseUser, useNuxtApp, createError, navigateTo } from '#imports'
 import { useApiFetch } from '~/composables/useApiFetch'
 import CarTour from '~/features/viewer/car/CarTour.vue'
@@ -379,7 +379,8 @@ if (tourError.value) {
 }
 pending.value = false
 
-const activeIndex = ref(0)
+// The room list starts on the scene the tour opens on (the owner's choice, else the first).
+const activeIndex = ref(Math.max(0, rooms.value.findIndex((r) => r.id === startSceneId(tourData.value, rooms.value.map((r) => r.id)))))
 // Real 360° scenes take priority when both exist; photos are the fallback
 // hero source for listings that only have gallery photos.
 const isPanorama = computed(() => rooms.value.length > 0)

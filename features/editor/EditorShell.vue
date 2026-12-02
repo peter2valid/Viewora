@@ -348,12 +348,30 @@
             <!-- Scrollable body -->
             <div class="ts-body ts-scroll">
 
+              <!-- Which scene visitors land on first (viewer_options.start_scene_id). -->
+              <div v-if="activeScene && !isLocalSceneId(activeScene.id)" class="ts-section">
+                <div class="ts-field__label">The tour opens on</div>
+                <div class="ts-toggle-sub ts-start-sub">
+                  <template v-if="activeSceneIsStart">
+                    “{{ activeScene.name || 'This scene' }}” (this scene).
+                    <template v-if="!chosenStartSceneId">The first scene in the list, until you choose another.</template>
+                  </template>
+                  <template v-else>“{{ startSceneName }}”. Visitors see that scene first.</template>
+                </div>
+                <div class="ts-start-row">
+                  <button v-if="!activeSceneIsStart" type="button" class="ts-start-btn" :disabled="savingStartScene" @click="setStartScene(activeScene.id)">
+                    {{ savingStartScene ? 'Saving…' : 'Open the tour on this scene' }}
+                  </button>
+                  <button v-if="chosenStartSceneId" type="button" class="ts-start-btn ts-start-btn--ghost" :disabled="savingStartScene" @click="setStartScene(null)">Use the first scene</button>
+                </div>
+              </div>
+
               <!-- Per-scene start view: wins over the tour-wide sliders below. -->
               <div v-if="activeScene" class="ts-section">
-                <div class="ts-field__label">This scene opens facing</div>
+                <div class="ts-field__label">Visitors arriving in this scene face</div>
                 <div class="ts-toggle-sub ts-start-sub">
-                  <template v-if="activeSceneHasStart">Saved for “{{ activeScene.name || 'this scene' }}”.</template>
-                  <template v-else>Not set: it faces its arrow to the next scene. Turn the view, then press the button.</template>
+                  <template v-if="activeSceneHasStart">The direction saved for “{{ activeScene.name || 'this scene' }}”, however they get here: opening the tour, the scene list or walking in.</template>
+                  <template v-else>Not set: they face the way they walked in (or the arrow to the next scene). Turn the view, then press the button.</template>
                 </div>
                 <div class="ts-start-row">
                   <button type="button" class="ts-start-btn" :disabled="savingStart" @click="setStartViewHere">
@@ -665,7 +683,7 @@ import {
 import { useEditorStore } from '~/features/editor/store/useEditorStore'
 import ViewerCanvas from '~/features/editor/components/ViewerCanvas.vue'
 import TripodCoverSection from '~/features/editor/components/TripodCoverSection.vue'
-import { dockStartsOpen, viewerOptionsOf, type DockStart } from '~/shared/utils/viewerOptions'
+import { dockStartsOpen, startSceneId, viewerOptionsOf, type DockStart } from '~/shared/utils/viewerOptions'
 import SpotlightsSection from '~/features/editor/components/SpotlightsSection.vue'
 import { useEditorSpotlights } from '~/features/editor/composables/useEditorSpotlights'
 import { resolveNadirCover, type NadirCoverSettings } from '~/shared/utils/viewerAdapters/nadirCover'
@@ -1140,7 +1158,43 @@ function setStartViewHere() {
   let pitch = Math.max(-90, Math.min(90, deg(view.pitch)))
   // 0°/0° reads as "never set"; a 1° nudge keeps an exact straight-ahead choice saved.
   if (yaw === 0 && pitch === 0) pitch = -1
-  void saveStartView(id, yaw, pitch, 'Start view saved: the tour opens facing this way')
+  void saveStartView(id, yaw, pitch, 'Saved: visitors face this way whenever they arrive in this scene')
+}
+
+// ── Which scene the tour opens on (viewer_options.start_scene_id) ─────────────
+const savingStartScene = ref(false)
+// Same order as the public viewer (order_index), so "the first scene" means the same thing there.
+const startCandidates = computed(() => nadirScenes.value.map(sc => sc.id))
+/** The owner's choice, if that scene still exists. */
+const chosenStartSceneId = computed(() => {
+  const id = viewerOptionsOf(space.value).start_scene_id
+  return id && startCandidates.value.includes(id) ? id : null
+})
+const startSceneIdNow = computed(() => startSceneId(space.value, startCandidates.value))
+const activeSceneIsStart = computed(() => !!activeScene.value && activeScene.value.id === startSceneIdNow.value)
+const startSceneName = computed(() =>
+  (scenes.value.find((sc: any) => sc.id === startSceneIdNow.value) as any)?.name || 'the first scene')
+
+async function setStartScene(id: string | null) {
+  if (savingStartScene.value) return
+  const prev = viewerOptionsOf(space.value)
+  const next = { ...prev, start_scene_id: id }
+  const setLocal = (o: any) => {
+    if (!space.value) return
+    const s0 = space.value.property_360_settings?.[0] ?? {}
+    space.value = { ...space.value, property_360_settings: [{ ...s0, viewer_options: o }] }
+  }
+  setLocal(next)
+  savingStartScene.value = true
+  try {
+    await apiFetch(`/spaces/${props.spaceId}/settings`, { method: 'PATCH', body: { viewer_options: next } })
+    showToast(id ? 'Saved: the tour now opens on this scene' : 'The tour opens on the first scene again')
+  } catch (e: any) {
+    setLocal(prev)
+    showToast(e?.data?.statusMessage || 'Failed to save the start scene', 'error')
+  } finally {
+    savingStartScene.value = false
+  }
 }
 
 function clearStartView() {
