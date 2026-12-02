@@ -221,9 +221,18 @@
               @click="isSidebarOpen = false"
               class="text-[10px] font-extrabold uppercase tracking-widest text-dim hover:text-main transition-colors cursor-pointer flex items-center gap-1 truncate"
             >
-              {{ planStore.plan?.name || "Free" }} Plan
+              <!-- Never "Free" by default: a plan that didn't load says so. -->
+              <template v-if="planStore.plan">{{ planStore.plan.name }} Plan</template>
+              <template v-else-if="planStore.error">Plan didn't load</template>
+              <template v-else>Loading plan…</template>
               <svg xmlns="http://www.w3.org/2000/svg" width="8" height="8" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" class="flex-shrink-0"><path d="m9 18 6-6-6-6"/></svg>
             </NuxtLink>
+            <button
+              v-if="planStore.error && !planStore.plan && !planStore.pending"
+              type="button"
+              class="mt-0.5 text-[10px] font-bold text-main dark:text-white underline underline-offset-2 hover:no-underline focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2"
+              @click="planStore.fetchSubscriptionStatus()"
+            >Try again</button>
           </div>
         </div>
         <!-- Collapsed avatar -->

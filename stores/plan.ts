@@ -97,23 +97,38 @@ export const usePlanStore = defineStore('plan', () => {
   }
 
   // ── Actions ───────────────────────────────────────────────────────────────
+  /**
+   * Loads the plan. A failed load is never shown as the Free plan (that told
+   * paying customers they'd been downgraded): it retries a brief outage
+   * (503, network), then keeps the last plan it had, or none, and sets
+   * `error` so the page can say the plan didn't load.
+   */
   async function fetchSubscriptionStatus() {
     pending.value = true
     error.value = null
+    const { apiFetch } = useApiFetch()
     try {
-      const { apiFetch } = useApiFetch()
-      const raw = await apiFetch<any>('/billing/status')
-      const data = unwrapApiData<{
-        plan: Plan
-        subscription: Subscription | null
-        usage: UsageCounters
-      }>(raw)
-      plan.value = data.plan
-      subscription.value = data.subscription
-      usage.value = data.usage ?? { active_spaces_count: 0, storage_used_bytes: 0 }
-    } catch (e: any) {
-      error.value = e.data?.statusMessage ?? e.message
-      if (!plan.value) plan.value = _freePlan()
+      for (let attempt = 0; ; attempt++) {
+        try {
+          const raw = await apiFetch<any>('/billing/status')
+          const data = unwrapApiData<{
+            plan: Plan
+            subscription: Subscription | null
+            usage: UsageCounters
+          }>(raw)
+          plan.value = data.plan
+          subscription.value = data.subscription
+          usage.value = data.usage ?? { active_spaces_count: 0, storage_used_bytes: 0 }
+          return
+        } catch (e: any) {
+          if (attempt < RETRY_DELAYS_MS.length && isTemporary(e)) {
+            await new Promise(r => setTimeout(r, RETRY_DELAYS_MS[attempt]))
+            continue
+          }
+          error.value = e?.data?.message ?? e?.data?.statusMessage ?? e?.message ?? 'Could not load your plan'
+          return
+        }
+      }
     } finally {
       pending.value = false
     }
@@ -142,33 +157,11 @@ export const usePlanStore = defineStore('plan', () => {
   }
 })
 
-function _freePlan(): Plan {
-  return {
-    id: 'free',
-    name: 'Free',
-    slug: 'free',
-    description: 'For trying Viewora and creating your first virtual tours.',
-    cta_label: 'Start Free',
-    price_monthly_kes: 0,
-    price_yearly_kes: 0,
-    max_active_spaces: 2,
-    max_storage_bytes: 536870912,
-    max_scenes_per_tour: 5,
-    shoot_allowance: 0,
-    qr_download_enabled: false,
-    qr_svg_enabled: false,
-    embeds_enabled: false,
-    advanced_embeds_enabled: false,
-    lead_capture_enabled: false,
-    advanced_analytics_enabled: false,
-    branding_customization_enabled: false,
-    max_team_members: 1,
-    sort_order: 0,
-    is_active: true,
-    is_popular: false,
-    is_legacy: false,
-    is_custom_pricing: false,
-    paystack_plan_code: null,
-    features: {},
-  }
+/** Waits before retrying a plan load that hit a brief outage. */
+const RETRY_DELAYS_MS = [1000, 3000]
+
+/** A brief outage worth retrying: the API said "try again" (503), or no answer at all. */
+function isTemporary(e: any): boolean {
+  const status = e?.response?.status ?? e?.status ?? e?.statusCode
+  return !status || status === 502 || status === 503 || status === 504
 }

@@ -16,6 +16,20 @@
       </div>
     </div>
 
+    <!-- The plan didn't load: say so. Never show "Free" in its place. -->
+    <div v-else-if="loadError" role="alert" class="rounded-2xl border border-border bg-surface p-6 text-left">
+      <h2 class="text-lg font-bold text-main">We couldn't load your plan</h2>
+      <p class="mt-1 text-sm text-dim">
+        Your plan and your tours are safe. This page couldn't reach our servers just now.
+        Try again in a moment. If it keeps happening, contact support.
+      </p>
+      <button
+        type="button"
+        class="mt-4 min-h-[44px] rounded-lg bg-main px-5 text-sm font-bold text-bg hover:opacity-90 active:opacity-80 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2"
+        @click="fetchBillingData()"
+      >Try again</button>
+    </div>
+
     <div v-else class="space-y-6">
 
       <!-- ① CURRENT PLAN ──────────────────────────────────────────────────── -->
@@ -28,7 +42,7 @@
               <span class="text-[10px] font-bold uppercase tracking-widest text-dim">Current Plan</span>
               <span class="px-2 py-0.5 rounded-full border border-border text-[10px] font-bold uppercase tracking-wider" :class="statusBadgeClass">{{ statusLabel }}</span>
             </div>
-            <h2 class="text-3xl font-bold tracking-tight text-main tracking-tight">{{ plan?.name || 'Free' }}</h2>
+            <h2 class="text-3xl font-bold tracking-tight text-main tracking-tight">{{ plan?.name }}</h2>
             <p class="text-sm text-dim mt-1">{{ plan?.description || 'Basic access' }}</p>
             <p v-if="subscription?.current_period_end" class="text-xs text-dim mt-2 font-medium">
               Renews {{ formatDate(subscription.current_period_end) }}
@@ -251,6 +265,8 @@ const pending = ref(true)
 const subscribing = ref<string | null>(null)
 const billingCycle = ref<'monthly' | 'yearly'>('monthly')
 const plan = ref<any>(null)
+/** The status call failed: the page shows an error, not a made-up Free plan. */
+const loadError = ref(false)
 const subscription = ref<any>(null)
 const usage = ref<any>(null)
 const availablePlans = ref<any[]>([])
@@ -328,6 +344,7 @@ onMounted(async () => {
 
 async function fetchBillingData() {
   pending.value = true
+  loadError.value = false
   try {
     const [statusRaw, plansRaw] = await Promise.all([
       apiFetch<any>('/billing/status'),
@@ -346,7 +363,7 @@ async function fetchBillingData() {
       .sort((a, b) => (a.sort_order ?? a.price_monthly_kes ?? 0) - (b.sort_order ?? b.price_monthly_kes ?? 0))
     refreshCurrencyLines()
   } catch {
-    // pending handles UI
+    loadError.value = true
   } finally {
     pending.value = false
   }
