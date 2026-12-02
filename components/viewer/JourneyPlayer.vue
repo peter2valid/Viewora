@@ -886,7 +886,7 @@ onBeforeUnmount(() => {
 .jp-bars { display: flex; gap: 4px; margin: 0 0 8px; }
 .jp-bars__seg { flex: 1; min-width: 0; height: 14px; padding: 5px 0; border: 0; background: none; cursor: pointer; }
 .jp-bars__seg:disabled { cursor: default; }
-.jp-bars__seg i { display: block; height: 3px; border-radius: 2px; background: rgba(255,255,255,0.28); overflow: hidden; }
+.jp-bars__seg i { display: block; height: 4px; border-radius: 2px; background: rgba(255,255,255,0.28); overflow: hidden; }
 .jp-bars__seg b { display: block; height: 100%; background: #fff; transform-origin: left center; transition: transform 0.12s linear; }
 .jp-bars__seg:not(:disabled):hover i { background: rgba(255,255,255,0.45); }
 .jp-bars__seg:focus-visible { outline: 2px solid #fff; outline-offset: 2px; border-radius: 4px; }
@@ -897,16 +897,16 @@ onBeforeUnmount(() => {
 .jp-story__ctl { grid-area: ctl; display: flex; align-items: center; gap: 6px; }
 .jp-story__side { grid-area: side; justify-self: end; display: flex; align-items: center; gap: 6px; }
 .jp-story__head { margin: 0; display: flex; align-items: baseline; gap: 8px; min-width: 0; }
-.jp-story__eyebrow { flex-shrink: 0; font-size: 11px; font-weight: 600; letter-spacing: 0.04em; text-transform: uppercase; color: rgba(255,255,255,0.6); font-variant-numeric: tabular-nums; }
-.jp-story__title { min-width: 0; font-size: 16px; font-weight: 700; line-height: 1.25; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; text-shadow: 0 1px 2px rgba(0,0,0,0.35); }
-.jp-caption { --lines: 3; position: relative; margin: 4px 0 0; max-height: calc(1.4em * var(--lines)); overflow: hidden; font-size: 15px; line-height: 1.4; }
+.jp-story__eyebrow { flex-shrink: 0; font-size: 12px; font-weight: 600; letter-spacing: 0.04em; text-transform: uppercase; color: rgba(255,255,255,0.6); font-variant-numeric: tabular-nums; }
+.jp-story__title { min-width: 0; font-size: 18px; font-weight: 700; line-height: 1.25; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; text-shadow: 0 1px 2px rgba(0,0,0,0.35); }
+.jp-caption { --lines: 3; position: relative; margin: 4px 0 0; max-height: calc(1.4em * var(--lines)); overflow: hidden; font-size: 16px; line-height: 1.4; }
 .jp-caption--long { height: calc(1.4em * var(--lines)); -webkit-mask-image: linear-gradient(to bottom, transparent 0, #000 0.4em); mask-image: linear-gradient(to bottom, transparent 0, #000 0.4em); }
 .jp-caption__inner { margin: 0; font-weight: 500; color: rgba(255,255,255,0.94); text-shadow: 0 1px 2px rgba(0,0,0,0.4); transition: transform 0.6s ease-out; }
 .jp-caption--off { display: none; }
 .jp-story--spot .jp-caption { display: none; }
 
-.jp-round { display: grid; place-items: center; width: 36px; height: 36px; border: 0; border-radius: 50%; background: rgba(255,255,255,0.14); color: #fff; cursor: pointer; transition: background 140ms ease, transform 100ms ease; }
-.jp-round::after { content: ''; position: absolute; inset: -6px; } /* 48 px to tap */
+.jp-round { display: grid; place-items: center; width: 40px; height: 40px; border: 0; border-radius: 50%; background: rgba(255,255,255,0.14); color: #fff; cursor: pointer; transition: background 140ms ease, transform 100ms ease; }
+.jp-round::after { content: ''; position: absolute; inset: -4px; } /* 48 px to tap */
 .jp-round { position: relative; }
 .jp-round:hover:not(:disabled) { background: rgba(255,255,255,0.24); }
 .jp-round:active:not(:disabled) { transform: scale(0.94); }
@@ -914,11 +914,11 @@ onBeforeUnmount(() => {
 .jp-round--x { background: transparent; }
 .jp-round--cc { font-size: 11px; font-weight: 800; letter-spacing: 0.02em; color: rgba(255,255,255,0.7); }
 .jp-round--cc.is-on { color: #fff; box-shadow: inset 0 0 0 1.5px #fff; }
-.jp-play { position: relative; display: grid; place-items: center; width: 44px; height: 44px; border: 0; border-radius: 50%; background: #fff; color: #0f1115; cursor: pointer; transition: transform 100ms ease, background 140ms ease; }
+.jp-play { position: relative; display: grid; place-items: center; width: 48px; height: 48px; border: 0; border-radius: 50%; background: #fff; color: #0f1115; cursor: pointer; transition: transform 100ms ease, background 140ms ease; }
 .jp-play::after { content: ''; position: absolute; inset: -2px; }
 .jp-play:hover { background: #e9eaec; }
 .jp-play:active { transform: scale(0.94); }
-.jp-pill { display: inline-flex; align-items: center; gap: 7px; height: 40px; padding: 0 16px; border: 0; border-radius: 999px; background: rgba(255,255,255,0.14); color: #fff; font: inherit; font-size: 14px; font-weight: 600; white-space: nowrap; cursor: pointer; transition: background 140ms ease; }
+.jp-pill { display: inline-flex; align-items: center; gap: 8px; height: 46px; padding: 0 20px; border: 0; border-radius: 999px; background: rgba(255,255,255,0.14); color: #fff; font: inherit; font-size: 15px; font-weight: 600; white-space: nowrap; cursor: pointer; transition: background 140ms ease; }
 .jp-pill:hover { background: rgba(255,255,255,0.24); }
 .jp-pill--light { background: #fff; color: #0f1115; }
 .jp-pill--light:hover { background: #e9eaec; }
@@ -926,12 +926,19 @@ onBeforeUnmount(() => {
 
 /* Laptop: one row, edge to edge. */
 @media (min-width: 760px) {
-  .jp-story { padding-top: 56px; padding-bottom: calc(16px + env(safe-area-inset-bottom, 0px)); }
-  .jp-story__body { padding: 0 28px; }
-  .jp-bars { margin-bottom: 10px; }
+  .jp-story { padding-top: 72px; padding-bottom: calc(22px + env(safe-area-inset-bottom, 0px)); }
+  .jp-story__body { padding: 0 32px; }
+  .jp-bars { margin-bottom: 14px; }
+  .jp-story__ctl, .jp-story__side { gap: 10px; }
+  .jp-round { width: 46px; height: 46px; }
+  .jp-round svg { width: 18px; height: 18px; }
+  .jp-round--cc { font-size: 12px; }
+  .jp-play { width: 58px; height: 58px; }
+  .jp-play svg { width: 22px; height: 22px; }
+  .jp-story__eyebrow { font-size: 13px; }
   .jp-story__grid { grid-template-columns: auto minmax(0, 1fr) auto; grid-template-areas: "ctl text side"; column-gap: 20px; }
-  .jp-caption { --lines: 2; font-size: 15px; max-width: 90ch; }
-  .jp-story__title { font-size: 17px; }
+  .jp-caption { --lines: 2; font-size: 18px; margin-top: 6px; max-width: 90ch; }
+  .jp-story__title { font-size: 22px; }
 }
 @media (max-width: 480px) {
   .jp-story__body { padding: 0 14px; }
