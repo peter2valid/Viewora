@@ -1,44 +1,59 @@
 <template>
   <div v-if="state !== 'idle'" class="jp" :class="{ 'jp--intro': state === 'intro' }" aria-live="polite" @click.stop @pointerdown.stop>
-    <!-- Before it starts: one tap (browsers only allow sound after one) -->
+    <!-- Before it starts: one tap (browsers only allow sound after one).
+         A small frosted card, like an iPhone sheet: the visit, one main
+         button, and an equally easy way out to look around alone. -->
     <div v-if="state === 'intro' && journeys.length > 1" class="jp-intro">
       <p class="jp-intro__eyebrow">Guided visits</p>
       <h2 class="jp-intro__title">What brings you here?</h2>
-      <p class="jp-intro__sub">Pick a visit and we'll walk you through it, step by step.</p>
       <div class="jp-choices">
         <button v-for="(j, i) in journeys" :key="i" type="button" class="jp-choice" @click="leftAt(i) ? continueVisit(i) : start(i)">
+          <span class="jp-choice__play" aria-hidden="true">
+            <svg width="12" height="12" viewBox="0 0 24 24" fill="currentColor"><path d="M8 5v14l11-7z"/></svg>
+          </span>
           <span class="jp-choice__text">
             <span class="jp-choice__title">{{ j.title }}</span>
-            <span v-if="leftAt(i)" class="jp-choice__meta jp-choice__meta--resume">Continue · {{ leftAtLabel(i) }}</span>
-            <span class="jp-choice__meta">{{ j.chapters.length }} {{ j.chapters.length === 1 ? 'step' : 'steps' }} · about {{ minutesOf(j) }} min</span>
+            <span class="jp-choice__meta">{{ leftAt(i) ? 'Continue where you left off' : `About ${minutesOf(j)} min` }}</span>
           </span>
-          <svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M8 5v14l11-7z"/></svg>
         </button>
       </div>
-      <button type="button" class="jp-link" @click="explore">Explore on my own</button>
+      <button type="button" class="jp-btn jp-btn--glass" @click="explore">
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M15.5 8.5l-2 5-5 2 2-5z"/></svg>
+        Explore on my own
+      </button>
     </div>
     <div v-else-if="state === 'intro'" class="jp-intro">
-      <p class="jp-intro__eyebrow">Guided visit · about {{ minutesOf(journey) }} min</p>
+      <p class="jp-intro__eyebrow">Guided visit · {{ minutesOf(journey) }} min</p>
       <h2 class="jp-intro__title">{{ journey.title }}</h2>
       <p v-if="journey.subtitle" class="jp-intro__sub">{{ journey.subtitle }}</p>
-      <ol class="jp-intro__steps">
-        <li v-for="(c, i) in journey.chapters" :key="i"><span>{{ i + 1 }}</span><em>{{ c.title }}</em></li>
-      </ol>
-      <template v-if="leftAt(ji)">
-        <button type="button" class="jp-btn jp-btn--primary jp-btn--resume" @click="continueVisit(ji)">
-          <svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M8 5v14l11-7z"/></svg>
-          <span class="jp-resume">
-            <span>Continue where you left off</span>
-            <small>{{ leftAtLabel(ji) }}</small>
-          </span>
-        </button>
-        <button type="button" class="jp-btn jp-btn--ghost jp-btn--again" @click="start(ji)">Start from the beginning</button>
-      </template>
-      <button v-else type="button" class="jp-btn jp-btn--primary" @click="start(0)">
-        <svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M8 5v14l11-7z"/></svg>
-        Start the visit
-      </button>
-      <button type="button" class="jp-link" @click="explore">Explore on my own</button>
+      <div class="jp-intro__actions">
+        <template v-if="leftAt(ji)">
+          <button type="button" class="jp-btn jp-btn--primary" :title="leftAtLabel(ji)" @click="continueVisit(ji)">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M8 5v14l11-7z"/></svg>
+            Continue<span class="jp-btn__meta">· step {{ (leftAt(ji)?.chapter ?? 0) + 1 }}</span>
+          </button>
+          <div class="jp-intro__row">
+            <button type="button" class="jp-btn jp-btn--glass" @click="start(ji)">
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5"/></svg>
+              Start over
+            </button>
+            <button type="button" class="jp-btn jp-btn--glass" aria-label="Explore on my own" @click="explore">
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M15.5 8.5l-2 5-5 2 2-5z"/></svg>
+              Explore
+            </button>
+          </div>
+        </template>
+        <template v-else>
+          <button type="button" class="jp-btn jp-btn--primary" @click="start(0)">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M8 5v14l11-7z"/></svg>
+            Start the visit
+          </button>
+          <button type="button" class="jp-btn jp-btn--glass" @click="explore">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M15.5 8.5l-2 5-5 2 2-5z"/></svg>
+            Explore on my own
+          </button>
+        </template>
+      </div>
     </div>
 
     <!-- Playing / paused / finished: a story, like a status or an Instagram story.
@@ -795,39 +810,45 @@ onBeforeUnmount(() => {
 <style scoped>
 .jp { position: absolute; inset: 0; z-index: 45; pointer-events: none; font-family: inherit; }
 .jp > * { pointer-events: auto; }
-.jp--intro { pointer-events: auto; background: rgba(6, 8, 12, 0.55); display: grid; place-items: center; padding: 16px; }
+.jp--intro { pointer-events: auto; background: rgba(0, 0, 0, 0.22); display: grid; place-items: center; padding: 16px; }
 
-/* ── Start card: dark, left-aligned, like the opening of a story ── */
-.jp-intro { width: min(420px, 100%); padding: 24px; border-radius: 20px; background: #0f1115; color: #fff; text-align: left; border: 1px solid rgba(255,255,255,0.08); }
-.jp-intro__eyebrow { margin: 0; font-size: 12px; font-weight: 700; letter-spacing: 0.06em; text-transform: uppercase; color: rgba(255,255,255,0.6); }
-.jp-intro__title { margin: 8px 0 0; font-size: 24px; font-weight: 800; line-height: 1.2; letter-spacing: -0.01em; }
-.jp-intro__sub { margin: 6px 0 0; font-size: 15px; color: rgba(255,255,255,0.72); line-height: 1.45; }
-.jp-intro__steps { list-style: none; margin: 18px 0 20px; padding: 0; display: grid; gap: 4px; counter-reset: none; }
-.jp-intro__steps li { display: flex; align-items: center; gap: 12px; min-height: 36px; font-size: 15px; font-weight: 600; color: rgba(255,255,255,0.88); }
-.jp-intro__steps li em { font-style: normal; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.jp-intro__steps span { flex-shrink: 0; display: grid; place-items: center; width: 28px; height: 28px; border-radius: 50%; box-shadow: inset 0 0 0 2px rgba(255,255,255,0.85); color: #fff; font-size: 12px; font-weight: 800; font-variant-numeric: tabular-nums; }
-.jp-choices { display: grid; gap: 8px; margin: 18px 0 6px; }
-.jp-choice { display: flex; align-items: center; gap: 12px; width: 100%; min-height: 56px; padding: 12px 14px; border: 1px solid rgba(255,255,255,0.12); border-radius: 14px; background: rgba(255,255,255,0.04); color: #fff; font: inherit; text-align: left; cursor: pointer; transition: background 140ms ease, border-color 140ms ease; }
-.jp-choice:hover { background: rgba(255,255,255,0.09); border-color: rgba(255,255,255,0.28); }
-.jp-choice svg { flex-shrink: 0; color: #fff; }
-.jp-choice__text { flex: 1; min-width: 0; display: grid; gap: 2px; }
-.jp-choice__title { font-size: 15px; font-weight: 800; }
-.jp-choice__meta { font-size: 12px; color: rgba(255,255,255,0.6); font-weight: 600; }
-.jp-choice__meta--resume { color: #fff; }
-.jp-link { margin-top: 10px; min-height: 44px; padding: 6px 0; border: 0; background: none; color: rgba(255,255,255,0.7); font: inherit; font-size: 14px; font-weight: 600; cursor: pointer; }
-.jp-link:hover { color: #fff; text-decoration: underline; }
+/* ── Start card: a frosted sheet, like iOS. Centred, one main action. ── */
+.jp-intro {
+  width: min(340px, 100%); padding: 22px 18px 18px; box-sizing: border-box;
+  border: 1px solid rgba(255, 255, 255, 0.16); border-radius: 28px;
+  background: rgba(22, 24, 30, 0.48); color: #fff; text-align: center;
+  backdrop-filter: blur(28px) saturate(170%); -webkit-backdrop-filter: blur(28px) saturate(170%);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.14), 0 10px 30px rgba(0, 0, 0, 0.22);
+  letter-spacing: -0.01em;
+}
+@supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) { .jp-intro { background: rgba(22, 24, 30, 0.9); } }
+.jp-intro__eyebrow { margin: 0; font-size: 12px; font-weight: 600; letter-spacing: 0.02em; color: rgba(255, 255, 255, 0.6); font-variant-numeric: tabular-nums; }
+.jp-intro__title { margin: 6px 0 0; font-size: 21px; font-weight: 700; line-height: 1.2; }
+.jp-intro__sub { margin: 6px 0 0; font-size: 14px; color: rgba(255, 255, 255, 0.7); line-height: 1.4; }
+.jp-intro__actions { display: grid; gap: 8px; margin-top: 20px; }
+.jp-intro__row { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.jp-choices { display: grid; gap: 6px; margin: 16px 0 8px; }
+.jp-choice {
+  display: flex; align-items: center; gap: 12px; width: 100%; min-height: 56px; padding: 8px 14px 8px 8px;
+  border: 0; border-radius: 18px; background: rgba(255, 255, 255, 0.10); color: #fff;
+  font: inherit; text-align: left; cursor: pointer; transition: background 140ms ease, transform 100ms ease;
+}
+.jp-choice:hover { background: rgba(255, 255, 255, 0.18); }
+.jp-choice:active { transform: scale(0.98); }
+.jp-choice__play { flex-shrink: 0; display: grid; place-items: center; width: 36px; height: 36px; border-radius: 50%; background: #fff; color: #111; }
+.jp-choice__text { flex: 1; min-width: 0; display: grid; gap: 1px; }
+.jp-choice__title { font-size: 15px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.jp-choice__meta { font-size: 12px; color: rgba(255, 255, 255, 0.6); font-weight: 500; }
 
-.jp-btn { display: inline-flex; align-items: center; justify-content: center; gap: 8px; height: 48px; padding: 0 18px; border: 0; border-radius: 999px; background: rgba(255,255,255,0.12); color: #fff; font: inherit; font-size: 15px; font-weight: 700; cursor: pointer; transition: background 140ms ease, transform 100ms ease; }
+.jp-btn { display: inline-flex; align-items: center; justify-content: center; gap: 8px; width: 100%; height: 48px; padding: 0 16px; border: 0; border-radius: 999px; background: rgba(255,255,255,0.12); color: #fff; font: inherit; font-size: 15px; font-weight: 600; letter-spacing: -0.01em; white-space: nowrap; cursor: pointer; transition: background 140ms ease, transform 100ms ease; }
 .jp-btn:hover { background: rgba(255,255,255,0.2); }
-.jp-btn--primary { background: #fff; color: #0f1115; }
-.jp-btn--primary:hover { background: #e9eaec; }
-.jp-btn:active { transform: scale(0.98); }
-.jp-intro .jp-btn { width: 100%; }
-.jp-btn--ghost { background: rgba(255,255,255,0.1); color: #fff; }
-.jp-intro .jp-btn--resume { height: auto; min-height: 56px; padding: 8px 18px; border-radius: 16px; }
-.jp-resume { display: grid; gap: 1px; text-align: left; }
-.jp-resume small { font-size: 12px; font-weight: 600; opacity: 0.7; }
-.jp-intro .jp-btn--again { margin-top: 8px; }
+.jp-btn:active { transform: scale(0.97); }
+.jp-btn--primary { background: #fff; color: #111; }
+.jp-btn__meta { margin-left: -2px; font-weight: 500; opacity: 0.55; font-variant-numeric: tabular-nums; }
+.jp-btn--primary:hover { background: #ececee; }
+/* The way out: as easy to see and tap as the main button, just quieter. */
+.jp-btn--glass { background: rgba(255, 255, 255, 0.14); box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.12); }
+.jp-btn--glass:hover { background: rgba(255, 255, 255, 0.22); }
 
 /* ── The story: bars, title, caption and controls on a dark fade, no box ── */
 .jp-story { position: absolute; left: 0; right: 0; bottom: 0; pointer-events: none;
@@ -869,7 +890,7 @@ onBeforeUnmount(() => {
 .jp-pill:hover { background: rgba(255,255,255,0.24); }
 .jp-pill--light { background: #fff; color: #0f1115; }
 .jp-pill--light:hover { background: #e9eaec; }
-.jp-round:focus-visible, .jp-play:focus-visible, .jp-pill:focus-visible, .jp-btn:focus-visible, .jp-choice:focus-visible, .jp-link:focus-visible { outline: 2px solid #fff; outline-offset: 2px; }
+.jp-round:focus-visible, .jp-play:focus-visible, .jp-pill:focus-visible, .jp-btn:focus-visible, .jp-choice:focus-visible { outline: 2px solid #fff; outline-offset: 2px; }
 
 @media (min-width: 900px) {
   .jp-story__body { padding: 0 32px; }
@@ -891,6 +912,6 @@ onBeforeUnmount(() => {
 @media (prefers-reduced-motion: reduce) {
   .jp-edge-flash { animation: none; opacity: 0.9; }
   .jp-bars__seg b, .jp-round, .jp-play, .jp-pill, .jp-btn, .jp-choice { transition: none; }
-  .jp-round:active, .jp-play:active, .jp-btn:active { transform: none; }
+  .jp-round:active, .jp-play:active, .jp-btn:active, .jp-choice:active { transform: none; }
 }
 </style>
