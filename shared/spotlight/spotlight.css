@@ -210,7 +210,20 @@
   overflow-y: auto;
   overscroll-behavior: contain;
   touch-action: pan-y;
+  scrollbar-width: none;
 }
+.vw-spot__wrap--sheet .vw-spot__panel::-webkit-scrollbar { display: none; }
+.vw-spot__wrap--sheet .vw-spot__title { font-size: 18px; margin-bottom: 6px; }
+.vw-spot__wrap--sheet .vw-spot__ln { font-size: 14.5px; line-height: 1.5; }
+.vw-spot__wrap--sheet .vw-spot__ln + .vw-spot__ln { margin-top: 6px; }
+/* More below: a fade at the sheet's foot, pinned while the text scrolls. */
+.vw-spot__fade {
+  position: sticky; bottom: -14px; display: none; place-items: end center;
+  height: 40px; margin: -40px -16px -14px; padding-bottom: 4px;
+  background: linear-gradient(to bottom, rgba(10, 12, 20, 0), rgba(10, 12, 20, 0.92) 70%);
+  border-radius: 0 0 14px 14px; color: rgba(255, 255, 255, 0.75); pointer-events: none;
+}
+.vw-spot__panel--more .vw-spot__fade { display: grid; }
 
 /* Phones, an object wider than the view: the whole of it as one flat
    picture (a normal camera, drawn from the scene's photo), the outline glowing

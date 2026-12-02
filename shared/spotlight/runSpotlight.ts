@@ -428,6 +428,24 @@ export function runSpotlight(viewer: any, obj: SpotlightObject, opts: RunOptions
     root.className = 'vw-spot' + (lite ? ' vw-spot--lite' : '')
     small = w < SHEET_MAX_W
     const useSheet = small
+    // Phones: the sheet follows the line being read, like lyrics, until the
+    // visitor scrolls it themselves; a fade at its foot while there's more.
+    let sheetPanel: HTMLElement | null = null
+    let sheetFollow = true
+    const markMore = () => {
+      const p = sheetPanel
+      if (!p) return
+      p.classList.toggle('vw-spot__panel--more', p.scrollTop + p.clientHeight < p.scrollHeight - 6)
+    }
+    const followLine = (el: HTMLElement) => {
+      const p = sheetPanel
+      if (!p || !sheetFollow || p.scrollHeight <= p.clientHeight + 2) return
+      const top = el.getBoundingClientRect().top - p.getBoundingClientRect().top + p.scrollTop
+      // The new line near the top third, so the reader sees it and what follows.
+      const to = Math.max(0, Math.min(p.scrollHeight - p.clientHeight, top - p.clientHeight * 0.3))
+      if (Math.abs(to - p.scrollTop) < 4) return
+      p.scrollTo({ top: to, behavior: reduce ? 'auto' : 'smooth' })
+    }
 
     // Dim layer: the whole view with the object cut out. Static; only fades.
     const dim = svg('svg', { class: 'vw-spot__dim', width: w, height: h, viewBox: `0 0 ${w} ${h}`, 'aria-hidden': 'true' })
@@ -568,6 +586,20 @@ export function runSpotlight(viewer: any, obj: SpotlightObject, opts: RunOptions
       wrapEl.style.height = `${maxH}px`
       wrapEl.classList.add('vw-spot__wrap--up', 'vw-spot__wrap--sheet')
       panel.style.maxHeight = `${maxH}px`
+      // Longer than the sheet: a fade (with a chevron) at its foot says there's
+      // more, until the visitor has reached the end.
+      const fade = document.createElement('div')
+      fade.className = 'vw-spot__fade'
+      fade.setAttribute('aria-hidden', 'true')
+      fade.innerHTML = '<svg viewBox="0 0 24 24" width="14" height="14"><path d="M6 9l6 6 6-6" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></svg>'
+      panel.append(fade)
+      sheetPanel = panel
+      on(panel, 'scroll', markMore, { passive: true })
+      // The visitor scrolls the text themselves: stop following the voice.
+      const mine = () => { sheetFollow = false }
+      on(panel, 'touchstart', mine, { passive: true })
+      on(panel, 'wheel', mine, { passive: true })
+      requestAnimationFrame(markMore)
     } else {
       // Where the panel goes: beside the object if there's room, else under or over it.
       const gap = SHOW_LEADER ? 56 : 32
@@ -774,12 +806,16 @@ export function runSpotlight(viewer: any, obj: SpotlightObject, opts: RunOptions
       const tc = Math.min(obj.title.length, Math.floor(Math.min(n, titleW) * 3))
       if (title.node.data.length !== tc) title.node.data = obj.title.slice(0, tc)
       let rest = Math.max(0, Math.floor(n - titleW))
-      for (const l of lines) {
+      let typing = -1
+      lines.forEach((l, i) => {
         const c2 = Math.min(l.text.length, rest)
         if (l.node.data.length !== c2) l.node.data = l.text.slice(0, c2)
+        if (typing < 0 && c2 > 0 && c2 < l.text.length) typing = i
         rest -= c2
-      }
+      })
+      if (typing >= 0 && typing !== followed) { followed = typing; followLine(lines[typing]!.el) }
     }
+    let followed = -1
 
     // Close controls (the panel must not turn the panorama under it).
     const stop = (e: Event) => e.stopPropagation()
