@@ -10,7 +10,7 @@ import RoomPicker from '~/features/editor/components/RoomPicker.vue'
 import HotspotTypeSwitch from '~/features/editor/components/HotspotTypeSwitch.vue'
 import type { UserHotspotType } from '~/features/editor/hotspotTypeSwitch'
 import { sameFamily, type HotspotStyle } from '~/features/editor/hotspotStyle'
-import { CARD_STYLES } from '~/shared/utils/viewerAdapters/cardStyles'
+import { CARD_STYLES, LOOK_ICON, cardIconKey, isCardStyle, type CardStyle } from '~/shared/utils/viewerAdapters/cardStyles'
 import { youtubeId } from '~/shared/utils/viewerAdapters/mediaLightbox'
 import { useApiFetch } from '~/composables/useApiFetch'
 
@@ -135,11 +135,20 @@ watch(() => props.selectedId, () => { showAdvanced.value = false })
 const effectiveIcon = computed(() =>
   props.draft.type === 'scene_link'
     ? navPickerIcon(props.draft.icon)
-    : props.draft.icon || TYPE_DEFAULT_ICON[props.draft.type] || 'info-3d-light'
+    : isCardStyle(props.draft.cardStyle)
+      ? cardIconKey(props.draft.cardStyle, props.draft.icon) // what the card really shows
+      : props.draft.icon || TYPE_DEFAULT_ICON[props.draft.type] || 'info-3d-light'
 )
 
 /** Navigation icons are picked in the Style tabs; the icon grid is for the other types. */
-const iconGroups = computed(() => ICON_GROUPS.filter(g => g.key !== 'nav'))
+// Card looks use the Marzipano icons only (an older icon would replace the look's own).
+const iconGroups = computed(() => ICON_GROUPS.filter(g => g.key !== 'nav' && (!isCardStyle(props.draft.cardStyle) || g.key === 'marzipano')))
+/** Picking a card look also picks its Marzipano icon, unless one is already chosen. */
+function chooseLook(key: CardStyle | '') {
+  if (!key) { updateDraft({ cardStyle: '' }); return }
+  const icon = props.draft.icon?.startsWith('mz-') ? props.draft.icon : (LOOK_ICON[key] ?? '')
+  updateDraft({ cardStyle: key, icon })
+}
 
 /** Style tab: opens on the set holding the hotspot's style. */
 const navSet = ref(navSetOf(props.draft.icon))
@@ -265,7 +274,7 @@ function setLinkStyle(style: 'interior' | undefined) {
         >
           <div class="hs-item-icon">
             <img
-              :src="hs.type === 'scene_link' ? navIconPreview(hs.icon, hs.navColor) : HOTSPOT_ICONS_BY_KEY[hs.icon || TYPE_DEFAULT_ICON[hs.type] || 'info-3d-light']"
+              :src="hs.type === 'scene_link' ? navIconPreview(hs.icon, hs.navColor) : isCardStyle(hs.cardStyle) ? HOTSPOT_ICONS_BY_KEY[cardIconKey(hs.cardStyle, hs.icon) || 'mz-ring'] : HOTSPOT_ICONS_BY_KEY[hs.icon || TYPE_DEFAULT_ICON[hs.type] || 'info-3d-light']"
               class="w-full h-full object-contain"
               draggable="false"
               alt=""
@@ -451,14 +460,14 @@ function setLinkStyle(style: 'interior' | undefined) {
                 <button
                   type="button" role="radio" class="hs-card-look"
                   :class="{ 'hs-card-look--on': !draft.cardStyle }" :aria-checked="!draft.cardStyle"
-                  @click="updateDraft({ cardStyle: '' })"
+                  @click="chooseLook('')"
                 ><span class="hs-card-look__pic" aria-hidden="true" v-html="lookPic('')" /><span>Standard</span></button>
                 <button
                   v-for="cs in CARD_STYLES" :key="cs.key"
                   type="button" role="radio" class="hs-card-look"
                   :class="{ 'hs-card-look--on': draft.cardStyle === cs.key }" :aria-checked="draft.cardStyle === cs.key"
                   :title="cs.hint"
-                  @click="updateDraft({ cardStyle: cs.key })"
+                  @click="chooseLook(cs.key)"
                 ><span class="hs-card-look__pic" aria-hidden="true" v-html="lookPic(cs.key)" /><span>{{ cs.label }}</span></button>
               </div>
               <p v-if="cardHint" class="hs-hint">{{ cardHint }}</p>
@@ -679,6 +688,7 @@ function setLinkStyle(style: 'interior' | undefined) {
             <!-- Icon grid -->
             <div v-if="draft.type !== 'scene_link'" class="hs-field">
               <label class="hs-field-label">Icon</label>
+              <p v-if="isCardStyle(draft.cardStyle)" class="hs-hint">{{ draft.cardStyle === 'note' ? 'The ring note draws its own ring; the icon shows in the hotspot list.' : 'Card looks use the Marzipano icons.' }}</p>
               <div class="hs-icon-groups">
                 <div v-for="group in iconGroups" :key="group.key" class="hs-icon-group">
                   <span class="hs-icon-group-label">{{ group.label }}</span>

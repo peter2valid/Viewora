@@ -21,6 +21,19 @@ export const CARD_STYLES: Array<{ key: CardStyle; label: string; hint: string }>
   { key: 'tip', label: 'Side tip', hint: 'A round "i" that slides a card out to the side, with the name and image.' },
 ]
 
+/**
+ * The Marzipano icon each look uses, as in the demo (photo -> camera, the
+ * "Human" bubble -> person, the tooltip -> info). The ring note draws its own ring.
+ */
+export const LOOK_ICON: Record<CardStyle, string | null> = {
+  reveal: 'mz-camera', bubble: 'mz-person', note: null, flip: 'mz-info', tip: 'mz-info',
+}
+
+/** Card looks only take Marzipano icons; anything else (an older saved icon) gives the look's own. */
+export function cardIconKey(style: CardStyle, icon: string | null | undefined): string | null {
+  return icon && icon.startsWith('mz-') ? icon : LOOK_ICON[style]
+}
+
 export function isCardStyle(v: unknown): v is CardStyle {
   return v === 'reveal' || v === 'bubble' || v === 'note' || v === 'flip' || v === 'tip'
 }
@@ -60,7 +73,7 @@ export function buildCardStyleEl(h: CardHotspot): HTMLElement {
   const link = h.url && /^https?:\/\//i.test(h.url) ? esc(h.url) : ''
   const more = link ? `<a class="vhs-card__link" href="${link}" target="_blank" rel="noopener noreferrer">Open link</a>` : ''
   const yt = youtubeId(h.videoUrl)
-  const iconUrl = HOTSPOT_ICONS_BY_KEY[h.icon || ''] || ''
+  const iconUrl = HOTSPOT_ICONS_BY_KEY[cardIconKey(style, h.icon) || ''] || ''
   const pic = iconUrl ? `<img src="${esc(iconUrl)}" alt="" draggable="false">` : ''
   const camera = pic || ICON_CAMERA
   const info = pic || ICON_INFO
