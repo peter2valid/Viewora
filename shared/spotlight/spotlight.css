@@ -382,6 +382,9 @@
 .vw-spot__ask:active { transform: scale(0.98); }
 .vw-spot__ask:focus-visible { outline: 2px solid var(--vw-spot-ink); outline-offset: 2px; }
 .vw-spot__wrap--sheet .vw-spot__ask { min-height: 48px; }
+/* Editor only: opens the highlight's settings. */
+.vw-spot__ask--edit { background: transparent; border: 1px solid rgba(255, 255, 255, 0.35); color: #fff; }
+.vw-spot__ask--edit:hover { background: rgba(255, 255, 255, 0.1); }
 @media (prefers-reduced-motion: reduce) {
   .vw-spot__ask { transition: none; }
 }

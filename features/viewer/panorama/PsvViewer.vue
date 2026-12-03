@@ -53,6 +53,7 @@
 </template>
 
 <script setup lang="ts">
+import { attachSceneLimit, type SceneLimit } from '~/shared/focus/sceneLimits'
 import { ref, reactive, watch, onMounted, onUnmounted, onBeforeUnmount } from 'vue'
 import '@photo-sphere-viewer/compass-plugin/index.css'
 import type { TourScene } from '~/domain/scene'
@@ -139,11 +140,14 @@ function attachSpotlightsTo(h: PsvViewerHandle | null, sceneId: string | undefin
     spotlightCtl = attachSpotlights(h, {
       isBlocked: () => !!props.isEditing || !!props.isTracing || menu.locked || sceneLoadInProgress
         || state.value !== 'ready' || dragTracker.active,
-      onStart: () => closeMenu(),
-      onEnd: () => {},
+      // Phones: the open spotlight's sheet needs the bottom of the screen, so
+      // the editor's tool bar and scene strip step aside (main.css).
+      onStart: () => { closeMenu(); document.documentElement.classList.add('vo-editor-spot') },
+      onEnd: () => document.documentElement.classList.remove('vo-editor-spot'),
       lite: spotlightWeakDevice,
       // Rings can be dragged off a hotspot here; useEditorSpotlights saves the move.
       editRings: true,
+      edit: (id) => emit('hotspot-edit', id),
     })
     if (sceneId) spotlightCtl.setScene(sceneId)
   } catch {
@@ -151,6 +155,7 @@ function attachSpotlightsTo(h: PsvViewerHandle | null, sceneId: string | undefin
   }
 }
 function detachSpotlights() {
+  document.documentElement.classList.remove('vo-editor-spot')
   spotlightCtl?.destroy()
   spotlightCtl = null
 }
@@ -1011,16 +1016,32 @@ function clientToSpherical(clientX: number, clientY: number): { yaw: number; pit
 }
 
 /** Where the camera points now (radians, yaw in −π..π), for "Start facing here". */
-function currentView(): { yaw: number; pitch: number; zoom: number } | null {
+function currentView(): { yaw: number; pitch: number; zoom: number; hFov: number; vFov: number } | null {
   const viewer = handle.value?.viewer
   if (!viewer) return null
   try {
     const p = viewer.getPosition()
-    return { yaw: p.yaw > Math.PI ? p.yaw - 2 * Math.PI : p.yaw, pitch: p.pitch, zoom: Number(viewer.getZoomLevel?.() ?? 50) }
+    const zoom = Number(viewer.getZoomLevel?.() ?? 50)
+    let hFov = Math.PI / 2, vFov = Math.PI / 3
+    try {
+      const v = viewer.dataHelper.zoomLevelToFov(zoom)
+      vFov = (v * Math.PI) / 180
+      hFov = (viewer.dataHelper.vFovToHFov(v) * Math.PI) / 180
+    } catch { /* defaults */ }
+    return { yaw: p.yaw > Math.PI ? p.yaw - 2 * Math.PI : p.yaw, pitch: p.pitch, zoom, hFov, vFov }
   } catch { return null }
 }
 
-defineExpose({ refreshSettings, toggleViewerSettings, toggleViewerAutorotate, toggleViewerStereo, clientToSpherical, currentView })
+// Editor Preview: the scene's viewing limits, as visitors get them.
+let detachLimit: (() => void) | null = null
+function setSceneLimit(limit: SceneLimit | null) {
+  detachLimit?.(); detachLimit = null
+  const viewer = handle.value?.viewer
+  if (viewer && limit) detachLimit = attachSceneLimit(viewer, limit, () => sceneLoadInProgress)
+}
+onBeforeUnmount(() => { detachLimit?.(); detachLimit = null })
+
+defineExpose({ refreshSettings, toggleViewerSettings, toggleViewerAutorotate, toggleViewerStereo, clientToSpherical, currentView, setSceneLimit })
 </script>
 
 <style scoped>

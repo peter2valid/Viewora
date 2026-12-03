@@ -4157,3 +4157,17 @@ button.vhs-card__link.vhs-card__media { background: none; color: inherit; cursor
 .vhs-card--bold .vhs-card__text { font-weight: 600; }
 /* The side tip's dot turns white when open: keep an icon picture on its accent instead. */
 .vhs-card--tip.vhs-card--icon.vhs-info--active .vhs-card__dot { background: var(--vhs-acc); }
+
+/* Editor on a phone: an open spotlight's sheet takes the bottom of the screen. */
+@media (max-width: 767px) {
+  /* The scene strip's root is display: contents (no box), hence its children too. */
+  html.vo-editor-spot .editor-chrome,
+  html.vo-editor-spot .editor-chrome > * { opacity: 0; transition: opacity 150ms ease; }
+  html.vo-editor-spot .editor-chrome,
+  html.vo-editor-spot .editor-chrome * { pointer-events: none !important; }
+}
+
+/* PSV hides its closed settings panel with opacity only: the invisible box
+   (min-width 200px, z-index 90, bottom of the viewer) swallowed taps on
+   whatever lay under it — a spotlight sheet's buttons on phones, say. */
+.psv-settings:not(.psv-settings--open) { pointer-events: none; visibility: hidden; }

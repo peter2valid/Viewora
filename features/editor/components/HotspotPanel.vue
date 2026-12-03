@@ -1730,7 +1730,7 @@ function setLinkStyle(style: 'interior' | undefined) {
 .hs-hl__grip { color: rgba(255,255,255,0.35); cursor: grab; display: grid; place-items: center; width: 12px; }
 .hs-hl__num { font-variant-numeric: tabular-nums; font-size: 11px; font-weight: 700; color: rgba(255,255,255,0.55); width: 14px; text-align: right; }
 .hs-hl__name { flex: 1; min-width: 0; min-height: 40px; display: flex; flex-direction: column; justify-content: center; align-items: flex-start; background: none; border: 0; color: #fff; text-align: left; cursor: pointer; padding: 0 4px; font: inherit; border-radius: 6px; }
-.hs-hl__name span { font-size: 12.5px; font-weight: 600; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.hs-hl__name span { font-size: 12.5px; font-weight: 600; max-width: 100%; overflow: hidden; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow-wrap: anywhere; line-height: 1.25; }
 .hs-hl__name small { font-size: 10.5px; color: rgba(255,255,255,0.45); }
 .hs-hl__name:focus-visible, .hs-hl__btn:focus-visible { outline: 2px solid #fff; outline-offset: 1px; }
 .hs-hl__btn { width: 32px; height: 36px; display: grid; place-items: center; border: 0; border-radius: 7px; background: transparent; color: rgba(255,255,255,0.65); cursor: pointer; font-size: 13px; }

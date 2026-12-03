@@ -386,7 +386,12 @@ function currentView() {
   return editorCanvasRef.value?.currentView() ?? null
 }
 
-defineExpose({ refreshSettings, clientToSpherical, currentView })
+/** Preview: keep the view inside the scene's viewing limits (null: free). */
+function setSceneLimit(limit: any) {
+  editorCanvasRef.value?.setSceneLimit(limit)
+}
+
+defineExpose({ refreshSettings, clientToSpherical, currentView, setSceneLimit })
 </script>
 
 <style scoped>

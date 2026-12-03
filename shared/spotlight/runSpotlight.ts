@@ -43,6 +43,8 @@ export interface RunOptions {
   bottomInset?: number
   /** "Ask about this" (WhatsApp to the owner). Absent: no button. */
   ask?: () => void
+  /** Editor: opens the highlight's settings. Takes the place of Ask. */
+  edit?: () => void
   /** How long to wait for the recording's length (default VOICE_WAIT_MS; a visit waits longer). */
   voiceWaitMs?: number
   /**
@@ -573,6 +575,14 @@ export function runSpotlight(viewer: any, obj: SpotlightObject, opts: RunOptions
       stripH = stripHeight(sheetWidth(w))
       panel.append(buildStrip(overview, sheetWidth(w) - STRIP_INNER, stripH))
     }
+    if (opts.edit && !opts.ask) {
+      const ed = document.createElement('button')
+      ed.type = 'button'
+      ed.className = 'vw-spot__ask vw-spot__ask--edit'
+      ed.textContent = SPOT_TEXT.edit
+      on(ed, 'click', (e: Event) => { e.stopPropagation(); opts.edit?.() })
+      panel.append(ed)
+    }
     // "Ask about this": not typed, it's there with the panel.
     if (opts.ask) {
       const ask = document.createElement('button')
@@ -589,7 +599,7 @@ export function runSpotlight(viewer: any, obj: SpotlightObject, opts: RunOptions
     const panelW = useSheet ? sheetWidth(w) : Math.min(320, w - 32)
     wrapEl.style.width = `${panelW}px`
     wrapEl.appendChild(panel)
-    const ph = panelHeight(obj, panelW, !!opts.ask, stripH)
+    const ph = panelHeight(obj, panelW, !!(opts.ask || opts.edit), stripH)
 
     const clamp = (v: number, a: number, b: number) => Math.max(a, Math.min(b, v))
     let px: number; let py: number

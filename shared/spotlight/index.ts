@@ -40,6 +40,8 @@ export interface SpotlightHost {
    */
   ask?: (obj: SpotlightObject) => void
   canAsk?: () => boolean
+  /** Editor: "Edit this highlight" in the panel of a highlight drawn in the editor (gets the hotspot id). */
+  edit?: (hotspotId: string) => void
 }
 
 /** Fired on window when a ring is dropped in the editor: { sceneId, key, yaw, pitch } (radians). */
@@ -286,7 +288,8 @@ export function attachSpotlights(handle: PsvViewerHandle, host: SpotlightHost): 
       dot.className = 'vw-spot-hint__dot'
       dot.setAttribute('aria-hidden', 'true')
       el.append(name, dot)
-      if (host.editRings) el.title = SPOT_TEXT.editTag(o.obj.title)
+      const isEditorHighlight = o.obj.id.startsWith('hs-')
+      if (host.editRings) el.title = isEditorHighlight ? SPOT_TEXT.editHighlightTag(o.obj.title) : SPOT_TEXT.editTag(o.obj.title)
       // The panorama must not turn or click under the ring.
       const stop = (e: Event) => e.stopPropagation()
       let dragged = false
@@ -295,7 +298,8 @@ export function attachSpotlights(handle: PsvViewerHandle, host: SpotlightHost): 
       let drag: { x: number; y: number; id: number; moved: boolean } | null = null
       const down = (e: PointerEvent) => {
         e.stopPropagation()
-        if (!host.editRings || e.button !== 0) return
+        // Highlights from the editor sit on their outline: not dragged.
+        if (!host.editRings || isEditorHighlight || e.button !== 0) return
         e.preventDefault() // no mouse events after it: the view must not turn
         drag = { x: e.clientX, y: e.clientY, id: e.pointerId, moved: false }
         dragged = false
@@ -389,10 +393,11 @@ export function attachSpotlights(handle: PsvViewerHandle, host: SpotlightHost): 
         if (opening !== token || destroyed) { voice?.removeAttribute('src'); end('cancelled'); return }
         opening = null
         const ask = host.ask && o.obj.ask !== false && (host.canAsk?.() ?? true) ? () => host.ask!(o.obj) : undefined
+        const edit = host.edit && o.obj.id.startsWith('hs-') ? () => { const id = o.obj.id.slice(3); close('close'); host.edit!(id) } : undefined
         // A visit waits longer for the recording (slow mobile data): a silent
         // spotlight there was followed by a replay with sound, which sounded
         // like the visit repeating itself.
-        run = runSpotlight(viewer, o.obj, { voice, lite: host.lite(), onEnd: end, bottomInset: forced?.bottomInset, ask, voiceWaitMs: forced ? VISIT_VOICE_WAIT_MS : undefined, onText: forced?.onText, onProgress: forced?.onProgress })
+        run = runSpotlight(viewer, o.obj, { voice, lite: host.lite(), onEnd: end, bottomInset: forced?.bottomInset, ask, edit, voiceWaitMs: forced ? VISIT_VOICE_WAIT_MS : undefined, onText: forced?.onText, onProgress: forced?.onProgress })
       })
       .catch(() => {
         // The chunk didn't load (offline): nothing opened, nothing to undo.

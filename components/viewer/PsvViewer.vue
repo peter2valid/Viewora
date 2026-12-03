@@ -887,7 +887,8 @@ import {
 } from '~/shared/utils/viewerAdapters/floorPlanMap'
 import { attachFloorCursor, type FloorCursorController } from '~/shared/utils/viewerAdapters/floorCursor'
 import { attachGroundArrows, type GroundArrowsController } from '~/shared/utils/viewerAdapters/groundArrows'
-import { dockStartsOpen, exploreOnlySceneIds, guidedOnlySceneIds, hasOwnStartView, startSceneId, withoutLinksInto } from '~/shared/utils/viewerOptions'
+import { attachSceneLimit, sceneLimitOf } from '~/shared/focus/sceneLimits'
+import { viewerOptionsOf, dockStartsOpen, exploreOnlySceneIds, guidedOnlySceneIds, hasOwnStartView, startSceneId, withoutLinksInto } from '~/shared/utils/viewerOptions'
 import { highlightsByScene } from '~/shared/spotlight/fromHotspot'
 import { attachSpotlights, setSpotlightHighlights, setSpotlightUrls, spotlightWeakDevice, type SpotlightController, type SpotlightObject } from '~/shared/spotlight'
 import { SPOT_TEXT } from '~/shared/spotlight/strings'
@@ -1076,7 +1077,20 @@ const vtFocusing = ref(false)
  *  (a full-screen blur on every frame of the turn made it stutter). */
 const vtBlur = ref(false)
 const vtTransitioning = ref(false)
+
+// Scene viewing limits (Tour settings): the visitor can't look past them.
+// Paused while walking to another scene; each scene attaches its own.
+let detachLimit: (() => void) | null = null
+function applySceneLimit() {
+  detachLimit?.(); detachLimit = null
+  const viewer = vtHandle.value?.viewer
+  if (!viewer || vtTransitioning.value) return
+  const limit = sceneLimitOf(viewerOptionsOf(props.tour), vtActiveNodeId.value)
+  if (limit) detachLimit = attachSceneLimit(viewer, limit, () => vtTransitioning.value)
+}
+onUnmounted(() => { detachLimit?.(); detachLimit = null })
 const vtActiveNodeId = ref('')
+watch([vtActiveNodeId, vtTransitioning, vtHandle, () => props.tour], applySceneLimit, { flush: 'post' })
 // The dock starts open so visitors see every scene straight away, unless the
 // owner chose "folded" in Tour Settings (viewer_options.dock). With
 // hideOwnChrome the host page has its own dock and this one never renders,

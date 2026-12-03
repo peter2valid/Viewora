@@ -14,6 +14,10 @@ export const SPOT_TEXT = {
   /** The label tag on an object (screen readers). */
   tagAria: (title: string) => `${title}: show details`,
   editTag: (title: string) => `${title}: drag to move the tag, click to play`,
+  /** Editor: a highlight drawn in the editor (its tag sits on the outline). */
+  editHighlightTag: (title: string) => `${title}: click to see it as visitors do`,
+  /** Editor: the button in a highlight's panel that opens its settings. */
+  edit: 'Edit this highlight',
   /** The WhatsApp button in the panel. */
   ask: 'Ask about this',
   askAria: (title: string) => `Ask the owner about ${title} on WhatsApp`,

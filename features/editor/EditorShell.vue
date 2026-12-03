@@ -123,6 +123,7 @@
 
     <LeftToolbar
       v-if="editorStore.mode !== 'preview'"
+      class="editor-chrome"
       :has-scene="hasPanorama"
       :active-placement-type="activePlacementType"
       :settings-open="showSettingsPanel"
@@ -174,6 +175,7 @@
 
     <!-- Editor mode: SceneDock with rename, reorder, add -->
     <SceneDock
+      class="editor-chrome"
       v-else-if="!isPreviewMode"
       :scenes="sceneChips"
       :active-scene-id="selectedSceneId"
@@ -410,6 +412,21 @@
                     This tour: {{ [guidedOnlyIds.size ? `${guidedOnlyIds.size} guided-only` : '', exploreOnlyIds.size ? `${exploreOnlyIds.size} explore-only` : ''].filter(Boolean).join(', ') }}.
                   </template>
                 </div>
+              </div>
+
+              <!-- Viewing limits (viewer_options.scene_limits): hide part of this
+                   scene from visitors, e.g. a messy corner or the tripod. -->
+              <div v-if="activeScene && !isLocalSceneId(activeScene.id)" class="ts-section">
+                <div class="ts-field__label">How far visitors can look</div>
+                <div class="ts-toggle-sub ts-start-sub" role="status">{{ limitSummary }}</div>
+                <div class="ts-start-row ts-limit-row">
+                  <button type="button" class="ts-start-btn ts-start-btn--ghost" :class="{ 'ts-limit--next': limitPending?.sceneId === activeScene.id && limitPending.right !== undefined }" :disabled="savingLimit" @click="setLimitEdge('left')">Left edge here</button>
+                  <button type="button" class="ts-start-btn ts-start-btn--ghost" :class="{ 'ts-limit--next': limitPending?.sceneId === activeScene.id && limitPending.left !== undefined }" :disabled="savingLimit" @click="setLimitEdge('right')">Right edge here</button>
+                  <button type="button" class="ts-start-btn ts-start-btn--ghost" :disabled="savingLimit" @click="setLimitEdge('top')">Top edge here</button>
+                  <button type="button" class="ts-start-btn ts-start-btn--ghost" :disabled="savingLimit" @click="setLimitEdge('bottom')">Bottom edge here</button>
+                  <button v-if="activeLimit || limitPending?.sceneId === activeScene.id" type="button" class="ts-start-btn ts-start-btn--ghost" :disabled="savingLimit" @click="clearSceneLimit">Let them look everywhere</button>
+                </div>
+                <div class="ts-toggle-sub ts-start-sub">Turn the view so its edge is where visitors should stop, then press the button for that side. Visitors can't turn or tilt past it; the editor stays free so you can keep working.</div>
               </div>
 
               <!-- Replace this scene's photo: everything on it stays (hotspots,
@@ -749,8 +766,9 @@ import TripodCoverSection from '~/features/editor/components/TripodCoverSection.
 import { createEditorHistory } from '~/features/editor/history/editorHistory'
 import { setSpotlightHighlights } from '~/shared/spotlight'
 import { highlightsByScene } from '~/shared/spotlight/fromHotspot'
+import { insideLimit, sceneLimitOf, yawWidth, type SceneLimit } from '~/shared/focus/sceneLimits'
 import { useEditorUndo } from '~/features/editor/composables/useEditorUndo'
-import { dockStartsOpen, exploreOnlySceneIds, guidedOnlySceneIds, sceneAudience, startSceneId, withSceneAudience, type DockStart, type SceneAudience, viewerOptionsOf } from '~/shared/utils/viewerOptions'
+import { hasOwnStartView, dockStartsOpen, exploreOnlySceneIds, guidedOnlySceneIds, sceneAudience, startSceneId, withSceneAudience, type DockStart, type SceneAudience, viewerOptionsOf } from '~/shared/utils/viewerOptions'
 import SpotlightsSection from '~/features/editor/components/SpotlightsSection.vue'
 import { useEditorSpotlights } from '~/features/editor/composables/useEditorSpotlights'
 import { resolveNadirCover, type NadirCoverSettings } from '~/shared/utils/viewerAdapters/nadirCover'
@@ -1355,6 +1373,84 @@ async function setAudienceRaw(id: string, audience: SceneAudience) {
   }
 }
 
+// ── Viewing limits ──
+const savingLimit = ref(false)
+/** One side of a left/right pair set, waiting for the other. */
+const limitPending = ref<{ sceneId: string; left?: number; right?: number } | null>(null)
+const activeLimit = computed(() => sceneLimitOf(viewerOptionsOf(space.value), activeScene.value?.id))
+const deg = (r: number) => Math.round((r * 180) / Math.PI)
+const limitSummary = computed(() => {
+  const id = activeScene.value?.id
+  const p = limitPending.value?.sceneId === id ? limitPending.value : null
+  if (p && (p.left === undefined) !== (p.right === undefined)) return p.left !== undefined ? 'Left edge set. Now turn to where the right edge goes and press "Right edge here".' : 'Right edge set. Now turn to where the left edge goes and press "Left edge here".'
+  const l = activeLimit.value
+  if (!l) return 'Visitors can look all the way round, up and down.'
+  const parts: string[] = []
+  if (l.yaw) parts.push(`${deg(yawWidth(l.yaw))}° of 360° side to side`)
+  if (l.pitch) parts.push(`from ${deg(l.pitch[0])}° to ${deg(l.pitch[1])}° up and down`)
+  const s = activeScene.value
+  const startOut = s && hasOwnStartView(s) && !insideLimit({ yaw: Number(s.initial_yaw), pitch: Number(s.initial_pitch) }, l)
+  return `Visitors can look ${parts.join(', ')}.${startOut ? ' The saved start view is outside this: they arrive at the nearest edge.' : ''}`
+})
+
+async function saveSceneLimitRaw(sceneId: string, limit: SceneLimit | null) {
+  if (savingLimit.value) return
+  const prev = viewerOptionsOf(space.value)
+  const limits = { ...(prev.scene_limits ?? {}) }
+  if (limit) limits[sceneId] = limit
+  else delete limits[sceneId]
+  const next: any = { ...prev, scene_limits: Object.keys(limits).length ? limits : undefined }
+  if (!next.scene_limits) delete next.scene_limits
+  const setLocal = (o: any) => {
+    if (!space.value) return
+    const s0 = space.value.property_360_settings?.[0] ?? {}
+    space.value = { ...space.value, property_360_settings: [{ ...s0, viewer_options: o }] }
+  }
+  setLocal(next)
+  savingLimit.value = true
+  try {
+    await apiFetch(`/spaces/${props.spaceId}/settings`, { method: 'PATCH', body: { viewer_options: next } })
+    showToast(limit ? 'Saved. Check it with Preview.' : 'Visitors can look everywhere in this scene again')
+  } catch (e: any) {
+    setLocal(prev)
+    showToast(e?.data?.statusMessage || 'Failed to save the viewing limits', 'error')
+  } finally {
+    savingLimit.value = false
+  }
+}
+const saveSceneLimit = (sceneId: string, limit: SceneLimit | null) => undo.capture('Viewing limits', saveSceneLimitRaw)(sceneId, limit)
+
+function setLimitEdge(edge: 'left' | 'right' | 'top' | 'bottom') {
+  const scene = activeScene.value
+  const v = viewerCanvasRef.value?.currentView() as null | { yaw: number; pitch: number; hFov?: number; vFov?: number }
+  if (!scene || !v) { showToast('Open a scene first', 'error'); return }
+  const h = v.hFov ?? Math.PI / 2, vf = v.vFov ?? Math.PI / 3
+  const wrap = (a: number) => Math.atan2(Math.sin(a), Math.cos(a))
+  const cur: SceneLimit = { ...(activeLimit.value ?? {}) }
+  if (edge === 'top' || edge === 'bottom') {
+    const lo = edge === 'bottom' ? Math.max(-Math.PI / 2, v.pitch - vf / 2) : (cur.pitch?.[0] ?? -Math.PI / 2)
+    const hi = edge === 'top' ? Math.min(Math.PI / 2, v.pitch + vf / 2) : (cur.pitch?.[1] ?? Math.PI / 2)
+    if (hi - lo < (15 * Math.PI) / 180) { showToast('That leaves almost nothing to look at. Tilt further, then try again.', 'error'); return }
+    void saveSceneLimit(scene.id, { ...cur, pitch: [lo, hi] })
+    return
+  }
+  const at = wrap(edge === 'left' ? v.yaw - h / 2 : v.yaw + h / 2)
+  const p = limitPending.value?.sceneId === scene.id ? { ...limitPending.value } : { sceneId: scene.id, left: cur.yaw?.[0], right: cur.yaw?.[1] }
+  p[edge] = at
+  // A fresh pair starts when the other side was never set on this scene.
+  if (p.left === undefined || p.right === undefined) { limitPending.value = p; return }
+  if (yawWidth([p.left, p.right]) < (20 * Math.PI) / 180) { showToast('The left edge is right of the right edge, or too close. Turn and try again.', 'error'); limitPending.value = { sceneId: scene.id, [edge]: at }; return }
+  limitPending.value = null
+  void saveSceneLimit(scene.id, { ...cur, yaw: [p.left, p.right] })
+}
+
+function clearSceneLimit() {
+  const scene = activeScene.value
+  if (!scene) return
+  limitPending.value = null
+  if (activeLimit.value) void saveSceneLimit(scene.id, null)
+}
+
 async function setStartSceneRaw(id: string | null) {
   if (savingStartScene.value) return
   const prev = viewerOptionsOf(space.value)
@@ -1629,6 +1725,7 @@ const sceneDeleteConfirm = ref<string | null>(null)
 
 const isPreviewMode = computed(() => editorStore.mode === 'preview')
 
+
 const previewOpenGroup = ref<string | null>(null)
 const previewGroupable = computed<GroupableScene[]>(() =>
   sceneChips.value.map((s: any) => ({ id: s.id, label: s.name ?? s.label, group: s.group ?? null, imageUrl: s.imageUrl || null, badge: s.badge }))
@@ -1686,6 +1783,12 @@ const selectedScene = computed(() =>
 )
 
 const activeScene = computed(() => selectedScene.value)
+
+// Preview shows the limits as visitors get them; editing stays free.
+watch([isPreviewMode, activeLimit, () => activeScene.value?.id], ([preview, limit]) => {
+  viewerCanvasRef.value?.setSceneLimit(preview ? limit : null)
+}, { flush: 'post' })
+
 
 // A drawn area belongs to the scene it was drawn on
 watch(() => activeScene.value?.id, () => {
@@ -3210,6 +3313,8 @@ defineExpose({
 .ts-start-btn { height: 32px; padding: 0 14px; border-radius: 8px; border: 1px solid rgba(34,197,94,0.5); background: rgba(34,197,94,0.14); color: #86efac; font-size: 12px; font-weight: 700; cursor: pointer; }
 .ts-start-btn:hover:not(:disabled) { background: rgba(34,197,94,0.24); }
 .ts-start-btn:disabled { opacity: 0.5; cursor: default; }
+.ts-limit-row { flex-wrap: wrap; }
+.ts-limit--next { border-color: #60a5fa !important; color: #fff !important; }
 .ts-hidden-input { display: none; }
 .ts-err { color: #f87171; }
 .ts-start-btn--ghost { border-color: rgba(255,255,255,0.14); background: rgba(255,255,255,0.06); color: rgba(255,255,255,0.75); }

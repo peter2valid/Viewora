@@ -12,6 +12,8 @@ export interface ViewerOptions {
   guided_only_scene_ids?: string[]
   /** Scenes for exploring only: guided visits leave out their steps. */
   explore_only_scene_ids?: string[]
+  /** Per scene: how far visitors can look (shared/focus/sceneLimits). */
+  scene_limits?: Record<string, { yaw?: [number, number]; pitch?: [number, number] }>
 }
 
 export function viewerOptionsOf(tourOrSpace: any): ViewerOptions {
