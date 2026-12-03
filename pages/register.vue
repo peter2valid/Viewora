@@ -125,7 +125,7 @@
           <div class="flex items-start gap-2">
             <input type="checkbox" id="terms" v-model="agreedToTerms" class="w-4 h-4 rounded border-zinc-300 text-zinc-900 focus:ring-zinc-500 mt-0.5" />
             <label for="terms" class="text-xs text-zinc-500 leading-normal cursor-pointer">
-              I agree to the <NuxtLink to="/legal/terms" class="text-zinc-900 font-medium hover:underline">Terms of Service</NuxtLink> and <NuxtLink to="/legal/privacy" class="text-zinc-900 font-medium hover:underline">Privacy Policy</NuxtLink>.
+              I agree to the <a href="https://viewora.software/legal/terms" target="_blank" rel="noopener" class="text-zinc-900 font-medium hover:underline">Terms of Service</a> and <a href="https://viewora.software/legal/privacy" target="_blank" rel="noopener" class="text-zinc-900 font-medium hover:underline">Privacy Policy</a>.
             </label>
           </div>
 

@@ -33,7 +33,7 @@ export function isLocalSceneId(id: string | null | undefined): boolean {
 
 export function useEditorUpload(
   spaceId: string,
-  uploadFile: (file: File, type: string, callbacks: { onRegister: (r: any) => Promise<void>; onError: (err: any, msg: string) => void }) => void,
+  uploadFile: (file: File, type: string, callbacks: { onRegister: (r: any) => Promise<void>; onError: (err: any, msg: string) => void }) => Promise<unknown>,
   scenes: Ref<any[]>,
   selectedSceneId: Ref<string>,
   hotspotsByScene: Ref<Record<string, EditorHotspot[]>>,
