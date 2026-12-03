@@ -190,6 +190,22 @@ class Segmenter:
                         out |= one
         return out, float(scores[best])
 
+    # Refining: encode the view once, then ask about one dot at a time.
+    def encode(self, bgr: np.ndarray):
+        import torch
+        with torch.inference_mode():
+            self.predictor.set_image(cv2.cvtColor(bgr, cv2.COLOR_BGR2RGB))
+
+    def predict(self, pos, neg, box=None, multi: bool = False) -> tuple[list[np.ndarray], list[float]]:
+        import torch
+        pts = np.array(list(pos) + list(neg), dtype=np.float32)
+        labels = np.array([1] * len(pos) + [0] * len(neg), dtype=np.int32)
+        with torch.inference_mode():
+            masks, scores, _ = self.predictor.predict(
+                point_coords=pts, point_labels=labels,
+                box=None if box is None else np.array(box, dtype=np.float32), multimask_output=multi)
+        return [m.astype(np.uint8) for m in masks], [float(s) for s in scores]
+
 
 # ── Mask → polygon ────────────────────────────────────────────────────────────
 
@@ -531,6 +547,167 @@ def trace_region(pano, seg, region, exact, at, points, exclude, zoom, close_px, 
     return {**out, "areaCover": round(cover, 3), "switchedExact": switched}
 
 
+REFINE_KEEP = 0.95   # the AI's fresh outline must keep this much of the old one to replace it
+
+
+def refine(pano, seg, prev, pos, neg, old_pos, old_neg, zoom=None, straight: bool = False, smooth: float = SMOOTH) -> dict:
+    """Change an outline one dot at a time instead of tracing it again from scratch.
+
+    prev: the outline so far ([yaw, pitch] degrees, the 'raw' one trace/refine
+    returned), traced for the dots old_pos / old_neg. pos / neg: the dots now.
+    Each added green dot adds the part under it to the outline; each red dot
+    cuts out the part under it; a removed dot takes back the part it added or
+    cut. Everything away from the changed dot stays as it was, so an outline
+    that was right does not get lost when SAM, given all the dots at once,
+    reads the scene differently. seg may be a function returning the
+    Segmenter: it is only loaded when a dot changed.
+    """
+    key = lambda p: (round(float(p[0]), 2), round(float(p[1]), 2))
+    op_, on_ = {key(p) for p in old_pos}, {key(p) for p in old_neg}
+    np_, nn_ = {key(p) for p in pos}, {key(p) for p in neg}
+    ops = ([("-neg", p) for p in old_neg if key(p) not in nn_] + [("-pos", p) for p in old_pos if key(p) not in np_]
+           + [("+pos", p) for p in pos if key(p) not in op_] + [("+neg", p) for p in neg if key(p) not in on_])
+    notes: list[str] = []
+    py, pp = densify(prev, 3)
+
+    def frame(ys, ps, margin):
+        cy, cp = centre_of(ys, ps)
+        f, r, u = camera_basis(cy, cp)
+        d = np.stack([np.sin(ys) * np.cos(ps), np.sin(ps), np.cos(ys) * np.cos(ps)], axis=1)
+        z = d @ f
+        if z.min() <= 0.05:
+            raise ValueError("that dot is too far from the outline (over half the room away): start over and click this object first")
+        ext = float(max(np.abs(d @ r / z).max(), np.abs(d @ u / z).max()))
+        return cy, cp, min(MAX_FOV * 1.2, max(6.0, math.degrees(2 * math.atan(ext * margin))))
+
+    def to_px(deg_pairs, dyaw, dpitch, dfov):
+        if not deg_pairs:
+            return []
+        ys, ps = zip(*[rad(p) for p in deg_pairs])
+        x, y, ok = sphere_to_screen(np.array(ys), np.array(ps), dyaw, dpitch, dfov, DETAIL, DETAIL)
+        return [(float(a), float(b)) for a, b, k in zip(x, y, ok) if k and 0 <= a < DETAIL and 0 <= b < DETAIL]
+
+    if not ops:
+        # Same dots (the zoom or "straight edges" changed, or a saved outline
+        # opened again): the outline as it is, no AI.
+        dyaw, dpitch, dfov = frame(py, pp, 1.15)
+        dview = render_view(pano, dyaw, dpitch, dfov, DETAIL, DETAIL)
+        pr = np.radians(np.array(prev, dtype=np.float64))
+        return finish(pano, notes, dyaw, pr[:, 0], pr[:, 1], zoom, 1.0, 1.0, dview, None, dyaw, dpitch, dfov,
+                      to_px(pos, dyaw, dpitch, dfov), to_px(neg, dyaw, dpitch, dfov), straight)
+
+    seg = seg() if callable(seg) else seg
+    dy_, dp_ = (np.array(v) for v in zip(*[rad(p) for _, p in ops]))
+    ally, allp = np.concatenate([py, dy_]), np.concatenate([pp, dp_])
+
+    def has(m, p, r=3):
+        x, y = int(round(p[0])), int(round(p[1]))
+        w = m[max(0, y - r):y + r + 1, max(0, x - r):x + r + 1]
+        return bool(w.size and w.any())
+
+    def part_at(m, p, r=3):
+        """The connected piece(s) of m under p."""
+        n, lab = cv2.connectedComponents(m.astype(np.uint8))
+        x, y = int(round(p[0])), int(round(p[1]))
+        ids = set(np.unique(lab[max(0, y - r):y + r + 1, max(0, x - r):x + r + 1]).tolist()) - {0}
+        return np.isin(lab, list(ids)).astype(np.uint8) if ids else np.zeros_like(m)
+
+    def own(p, others, avoid, limit):
+        """SAM's mask for this one dot (others as 'not this'): the best that
+        covers it, holds none of `avoid`, and is no bigger than limit."""
+        masks, scores = seg.predict([p], others, None, True)
+        ok = [(s, m) for m, s in zip(masks, scores)
+              if has(m, p, 1) and not any(has(m, a, 0) for a in avoid) and 0 < m.sum() <= limit]
+        return max(ok, key=lambda t: t[0])[1] if ok else None
+
+    margin = 1.3
+    for attempt in range(3):
+        notes = []
+        dyaw, dpitch, dfov = frame(ally, allp, margin)
+        dview = render_view(pano, dyaw, dpitch, dfov, DETAIL, DETAIL)
+        bx, by, _ = sphere_to_screen(py, pp, dyaw, dpitch, dfov, DETAIL, DETAIL)
+        m = np.zeros((DETAIL, DETAIL), np.uint8)
+        cv2.fillPoly(m, [np.stack([bx, by], 1).astype(np.int32)], 1)
+        before = m.copy()
+        P, N = to_px(pos, dyaw, dpitch, dfov), to_px(neg, dyaw, dpitch, dfov)
+        seg.encode(dview)
+        # SAM's fresh view with all the dots, kept to the old outline and the
+        # changed dots (plus room): used only around the dot that changed.
+        ys0, xs0 = np.nonzero(m)
+        ex = [p for _, d in ops for p in to_px([d], dyaw, dpitch, dfov)]
+        xs_all = np.concatenate([xs0, [p[0] for p in ex]]) if len(xs0) else np.array([p[0] for p in ex])
+        ys_all = np.concatenate([ys0, [p[1] for p in ex]]) if len(ys0) else np.array([p[1] for p in ex])
+        pad = 0.08 * DETAIL
+        box = (max(0, xs_all.min() - pad), max(0, ys_all.min() - pad), min(DETAIL - 1, xs_all.max() + pad), min(DETAIL - 1, ys_all.max() + pad))
+        J, score = (None, 1.0)
+        if P:
+            js, ss = seg.predict(P, N, box)
+            J, score = js[0], ss[0]
+        else:
+            J = np.zeros_like(m)
+
+        for op, dot in ops:
+            dp = to_px([dot], dyaw, dpitch, dfov)
+            if not dp:
+                continue
+            p, area = dp[0], max(int(m.sum()), 1)
+            if op == "+pos":
+                if has(J, p) and (J & m).sum() >= REFINE_KEEP * area and J.sum() <= 3 * area and not any(has(J, n, 1) for n in N):
+                    m = m | J   # SAM's fresh view keeps what was there and adds to it: take it whole
+                    continue
+                if has(m, p):
+                    continue    # already inside
+                add = part_at(J & (1 - m), p) if has(J, p) else None
+                if add is None or not add.any() or add.sum() > 3 * area:
+                    add = own(p, N, N, max(3 * area, 0.02 * DETAIL * DETAIL))
+                if add is None:
+                    notes.append("found nothing to add at a green dot: try it a little further inside the object")
+                else:
+                    m = m | add
+            elif op == "+neg":
+                if not has(m, p, 1):
+                    continue    # outside the outline already
+                cut = part_at(m & (1 - J), p) if not has(J, p, 1) else None
+                if cut is None or not cut.any() or cut.sum() > 0.5 * area:
+                    s = own(p, P, P, 0.6 * area)
+                    cut = None if s is None else s & m
+                if cut is None or not cut.any():
+                    notes.append("couldn't tell what to leave out at a red dot: put it on the middle of the part to remove")
+                else:
+                    m = m & (1 - cut)
+            elif op == "-pos":
+                s = own(p, N + P, P, 0.6 * area)
+                if s is not None:
+                    m = m & (1 - s)
+                keep = np.zeros_like(m)
+                for q in P:
+                    keep |= part_at(m, q)
+                if keep.any():
+                    m = keep    # drop pieces no remaining green dot is on
+            elif op == "-neg":
+                if has(m, p, 1) or not has(J, p, 1):
+                    continue    # it never cut anything, or the AI doesn't see it as part
+                back = part_at(J & (1 - m), p)
+                if back.any() and back.sum() <= 0.6 * area:
+                    m = m | back
+
+        ys2, xs2 = np.nonzero(m)
+        grew = (m & (1 - before)).any()
+        touched = len(xs2) and (xs2.min() <= 1 or ys2.min() <= 1 or xs2.max() >= DETAIL - 2 or ys2.max() >= DETAIL - 2)
+        if not (grew and touched) or dfov >= MAX_FOV * 1.2:
+            break
+        margin *= 1.5   # what was added goes past the view: look wider and do it again
+
+    if not m.any():
+        raise ValueError("nothing is left of the outline: start over")
+    diag = math.hypot(xs2.max() - xs2.min(), ys2.max() - ys2.min())
+    close2 = min(max(9, int(smooth * diag) | 1), 121) if smooth > 0 else 9
+    poly_px, n2, fit = mask_to_polygon(m, close2)
+    notes += n2
+    pyaw, ppitch = screen_to_sphere(poly_px[:, 0], poly_px[:, 1], dyaw, dpitch, dfov, DETAIL, DETAIL)
+    return finish(pano, notes, dyaw, pyaw, ppitch, zoom, score, fit, dview, m, dyaw, dpitch, dfov, P, N, straight)
+
+
 STRAIGHT = 0.012   # straight edges: corners kept where the outline turns by more than this share of its length
 
 
@@ -550,6 +727,8 @@ def straighten(pyaw, ppitch, dyaw, dpitch, dfov):
 
 
 def finish(pano, notes, cyaw, pyaw, ppitch, zoom, score, fit, dview, mask2, dyaw, dpitch, dfov, pos2, neg2, straight=False) -> dict:
+    # The outline before straightening: what the next refine builds on.
+    raw = [[round(float(y), 5), round(float(p), 5)] for y, p in zip(pyaw, ppitch)]
     if straight:
         st = straighten(pyaw, ppitch, dyaw, dpitch, dfov)
         if st:
@@ -578,6 +757,7 @@ def finish(pano, notes, cyaw, pyaw, ppitch, zoom, score, fit, dview, mask2, dyaw
     return {
         "yaw": tyaw, "pitch": tpitch, "zoom": int(round(float(zoom))),
         "polygon": [[round(float(y), 4), round(float(p), 4)] for y, p in zip(pyaw, ppitch)],
+        "raw": raw,
         "score": score, "fit": fit, "notes": notes,
         "landing": (land, land_poly),
         "detail": (dview, mask2, np.stack([dx, dy], 1), pos2, neg2),
@@ -634,10 +814,15 @@ def make_entry(o: dict, t: dict, spec: dict, voice_on: bool) -> dict:
 
 def build_object(o: dict, pano: np.ndarray, seg: Segmenter, spec: dict, voice_on: bool) -> tuple[dict, list[str]]:
     zoom = o.get("zoom")
-    t = trace(pano, seg, o["at"], o.get("points", []), o.get("exclude", []),
-              None if zoom in (None, "auto") else float(zoom),
-              int(o.get("close_px", 9)), float(o.get("context", 1.35)), float(o.get("smooth", SMOOTH)),
-              straight=bool(o.get("straight")))
+    if o.get("outline"):   # built dot by dot in the Studio: kept as it is
+        pos = [o["at"]] + list(o.get("points", []))
+        t = refine(pano, seg, o["outline"], pos, o.get("exclude", []), pos, o.get("exclude", []),
+                   None if zoom in (None, "auto") else float(zoom), bool(o.get("straight")))
+    else:
+        t = trace(pano, seg, o["at"], o.get("points", []), o.get("exclude", []),
+                  None if zoom in (None, "auto") else float(zoom),
+                  int(o.get("close_px", 9)), float(o.get("context", 1.35)), float(o.get("smooth", SMOOTH)),
+                  straight=bool(o.get("straight")))
     OUT.mkdir(exist_ok=True)
     stem = f"{spec['scene'][:8]}-{o['id']}"
     cv2.imwrite(str(OUT / f"{stem}.jpg"), draw_landing(*t["landing"]), [cv2.IMWRITE_JPEG_QUALITY, 85])

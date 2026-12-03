@@ -81,6 +81,9 @@
   .sgrab { width: 30px; height: 30px; display: flex; align-items: center; justify-content: center; cursor: move; touch-action: none; }
   .scorner { width: 12px; height: 12px; background: #fff; border: 2px solid var(--warn); pointer-events: none; }
   .sgrab.dragging .scorner { transform: scale(1.3); }
+  .sknot { width: 8px; height: 8px; border-radius: 50%; background: #fff; border: 2px solid rgb(127,231,247); box-shadow: 0 0 0 1px rgba(0,0,0,.5); }
+  #sphere.tool-stretch .psv-container { cursor: grab; }
+  #sphere.tool-stretch.near .psv-container { cursor: move; }
   .scorner.first { width: 16px; height: 16px; background: var(--warn); }
   .area-opts { display: flex; gap: 14px; align-items: center; flex-wrap: wrap; font-size: 13px; color: var(--muted); }
   .area-opts label { display: inline-flex; gap: 6px; align-items: center; margin: 0; font-size: 13px; }
@@ -145,10 +148,16 @@
       <div class="tools">
         <button id="tool-dots" class="on">Dots</button>
         <button id="tool-area">Draw an area</button>
+        <button id="tool-stretch" title="Pull the outline itself into place">Stretch the outline</button>
         <span class="legend" id="legend-dots"><span><i style="background:var(--ok)"></i>click: part of it</span><span><i style="background:var(--no)"></i>right-click: not part of it</span></span>
+        <span class="muted" id="legend-stretch" style="display:none;font-size:13px">Grab the blue line anywhere and pull it to where the edge should be. Drag away from the line to look around.</span>
         <span class="muted" id="legend-area" style="display:none;font-size:13px">Click the corners in turn (A, B, C, D…), then the first corner again to close it. Drag a corner to move it, right-click it to remove it.</span>
       </div>
       <div id="sphere"><div id="sphere-msg"></div></div>
+      <div class="area-opts hidden" id="stretch-opts">
+        <label>Reach <input type="range" id="stretch-reach" min="0" max="250" value="70" style="vertical-align:middle"> <span id="stretch-reachv" class="muted"></span></label>
+        <button id="stretch-undo" disabled>Undo stretch</button>
+      </div>
       <div class="area-opts hidden" id="area-opts">
         <span>Area:</span>
         <label><input type="radio" name="area-use" value="hint" checked> The AI finds the object inside it</label>
@@ -160,7 +169,7 @@
         <button id="clear">Start over</button>
         <span id="trace-msg"></span>
       </div>
-      <p class="muted" style="font-size:12px;margin:8px 0 0">Click a dot to remove it. Drag a corner to move it; right-click a corner to remove it. It re-traces after each change.</p>
+      <p class="muted" style="font-size:12px;margin:8px 0 0">Click a dot to remove it. Drag a corner to move it; right-click a corner to remove it. Each new dot adds to the outline (or cuts from it, red) without redoing the rest. To fix an edge by hand, use "Stretch the outline".</p>
       <p class="muted" style="font-size:12px;margin:14px 0 6px">The whole room: click anywhere to look there.</p>
       <div class="stage" id="pano-stage"><img id="pano" alt="panorama"></div>
       <p id="scene-msg"></p>
@@ -223,7 +232,7 @@
 <script>
 const $ = (id) => document.getElementById(id)
 const rad = (d) => d * Math.PI / 180, deg = (r) => r * 180 / Math.PI
-const S = { tour: null, scene: null, sphere: null, at: null, atAuto: false, points: [], exclude: [], region: [], regionClosed: false, exact: false, noAutoExact: false, straight: false, tool: 'dots', editId: null, traced: null, seq: 0, voices: [], conn: null, canPublish: false }
+const S = { tour: null, scene: null, sphere: null, at: null, atAuto: false, points: [], exclude: [], region: [], regionClosed: false, exact: false, noAutoExact: false, straight: false, tool: 'dots', editId: null, traced: null, history: [], edits: 0, stretchUndo: [], seq: 0, voices: [], conn: null, canPublish: false }
 
 async function api(name, body) {
   const r = await fetch('/api/' + name, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) })
@@ -474,6 +483,7 @@ $('sphere').addEventListener('pointerup', e => {
 
 function onSphereClick(data) {
   const p = [+deg(data.yaw > Math.PI ? data.yaw - 2 * Math.PI : data.yaw).toFixed(2), +deg(data.pitch).toFixed(2)]
+  if (S.tool === 'stretch') { msg($('trace-msg'), 'Stretching: grab the blue line. To add dots, choose "Dots".', 'muted'); return }
   if (S.tool === 'area') {
     if (S.regionClosed) { msg($('trace-msg'), 'The area is closed: drag a corner to change it, or "Remove area" to draw a new one.', 'muted'); return }
     if (!S.region.length) S.noAutoExact = false
@@ -504,6 +514,9 @@ function drawMarks() {
   const dot = (id, p, cls, tip) => markers.addMarker({ id, position: toRad(p), html: `<div class="sdot ${cls}"></div>`, size: { width: 18, height: 18 }, anchor: 'center center', tooltip: tip })
   if (S.traced && S.traced.outline && S.traced.outline.length > 2) {
     markers.addMarker({ id: 'outline', className: 'nohit', polygon: S.traced.outline.map(p => [rad(p[0]), rad(p[1])]), svgStyle: { fill: 'rgba(127,231,247,0.18)', stroke: 'rgba(127,231,247,0.95)', strokeWidth: '2px' } })
+  }
+  if (S.tool === 'stretch' && !stretch && S.traced && S.traced.outline) {
+    S.traced.outline.forEach((p, i) => markers.addMarker({ id: 'knot:' + i, className: 'nohit', position: toRad(p), html: '<div class="sknot"></div>', size: { width: 12, height: 12 }, anchor: 'center center' }))
   }
   if (S.region.length >= 2) markers.addMarker(regionMarker())
   // A 30 px grab area around each corner: easy to hit with a touchpad.
@@ -576,12 +589,125 @@ window.addEventListener('pointercancel', endDrag)
 
 function setTool(t) {
   S.tool = t
-  $('tool-dots').classList.toggle('on', t === 'dots'); $('tool-area').classList.toggle('on', t === 'area')
-  $('legend-dots').style.display = t === 'dots' ? '' : 'none'; $('legend-area').style.display = t === 'area' ? '' : 'none'
-  $('sphere').classList.toggle('tool-area', t === 'area')
+  for (const k of ['dots', 'area', 'stretch']) {
+    $('tool-' + k).classList.toggle('on', t === k); $('legend-' + k).style.display = t === k ? '' : 'none'
+    $('sphere').classList.toggle('tool-' + k, t === k)
+  }
+  $('stretch-opts').classList.toggle('hidden', t !== 'stretch')
+  drawMarks()
 }
 $('tool-dots').onclick = () => setTool('dots')
 $('tool-area').onclick = () => setTool('area')
+$('tool-stretch').onclick = () => {
+  if (!S.traced || !S.traced.outline) { msg($('trace-msg'), 'Trace the object first (a dot or an area), then stretch its outline.', 'muted'); return }
+  setTool('stretch')
+}
+
+// ── Stretch: pull the traced outline by hand ──
+// Grab the blue line anywhere (a point is added there if you grab between two)
+// and drag: that point follows the pointer, and its neighbours along the line
+// follow less the further away they are ("Reach", in screen pixels; 0 moves
+// just the one point). The result is the outline the AI builds on afterwards,
+// so dots added later add to it rather than undo it.
+let stretch = null
+const GRAB_PX = 14, MAX_KNOTS = 110
+function reach() { return +$('stretch-reach').value }
+$('stretch-reachv').textContent = reach() + ' px'
+$('stretch-reach').oninput = () => { $('stretch-reachv').textContent = reach() + ' px' }
+function screenOf(p) {
+  // null when the point is behind the camera
+  const pos = PSV.getPosition(), y = rad(p[0]), q = rad(p[1])
+  const facing = Math.cos(q) * Math.cos(pos.pitch) * Math.cos(y - pos.yaw) + Math.sin(q) * Math.sin(pos.pitch)
+  if (facing <= 0.05) return null
+  const v = PSV.dataHelper.sphericalCoordsToViewerCoords({ yaw: y, pitch: q })
+  return v && Number.isFinite(v.x) ? v : null
+}
+function toDeg(c) { return [+deg(c.yaw > Math.PI ? c.yaw - 2 * Math.PI : c.yaw).toFixed(3), +deg(c.pitch).toFixed(3)] }
+function nearestOnOutline(x, y) {
+  const pts = S.traced.outline, scr = pts.map(screenOf)
+  let best = null
+  for (let i = 0; i < pts.length; i++) {
+    const a = scr[i], b = scr[(i + 1) % pts.length]
+    if (!a || !b) continue
+    const dx = b.x - a.x, dy = b.y - a.y, L = dx * dx + dy * dy
+    const t = L ? Math.max(0, Math.min(1, ((x - a.x) * dx + (y - a.y) * dy) / L)) : 0
+    const d = Math.hypot(a.x + t * dx - x, a.y + t * dy - y)
+    if (!best || d < best.d) best = { d, i, t }
+  }
+  return best
+}
+$('sphere').addEventListener('pointermove', e => {
+  if (S.tool !== 'stretch' || stretch || !PSV || !S.traced || !S.traced.outline || e.buttons) return
+  const r = $('sphere').getBoundingClientRect(), n = nearestOnOutline(e.clientX - r.left, e.clientY - r.top)
+  $('sphere').classList.toggle('near', !!n && n.d <= GRAB_PX)
+})
+$('sphere').addEventListener('pointerdown', e => {
+  if (S.tool !== 'stretch' || e.button !== 0 || !PSV || !S.traced || !S.traced.outline) return
+  if (e.target.closest('.psv-navbar, .psv-panel')) return
+  const r = $('sphere').getBoundingClientRect(), x = e.clientX - r.left, y = e.clientY - r.top
+  const n = nearestOnOutline(x, y)
+  if (!n || n.d > GRAB_PX) return   // away from the line: look around as usual
+  e.stopPropagation(); e.preventDefault()
+  let pts = S.traced.outline.map(p => p.slice()), k
+  if (n.t < 0.2) k = n.i
+  else if (n.t > 0.8) k = (n.i + 1) % pts.length
+  else if (pts.length < MAX_KNOTS) {
+    const c = PSV.dataHelper.viewerCoordsToSphericalCoords({ x, y })
+    if (c) { pts.splice(n.i + 1, 0, toDeg(c)); k = n.i + 1 } else k = n.i
+  } else k = n.t < 0.5 ? n.i : (n.i + 1) % pts.length
+  const scr = pts.map(screenOf)
+  // Distance along the line from the grabbed point, both ways round.
+  const N = pts.length, along = new Array(N).fill(Infinity)
+  along[k] = 0
+  for (const dir of [1, -1]) {
+    let acc = 0, prev = scr[k]
+    for (let s = 1; s < N; s++) {
+      const j = ((k + dir * s) % N + N) % N
+      if (!scr[j] || !prev) break
+      acc += Math.hypot(scr[j].x - prev.x, scr[j].y - prev.y); prev = scr[j]
+      along[j] = Math.min(along[j], acc)
+    }
+  }
+  stretch = { id: e.pointerId, x: e.clientX, y: e.clientY, pts, scr, along, R: reach(), moved: false, out: pts }
+  drawMarks()   // hides the knots while dragging
+  try { $('sphere').setPointerCapture(e.pointerId) } catch {}
+}, true)
+$('sphere').addEventListener('touchstart', e => { if (stretch) e.stopPropagation() }, { capture: true, passive: true })
+window.addEventListener('pointermove', e => {
+  if (!stretch || e.pointerId !== stretch.id || !PSV) return
+  const dx = e.clientX - stretch.x, dy = e.clientY - stretch.y
+  if (!stretch.moved && Math.hypot(dx, dy) <= 3) return
+  stretch.moved = true
+  const { pts, scr, along, R } = stretch
+  stretch.out = pts.map((p, j) => {
+    const w = along[j] === 0 ? 1 : R > 0 && Number.isFinite(along[j]) ? Math.exp(-((along[j] / R) ** 2)) : 0
+    if (w < 0.01 || !scr[j]) return p
+    const c = PSV.dataHelper.viewerCoordsToSphericalCoords({ x: scr[j].x + w * dx, y: scr[j].y + w * dy })
+    return c ? toDeg(c) : p
+  })
+  markers.updateMarker({ id: 'outline', polygon: stretch.out.map(p => [rad(p[0]), rad(p[1])]) })
+})
+function endStretch(e) {
+  if (!stretch || e.pointerId !== stretch.id) return
+  const { moved, out } = stretch; stretch = null
+  try { $('sphere').releasePointerCapture(e.pointerId) } catch {}
+  if (!moved) { drawMarks(); return }
+  S.stretchUndo.push(S.traced); $('stretch-undo').disabled = false
+  S.edits++
+  // A new result object: the history keeps the outline from before the stretch.
+  S.traced = { ...S.traced, outline: out, raw: out, basis: { ...S.traced.basis, edit: S.edits } }
+  drawMarks(); trace()
+}
+window.addEventListener('pointerup', endStretch)
+window.addEventListener('pointercancel', endStretch)
+$('stretch-undo').onclick = () => {
+  const prev = S.stretchUndo.pop(); if (!prev) return
+  $('stretch-undo').disabled = !S.stretchUndo.length
+  S.seq++; S.edits = (prev.basis && prev.basis.edit) || 0
+  // Dots changed since? Then just keep the outline and re-trace the changed dots on top of it.
+  if (sameDots(prev.basis, basisNow())) showResult(prev)
+  else { S.traced = prev; trace() }
+}
 $('sphere').addEventListener('contextmenu', e => e.preventDefault())
 for (const r of document.querySelectorAll('input[name=area-use]')) r.onchange = () => { S.exact = r.value === 'exact' && r.checked; if (!S.exact) S.noAutoExact = true; trace() }
 $('area-undo').onclick = () => { S.region.pop(); if (S.region.length < 3) S.regionClosed = false; drawMarks(); trace() }
@@ -607,9 +733,25 @@ $('f-zoom').oninput = () => { $('f-zoomv').textContent = $('f-zoom').value }
 $('f-zoom').onchange = () => trace()
 
 let traceTimer = 0
+// Dots are refined one at a time on the server (each change only touches the
+// part under its dot). A dot set seen before (a dot added, then removed again)
+// gets its outline back exactly, without asking the AI.
+const dotKey = p => p[0].toFixed(2) + ',' + p[1].toFixed(2)
+function posDots() { return (S.at && !S.atAuto ? [S.at] : []).concat(S.points) }
+function basisNow() {
+  return { pos: posDots(), neg: S.exclude.slice(), area: hasArea(), zoom: $('f-zauto').checked ? 'auto' : +$('f-zoom').value, straight: S.straight, edit: S.edits, region: hasArea() ? JSON.stringify(S.region) + (S.exact ? '!' : '') : '' }
+}
+function sameDots(a, b) {
+  const set = l => l.map(dotKey).sort().join(';')
+  return a && b && set(a.pos) === set(b.pos) && set(a.neg) === set(b.neg)
+}
+function sameBasis(a, b) { return sameDots(a, b) && a.area === b.area && a.zoom === b.zoom && a.straight === b.straight && (a.edit || 0) === (b.edit || 0) && (a.region || '') === (b.region || '') }
 function trace() {
   clearTimeout(traceTimer)
   if (!(S.at && !S.atAuto) && !hasArea()) { S.traced = null; drawMarks(); $('save').disabled = true; return }
+  const b = basisNow()
+  const seen = !b.area && S.history.find(h => sameBasis(h.basis, b))
+  if (seen) { S.seq++; showResult(seen); return }
   traceTimer = setTimeout(doTrace, 350)
 }
 async function doTrace() {
@@ -618,33 +760,46 @@ async function doTrace() {
   $('work').classList.remove('hidden'); $('done').classList.add('hidden')
   msg($('trace-msg'), 'Tracing… (the first one loads the AI, ~10 s)', 'busy')
   try {
+    const basis = basisNow()
+    const t = S.traced
+    // Build on the outline so far when the area (if any) is the same: dots then
+    // add to it, and a stretched outline (or a new zoom) is kept as it is.
+    const same = t && t.raw && t.basis && t.basis.area === basis.area && (t.basis.region || '') === basis.region
+    const keep = !!same && sameDots(t.basis, basis)
+    const prev = same && (keep || !basis.area) ? { outline: t.raw, points: t.basis.pos, exclude: t.basis.neg } : null
     const r = await api('trace', {
-      scene: S.scene.id, points: (S.at && !S.atAuto ? [S.at] : []).concat(S.points), exclude: S.exclude,
+      scene: S.scene.id, points: basis.pos, exclude: basis.neg, prev, keep,
       region: hasArea() ? S.region : null, exact: hasArea() && S.exact, autoExact: hasArea() && !S.exact && !S.noAutoExact,
       straight: S.straight,
       zoom: $('f-zauto').checked ? 'auto' : +$('f-zoom').value,
     })
     if (seq !== S.seq) return
     if (r.switchedExact) setAreaUse(true)
-    $('straight-row').classList.toggle('hidden', hasArea() && S.exact)   // a drawn outline is already straight
-    S.traced = r
     if (r.autoAt) { S.at = r.at; S.atAuto = true }
-    drawMarks()
-    $('landing').src = r.landing; $('detail').src = r.detail
-    $('fit').textContent = Math.round(r.fit * 100) + '%'
-    $('zoomv').textContent = r.zoom + ($('f-zauto').checked ? ' (auto)' : '')
-    $('npts').textContent = r.nPoints
-    if ($('f-zauto').checked) { $('f-zoom').value = r.zoom; $('f-zoomv').textContent = r.zoom }
-    $('notes').innerHTML = ''
-    for (const n of r.notes) { const li = document.createElement('li'); li.textContent = n; $('notes').append(li) }
-    $('result').classList.remove('hidden'); $('result-empty').classList.add('hidden')
-    $('save').disabled = false
-    msg($('trace-msg'), hasArea() && S.exact ? 'Your area is the outline.' : 'Traced. Not right? Add a dot, or draw an area around it.', 'muted')
+    r.basis = basis
+    if (!basis.area) { S.history.unshift(r); S.history.length = Math.min(S.history.length, 40) }
+    showResult(r)
   } catch (e) { if (seq === S.seq) msg($('trace-msg'), e.message, 'err') }
+}
+function showResult(r) {
+  $('straight-row').classList.toggle('hidden', hasArea() && S.exact)   // a drawn outline is already straight
+  S.traced = r
+  drawMarks()
+  $('landing').src = r.landing; $('detail').src = r.detail
+  $('fit').textContent = Math.round(r.fit * 100) + '%'
+  $('zoomv').textContent = r.zoom + ($('f-zauto').checked ? ' (auto)' : '')
+  $('npts').textContent = r.nPoints
+  if ($('f-zauto').checked) { $('f-zoom').value = r.zoom; $('f-zoomv').textContent = r.zoom }
+  $('notes').innerHTML = ''
+  for (const n of r.notes) { const li = document.createElement('li'); li.textContent = n; $('notes').append(li) }
+  $('result').classList.remove('hidden'); $('result-empty').classList.add('hidden')
+  $('save').disabled = false
+  msg($('trace-msg'), hasArea() && S.exact ? 'Your area is the outline.' : 'Traced. Not right? Add a dot, or draw an area around it.', 'muted')
 }
 
 function resetObject() {
-  Object.assign(S, { at: null, atAuto: false, points: [], exclude: [], region: [], regionClosed: false, straight: false, editId: null, traced: null })
+  Object.assign(S, { at: null, atAuto: false, points: [], exclude: [], region: [], regionClosed: false, straight: false, editId: null, traced: null, history: [], edits: 0, stretchUndo: [] })
+  $('stretch-undo').disabled = true
   $('f-straight').checked = false
   setAreaUse(false); setTool('dots'); drawMarks()
   $('work').classList.add('hidden'); $('done').classList.add('hidden')
@@ -677,6 +832,8 @@ function editObject(o) {
   else if (o.voice) $('f-voice').value = o.voice
   if (typeof o.zoom === 'number') { $('f-zauto').checked = false; $('f-zoom').disabled = false; $('f-zoom').value = o.zoom; $('f-zoomv').textContent = o.zoom }
   resetSaveLabel()
+  // Saved dot by dot: start from that outline, not a fresh trace.
+  if (o.outline && o.outline.length > 2) S.traced = { raw: o.outline, basis: { ...basisNow(), zoom: null } }
   openView(o.at[0], o.at[1]); trace()
 }
 
@@ -694,6 +851,7 @@ $('save').onclick = async () => {
         voice: $('f-voice').value, at: S.at, atAuto: S.atAuto, points: S.points, exclude: S.exclude,
         region: hasArea() ? S.region : null, exact: hasArea() && S.exact, straight: S.straight,
         zoom: $('f-zauto').checked ? 'auto' : +$('f-zoom').value,
+        outline: S.traced.raw && S.traced.basis && sameDots(S.traced.basis, basisNow()) && (S.traced.basis.region || '') === basisNow().region ? S.traced.raw : null,
       },
     })
     Object.assign(S, { editId: null })
@@ -722,7 +880,7 @@ $('save').onclick = async () => {
     again.onclick = () => { resetObject(); window.scrollTo({ top: 0, behavior: 'smooth' }) }
     b.append(again)
     $('done').classList.remove('hidden'); $('done').scrollIntoView({ behavior: 'smooth' })
-    Object.assign(S, { at: null, atAuto: false, points: [], exclude: [], region: [], regionClosed: false, editId: null, traced: null }); drawMarks()
+    Object.assign(S, { at: null, atAuto: false, points: [], exclude: [], region: [], regionClosed: false, editId: null, traced: null, history: [] }); drawMarks()
   } catch (e) { msg($('save-msg'), e.message, 'err'); $('save').disabled = false }
 }
 

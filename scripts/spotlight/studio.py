@@ -266,7 +266,7 @@ def to_page(row: dict) -> dict:
         "at": src.get("at") or deg, "points": src.get("points", []), "exclude": src.get("exclude", []),
         "zoom": src.get("zoom", d.get("zoom", "auto")), "voice": src.get("voice"),
         "region": src.get("region"), "exact": bool(src.get("exact")), "atAuto": bool(src.get("atAuto")),
-        "straight": bool(src.get("straight")),
+        "straight": bool(src.get("straight")), "outline": src.get("outline"),
         "hasVoice": bool(row.get("voice_url")), "remote": True,
     }
 
@@ -323,10 +323,19 @@ def api_trace(q: dict) -> dict:
     region, exact = area_of(q)
     if not pos and not region:
         raise ValueError("click on the object, or draw an area around it")
+    prev = q.get("prev") or None
     with heavy:
-        t, at, auto = run_trace(sid, pos, neg, region, exact, q.get("zoom"), bool(q.get("autoExact")), bool(q.get("straight")))
+        if prev and len(prev.get("outline") or []) >= 3 and (q.get("keep") or (pos and not region)):
+            # Build on the outline so far: only the part at the changed dot
+            # changes (keep: same dots, e.g. stretched by hand: no AI at all).
+            t = sp.refine(pano(sid), segmenter, prev["outline"], pos, neg, prev.get("points") or [], prev.get("exclude") or [],
+                          zoom_arg(q.get("zoom")), bool(q.get("straight")))
+            at, auto = (pos[0], False) if pos else ([round(math.degrees(t["yaw"]), 2), round(math.degrees(t["pitch"]), 2)], True)
+        else:
+            t, at, auto = run_trace(sid, pos, neg, region, exact, q.get("zoom"), bool(q.get("autoExact")), bool(q.get("straight")))
     return {
-        "at": at, "autoAt": auto, "points": pos[1:], "exclude": neg,
+        "at": at, "autoAt": auto,
+        "raw": [[round(math.degrees(y), 3), round(math.degrees(p), 3)] for y, p in t["raw"]], "points": pos[1:], "exclude": neg,
         "zoom": t["zoom"], "fit": round(t["fit"], 3), "score": round(t["score"], 2),
         "nPoints": len(t["polygon"]), "notes": t["notes"], "switchedExact": bool(t.get("switchedExact")),
         "outline": [[round(math.degrees(y), 3), round(math.degrees(p), 3)] for y, p in t["polygon"]],
@@ -364,7 +373,15 @@ def build_payload(sid: str, o: dict) -> tuple[str, dict, dict, bytes | None, lis
     with heavy:
         if not pos and not region:
             raise ValueError("click on the object, or draw an area around it")
-        t, at, auto = run_trace(sid, pos, source["exclude"], region, exact, source["zoom"], straight=bool(source.get("straight")))
+        outline = o.get("outline")
+        if outline and len(outline) >= 3:
+            # What the page shows is what's saved (built dot by dot, or stretched by hand).
+            t = sp.refine(pano(sid), segmenter, outline, pos, source["exclude"], pos, source["exclude"],
+                          zoom_arg(source["zoom"]), bool(source.get("straight")))
+            at, auto = (pos[0], False) if pos else ([round(math.degrees(t["yaw"]), 2), round(math.degrees(t["pitch"]), 2)], True)
+            source["outline"] = [[round(float(y), 3), round(float(p), 3)] for y, p in outline]
+        else:
+            t, at, auto = run_trace(sid, pos, source["exclude"], region, exact, source["zoom"], straight=bool(source.get("straight")))
         # Viewora needs a first dot: an area alone gives its centre, marked as such.
         source = {"at": at, **({"atAuto": True} if auto else {}), **source}
         mp3 = None
