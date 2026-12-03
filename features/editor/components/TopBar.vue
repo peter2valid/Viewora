@@ -28,6 +28,32 @@
         </div>
 
         <div class="flex items-center gap-2 flex-shrink-0">
+          <div v-if="undoable" class="flex items-center" role="group" aria-label="Undo and redo">
+            <button
+              type="button"
+              class="flex-shrink-0 flex items-center justify-center w-8 h-12 sm:h-8 rounded-lg text-gray-400 hover:text-gray-100 hover:bg-white/[0.08] active:bg-white/[0.14] transition-colors disabled:opacity-30 disabled:pointer-events-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/40"
+              :disabled="!canUndo"
+              :title="canUndo ? `Undo: ${undoLabel} (Ctrl+Z)` : 'Nothing to undo'"
+              :aria-label="canUndo ? `Undo: ${undoLabel}` : 'Undo'"
+              @click="$emit('undo')"
+            >
+              <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path d="M9 14 4 9l5-5"/><path d="M4 9h10.5a5.5 5.5 0 0 1 0 11H11"/>
+              </svg>
+            </button>
+            <button
+              type="button"
+              class="flex-shrink-0 flex items-center justify-center w-8 h-12 sm:h-8 rounded-lg text-gray-400 hover:text-gray-100 hover:bg-white/[0.08] active:bg-white/[0.14] transition-colors disabled:opacity-30 disabled:pointer-events-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/40"
+              :disabled="!canRedo"
+              :title="canRedo ? `Redo: ${redoLabel} (Ctrl+Y)` : 'Nothing to redo'"
+              :aria-label="canRedo ? `Redo: ${redoLabel}` : 'Redo'"
+              @click="$emit('redo')"
+            >
+              <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path d="m15 14 5-5-5-5"/><path d="M20 9H9.5a5.5 5.5 0 0 0 0 11H13"/>
+              </svg>
+            </button>
+          </div>
           <button
             @click="$emit('preview')"
             class="flex-shrink-0 flex items-center justify-center gap-2 h-8 px-2 sm:px-3 rounded-lg text-gray-400 hover:text-gray-100 hover:bg-white/[0.08] transition-colors"
@@ -108,6 +134,12 @@ withDefaults(defineProps<{
   slug?: string
   /** What is being edited, after the name ("360°"; a car shows its step: "Exterior"). */
   modeLabel?: string
+  /** Show Undo / Redo. */
+  undoable?: boolean
+  canUndo?: boolean
+  canRedo?: boolean
+  undoLabel?: string
+  redoLabel?: string
 }>(), {
   hasScene: true,
   modeLabel: '360°',
@@ -118,6 +150,8 @@ defineEmits<{
   (e: 'toggle-settings'): void
   (e: 'preview'): void
   (e: 'share'): void
+  (e: 'undo'): void
+  (e: 'redo'): void
 }>()
 
 const editorStore = useEditorStore()

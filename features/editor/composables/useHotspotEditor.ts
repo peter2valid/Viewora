@@ -54,6 +54,8 @@ export function useHotspotEditor(
   // Shared with EditorShell so its reloads keep hotspots that are still saving.
   writes: WriteTracker = createWriteTracker(),
   serial: SerialWrites = createSerialWrites(),
+  // Undo / Redo: wraps each action that changes hotspots (see useEditorUndo).
+  capture: <F extends (...args: any[]) => any>(label: string, fn: F) => F = (_l, fn) => fn,
 ) {
   const { $posthog } = useNuxtApp() as any
   const editDraft = ref<EditDraft>(emptyDraft())
@@ -876,7 +878,14 @@ export function useHotspotEditor(
     void repositionHotspot(payload.id, payload.yaw, payload.pitch)
   }
 
+  /** Placed but not saved yet: its quick editor is still open. */
+  function isDraftHotspot(h: EditorHotspot): boolean {
+    return !!h._pending && isTempId(h.id) && !pendingCreates.has(h.id) && !realIdOf.has(h.id)
+  }
+
   return {
+    liveId,
+    isDraftHotspot,
     editDraft,
     savingHotspot,
     addingHotspot,
@@ -893,7 +902,7 @@ export function useHotspotEditor(
     traceClosable,
     traceCanFinish,
     redrawPlotId,
-    splitPlotIntoGrid,
+    splitPlotIntoGrid: capture('Split into plots', splitPlotIntoGrid),
     deleteCandidate,
     inlineEditMode,
     activeSceneHotspots,
@@ -905,7 +914,7 @@ export function useHotspotEditor(
     cancelTracing,
     undoTracePoint,
     removeTracePoint,
-    finishPlotDrawing,
+    finishPlotDrawing: capture('Draw plot', finishPlotDrawing),
     handleUpdateTrace,
     placeHotspotDirect,
     placeLandMarker,
@@ -913,29 +922,29 @@ export function useHotspotEditor(
     onTypePicked,
     onCancelPlacement,
     onQuickEditCancel,
-    handleViewerAddHotspot,
-    handleHotspotDragDrop,
-    onQuickEditDone,
-    onQuickEditMore,
+    handleViewerAddHotspot: capture('Place hotspot', handleViewerAddHotspot),
+    handleHotspotDragDrop: capture('Move hotspot', handleHotspotDragDrop),
+    onQuickEditDone: capture('Add hotspot', onQuickEditDone),
+    onQuickEditMore: capture('Add hotspot', onQuickEditMore),
     handleHotspotClick,
     handleHotspotEdit,
-    deleteHotspot,
+    deleteHotspot: capture('Delete hotspot', deleteHotspot),
     handleHotspotReposition,
     selectHotspot,
     patchHotspotDraft,
     changeHotspotType,
     closeHotspotPanel,
-    confirmDeleteHotspot,
-    saveHotspotEdit,
+    confirmDeleteHotspot: capture('Delete hotspot', confirmDeleteHotspot),
+    saveHotspotEdit: capture('Edit hotspot', saveHotspotEdit),
     copiedStyle,
     styleTargetsInScene,
     copyHotspotStyle,
-    pasteHotspotStyle,
-    pasteStyleToScene,
+    pasteHotspotStyle: capture('Paste style', pasteHotspotStyle),
+    pasteStyleToScene: capture('Paste style to scene', pasteStyleToScene),
     pasteStyleToDraft,
     copyStyleFrom,
-    pasteStyleOnto,
-    pasteStyleToTour,
+    pasteStyleOnto: capture('Paste style', pasteStyleOnto),
+    pasteStyleToTour: capture('Paste style to tour', pasteStyleToTour),
     pastingToTour,
   }
 }

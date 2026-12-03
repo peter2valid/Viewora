@@ -79,6 +79,13 @@
       @toggle-settings="showSettingsPanel = !showSettingsPanel"
       @preview="editorStore.setMode('preview')"
       @share="showShareModal = true"
+      undoable
+      :can-undo="history.canUndo.value"
+      :can-redo="history.canRedo.value"
+      :undo-label="history.undoLabel.value"
+      :redo-label="history.redoLabel.value"
+      @undo="runUndo"
+      @redo="runRedo"
     />
 
     <HotspotPanel
@@ -733,6 +740,8 @@ import {
 import { useEditorStore } from '~/features/editor/store/useEditorStore'
 import ViewerCanvas from '~/features/editor/components/ViewerCanvas.vue'
 import TripodCoverSection from '~/features/editor/components/TripodCoverSection.vue'
+import { createEditorHistory } from '~/features/editor/history/editorHistory'
+import { useEditorUndo } from '~/features/editor/composables/useEditorUndo'
 import { dockStartsOpen, exploreOnlySceneIds, guidedOnlySceneIds, sceneAudience, startSceneId, withSceneAudience, type DockStart, type SceneAudience, viewerOptionsOf } from '~/shared/utils/viewerOptions'
 import SpotlightsSection from '~/features/editor/components/SpotlightsSection.vue'
 import { useEditorSpotlights } from '~/features/editor/composables/useEditorSpotlights'
@@ -927,6 +936,23 @@ const sceneChips = computed(() => {
   })
 })
 
+// ── Undo / Redo (features/editor/history) ──
+const history = createEditorHistory()
+let liveHotspotIdFn = (id: string) => id
+let isDraftHotspotFn = (_h: EditorHotspot) => false
+const undo = useEditorUndo({
+  history, apiFetch, spaceId: props.spaceId, hotspotsByScene, scenes, writes, serial,
+  liveHotspotId: id => liveHotspotIdFn(id),
+  isDraftHotspot: h => isDraftHotspotFn(h),
+  viewerOptions: () => viewerOptionsOf(space.value),
+  setViewerOptionsLocal: (o) => {
+    if (!space.value) return
+    const s0 = space.value.property_360_settings?.[0] ?? {}
+    space.value = { ...space.value, property_360_settings: [{ ...s0, viewer_options: o }] }
+  },
+  reorderScenes: ids => handleReorderScenesRaw(ids),
+})
+
 const {
   editDraft,
   savingHotspot,
@@ -986,6 +1012,8 @@ const {
   pasteStyleOnto,
   pasteStyleToTour,
   pastingToTour,
+  liveId: liveHotspotId,
+  isDraftHotspot,
 } = useHotspotEditor(
   apiFetch,
   editorStore,
@@ -997,7 +1025,45 @@ const {
   fetchHotspots,
   writes,
   serial,
+  undo.capture,
 )
+liveHotspotIdFn = liveHotspotId
+isDraftHotspotFn = isDraftHotspot
+
+// Scene and tour actions that can be undone (hotspot ones are wrapped in useHotspotEditor).
+const saveStartView = undo.capture('Start view', saveStartViewRaw)
+const setAudience = undo.capture('Where the scene shows', setAudienceRaw)
+const setStartScene = undo.capture('Start scene', setStartSceneRaw)
+const saveDockSetting = undo.capture('Scene list setting', saveDockSettingRaw)
+const saveRenameScene = undo.capture('Rename scene', saveRenameSceneRaw)
+const patchCategory = undo.capture('Category', patchCategoryRaw)
+const handleCombineScenes = undo.capture('Category', handleCombineScenesRaw)
+const saveCategoryName = undo.capture('Category name', saveCategoryNameRaw)
+const handleReorderScenes = undo.capture('Scene order', handleReorderScenesRaw)
+const handleAutoLinkApply = undo.capture('AI edits', handleAutoLinkApplyRaw)
+
+async function runUndo() {
+  if (!history.canUndo.value) return
+  const label = history.undoLabel.value
+  try {
+    await history.undo()
+    showToast(`Undone: ${label}`)
+  } catch (e: any) {
+    showToast(e?.data?.statusMessage || e?.message || `Could not undo: ${label}`, 'error')
+    void fetchScenes()
+  }
+}
+async function runRedo() {
+  if (!history.canRedo.value) return
+  const label = history.redoLabel.value
+  try {
+    await history.redo()
+    showToast(`Redone: ${label}`)
+  } catch (e: any) {
+    showToast(e?.data?.statusMessage || e?.message || `Could not redo: ${label}`, 'error')
+    void fetchScenes()
+  }
+}
 
 const viewerCanvasRef = ref<InstanceType<typeof ViewerCanvas> | null>(null)
 
@@ -1086,7 +1152,7 @@ const savedDock = computed<DockStart>(() => dockStartsOpen(space.value, true) ? 
 const dockDraft = ref<DockStart>('open')
 watch(showSettingsPanel, (open) => { if (open) dockDraft.value = savedDock.value })
 
-function saveDockSetting() {
+function saveDockSettingRaw() {
   const next = dockDraft.value
   const prev = savedDock.value
   if (next === prev) return
@@ -1185,7 +1251,7 @@ const savingStart = ref(false)
 const activeSceneHasStart = computed(() =>
   Number(activeScene.value?.initial_yaw || 0) !== 0 || Number(activeScene.value?.initial_pitch || 0) !== 0)
 
-async function saveStartView(sceneId: string, yawDeg: number, pitchDeg: number, okMsg: string) {
+async function saveStartViewRaw(sceneId: string, yawDeg: number, pitchDeg: number, okMsg: string) {
   const before = scenes.value.find(s => s.id === sceneId)
   const prev = { initial_yaw: before?.initial_yaw ?? 0, initial_pitch: before?.initial_pitch ?? 0 }
   const body = { initial_yaw: yawDeg, initial_pitch: pitchDeg }
@@ -1243,7 +1309,7 @@ const AUDIENCE_SAVED: Record<SceneAudience, string> = {
   explore: 'Explore only: guided visits skip this scene',
 }
 
-async function setAudience(id: string, audience: SceneAudience) {
+async function setAudienceRaw(id: string, audience: SceneAudience) {
   if (savingGuidedOnly.value || sceneAudience(space.value, startCandidates.value, id) === audience) return
   const prev = viewerOptionsOf(space.value)
   const next: any = withSceneAudience(prev, id, audience)
@@ -1265,7 +1331,7 @@ async function setAudience(id: string, audience: SceneAudience) {
   }
 }
 
-async function setStartScene(id: string | null) {
+async function setStartSceneRaw(id: string | null) {
   if (savingStartScene.value) return
   const prev = viewerOptionsOf(space.value)
   const next = { ...prev, start_scene_id: id }
@@ -1302,7 +1368,7 @@ async function aiUpdateListing(body: object) {
   space.value = { ...space.value, ...body }
 }
 
-async function handleAutoLinkApply() {
+async function handleAutoLinkApplyRaw() {
   await applyAutoLink(
     // rename callback
     async (sceneId, name) => {
@@ -1363,10 +1429,23 @@ async function onReplaceFile(e: Event) {
     })
     const put = await fetch(uploadUrl, { method: 'PUT', body: file, headers: { 'Content-Type': file.type } })
     if (!put.ok) throw new Error('The photo could not be uploaded. Check your connection and try again.')
+    const old = { raw: scene.raw_image_url as string | null, original: (scene.original_raw_image_url ?? null) as string | null }
     const { variant } = await apiFetch<any>(`/scenes/${scene.id}/replace-image`, { method: 'POST', body: { key } })
     replacing.value = 'building'
     const ok = await waitForSceneVariant(scene.id, variant)
     if (ok) showToast(`New photo in place for ${scene.name || 'this scene'}. Hotspots kept.`)
+    const now = scenes.value.find((s: any) => s.id === scene.id)
+    if (ok && old.raw && now?.raw_image_url) {
+      const next = { raw: now.raw_image_url as string, original: (now.original_raw_image_url ?? null) as string | null }
+      const sceneId = scene.id
+      // Back and forth between the two photos; each switch re-prepares the photo (1 to 3 minutes).
+      const switchTo = async (to: { raw: string; original: string | null }) => {
+        showToast('Switching the photo. This takes 1 to 3 minutes…')
+        const res = await apiFetch<any>(`/scenes/${sceneId}/replace-image`, { method: 'POST', body: { restore: to } })
+        if (!(await waitForSceneVariant(sceneId, res.variant))) throw new Error('Still preparing the photo. It will switch over by itself in a few minutes.')
+      }
+      history.push({ label: `Replace photo of "${scene.name || 'scene'}"`, undo: () => switchTo(old as any), redo: () => switchTo(next) })
+    }
     else showToast('Still preparing the new photo. It will switch over by itself in a few minutes.', 'error')
   } catch (err: any) {
     replaceError.value = err?.data?.statusMessage || err?.message || 'The photo could not be replaced. Try again.'
@@ -1802,7 +1881,7 @@ function nextSceneSeq(key: string) {
  * in the background (one at a time per scene), so the next scene can be
  * renamed straight away.
  */
-async function saveRenameScene() {
+async function saveRenameSceneRaw() {
   if (!renameCandidate.value) return
   const name = renameDraft.value.trim()
   if (!name) return
@@ -1917,7 +1996,7 @@ function uniqueCategoryName(base: string): string {
  * false on failure, after rolling back the scenes no newer category edit has
  * touched in the meantime.
  */
-async function patchCategory(ids: string[], group: string | null, prev: Record<string, string | null>): Promise<boolean> {
+async function patchCategoryRaw(ids: string[], group: string | null, prev: Record<string, string | null>): Promise<boolean> {
   const seqs = Object.fromEntries(ids.map(id => [id, nextSceneSeq(`${id}:group_name`)]))
   try {
     await writes.track(ids, serial.run(`scene-categories:${props.spaceId}`, () =>
@@ -1939,7 +2018,7 @@ async function patchCategory(ids: string[], group: string | null, prev: Record<s
  *  • onto "No category": it leaves its category.
  * The moved scene goes to the end of its new category in the tour order.
  */
-async function handleCombineScenes(p: { dragId: string; targetId?: string; group?: string | null }) {
+async function handleCombineScenesRaw(p: { dragId: string; targetId?: string; group?: string | null }) {
   if (categoryNaming.value) return
   if (isLocalSceneId(p.dragId) || (p.targetId && isLocalSceneId(p.targetId))) {
     showToast('Wait for all scenes to finish uploading before grouping them.', 'error')
@@ -1999,7 +2078,7 @@ function handleRenameGroup(group: string) {
 }
 
 /** Optimistic: the box closes and the dock updates at once; on failure the old names come back. */
-async function saveCategoryName() {
+async function saveCategoryNameRaw() {
   const c = categoryNaming.value
   if (!c) return
   const name = categoryNameDraft.value.trim().slice(0, 40)
@@ -2028,6 +2107,7 @@ function cancelCategoryName() {
  * deleted back to back; a reload while a delete is settling won't bring it back.
  */
 async function confirmDeleteScene(id: string) {
+  const deletedName = scenes.value.find((s: any) => s.id === id)?.name as string | undefined
   if (deletingSceneIds.value.has(id)) return
   deletingSceneIds.value = new Set(deletingSceneIds.value).add(id)
   renameCandidate.value = null
@@ -2064,6 +2144,19 @@ async function confirmDeleteScene(id: string) {
     const result = await writes.track(tracked, serial.run(`scene:${id}`, () => apiFetch(`/scenes/${id}`, { method: 'DELETE' }))) as any
     const removedLinks: number = result?.removedLinks ?? 0
     showToast(removedLinks > 0 ? `Scene deleted (removed ${removedLinks} nav arrow${removedLinks === 1 ? '' : 's'})` : 'Scene deleted')
+    // The server keeps it for a while (result.undoMinutes): Undo brings it back
+    // with its hotspots, the arrows that led to it and its highlights.
+    if (result?.undoable) {
+      const name = deletedName || 'scene'
+      history.push({
+        label: `Delete "${name}"`,
+        undo: async () => {
+          await apiFetch(`/scenes/${id}/restore`, { method: 'POST' })
+          await fetchScenes()
+        },
+        redo: () => confirmDeleteScene(id),
+      })
+    }
   } catch (e: any) {
     if (e?.status === 404 || e?.statusCode === 404) return // already gone
     // Other deletes may be in flight, so don't restore a snapshot — resync this
@@ -2100,6 +2193,12 @@ function handleKeydown(e: KeyboardEvent) {
   const target = e.target as HTMLElement
   if (target instanceof HTMLInputElement || target instanceof HTMLTextAreaElement || target instanceof HTMLSelectElement) return
   if (editorStore.isModalOpen) return
+  // Undo / Redo: Ctrl+Z, and Ctrl+Y or Ctrl+Shift+Z (Cmd on a Mac).
+  if ((e.ctrlKey || e.metaKey) && !e.altKey && !isPreviewMode.value) {
+    const k = e.key.toLowerCase()
+    if (k === 'z' && !e.shiftKey) { e.preventDefault(); void runUndo(); return }
+    if (k === 'y' || (k === 'z' && e.shiftKey)) { e.preventDefault(); void runRedo(); return }
+  }
   // Copy / paste a hotspot's look: Ctrl+Alt+C / Ctrl+Alt+V (Canva's keys). e.code, since
   // Alt changes the character typed on some layouts.
   if ((e.ctrlKey || e.metaKey) && e.altKey && editorStore.selectedHotspotId && !isPreviewMode.value && quickEditHotspotId.value === null) {
@@ -2129,7 +2228,7 @@ const activePlacementType = computed<'info' | 'nav' | 'plot' | 'beacon' | 'road'
   return 'info'
 })
 
-async function handleReorderScenes(orderedIds: string[]) {
+async function handleReorderScenesRaw(orderedIds: string[]) {
   if (orderedIds.some(isLocalSceneId)) {
     showToast('Wait for all scenes to finish uploading before reordering.', 'error')
     return
