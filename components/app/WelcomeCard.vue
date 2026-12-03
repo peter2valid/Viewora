@@ -21,7 +21,7 @@
 
       <div class="flex flex-col gap-3 w-full max-w-sm">
         <div class="flex flex-col sm:flex-row gap-3 w-full" :class="{ 'justify-center': !showPortfolioLink }">
-          <UiButton variant="primary" :class="showPortfolioLink ? 'flex-1' : '!px-8'" @click="$emit('create')">
+          <UiButton variant="primary" :class="showPortfolioLink ? 'sm:flex-1' : '!px-8'" @click="$emit('create')">
             <UiIcon name="plus" :size="16" :stroke-width="2.5" />
             Start Creating
           </UiButton>
@@ -32,7 +32,7 @@
             v-if="showPortfolioLink"
             to="/app/spaces"
             variant="secondary"
-            class="flex-1 !bg-surface-alt hover:!bg-surface-alt/70"
+            class="sm:flex-1 !bg-surface-alt hover:!bg-surface-alt/70"
           >
             <UiIcon name="spaces" :size="16" />
             My Portfolio

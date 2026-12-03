@@ -53,7 +53,7 @@
 </template>
 
 <script setup lang="ts">
-definePageMeta({ middleware: 'auth' })
+definePageMeta({ layout: 'app', middleware: 'auth' })
 
 const { showcases, pending, fetchShowcases } = useShowcases()
 const config = useRuntimeConfig()

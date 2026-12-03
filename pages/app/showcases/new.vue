@@ -60,7 +60,7 @@
 <script setup lang="ts">
 import { toast } from 'vue-sonner'
 
-definePageMeta({ middleware: 'auth' })
+definePageMeta({ layout: 'app', middleware: 'auth' })
 
 const { spaces, pending: pendingSpaces, fetchSpaces } = useSpaces()
 const { createShowcase } = useShowcases()
