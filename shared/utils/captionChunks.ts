@@ -1,7 +1,7 @@
 // Lyrics-style captions: a long narration line is split into short pieces
 // (sentences, then clauses or word runs) that each fit on one caption line.
-// The piece being said shows bright with the next one dimmed under it; as
-// the voice moves on, the spoken piece slides up and away.
+// JourneyPlayer shows them two at a time: said pieces bright, the one to
+// come dim, and the next pair slides in once both are said.
 
 /** Splits `text` into pieces of at most `maxChars` (never mid-word). */
 export function captionChunks(text: string, maxChars: number): string[] {

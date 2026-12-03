@@ -81,15 +81,16 @@
               <span class="jp-story__eyebrow">{{ stepLabel }}</span>
               <span class="jp-story__title">{{ spotTitle || (kind === 'area' || (state === 'done' && stopAfter === null) ? journey.title : journey.chapters[chapter]?.title) }}</span>
             </p>
-            <!-- Lyrics-style: the piece being said is bright, the next one dim under
-                 it; when it's said it slides up and away. Two lines tall, however
-                 long the script. Screen readers get the whole line once. -->
+            <!-- Two lines at a time, like turning a page: both stay up while the
+                 voice reads them (what's been said bright, what's still to come
+                 dim), and once both are said the next two slide in. Two lines
+                 tall, however long the script. Screen readers get the whole line once. -->
             <div ref="captionBox" class="jp-caption" :class="{ 'jp-caption--off': !captionsOn && state === 'playing', 'jp-caption--lyrics': lyrics }">
               <template v-if="lyrics">
-                <div class="jp-lyrics" :style="{ transform: `translateY(${-lyricAt * 1.4}em)` }" aria-hidden="true">
+                <div class="jp-lyrics" :style="{ transform: `translateY(${-lyricPage * 1.4}em)` }" aria-hidden="true">
                   <span
                     v-for="(c, i) in chunks" :key="`${caption.length}:${i}`" class="jp-lyric"
-                    :class="{ 'is-now': i === lyricAt, 'is-next': i === lyricAt + 1, 'is-past': i < lyricAt }"
+                    :class="{ 'is-now': i >= lyricPage && i <= lyricAt, 'is-next': i > lyricAt && i < lyricPage + LYRIC_PAGE }"
                   >{{ c }}</span>
                 </div>
                 <span class="jp-sr">{{ caption }}</span>
@@ -314,6 +315,10 @@ const chunks = computed(() => captionChunks(caption.value, maxChars.value))
 const lyrics = computed(() => captionsOn.value && chunks.value.length > 1
   && (state.value === 'playing' || (state.value === 'paused' && !pausedByUser.value)))
 const lyricAt = computed(() => chunkAt(chunks.value, lineFrac.value))
+/** Lines shown together; the caption turns to the next ones only when all of them are said (slow readers keep up). */
+const LYRIC_PAGE = 2
+/** The first line of the pair on screen. */
+const lyricPage = computed(() => Math.floor(lyricAt.value / LYRIC_PAGE) * LYRIC_PAGE)
 onMounted(() => window.addEventListener('resize', measureCaption))
 onBeforeUnmount(() => window.removeEventListener('resize', measureCaption))
 
@@ -748,6 +753,52 @@ function toggleMute() {
   muted.value = !muted.value
   if (clip) clip.muted = muted.value // the line keeps its timing, just silent
 }
+
+/**
+ * The visitor tapped one of this room's spotlights while the bar is up (the
+ * tour sends it here on a phone, so it plays with its words in the bar, not
+ * in a sheet over the view). Part of the visit: the visit goes to that step
+ * and plays from that spotlight on, as if it had got there itself. Not part
+ * of it: played once on its own, then the bar is as it was. False: the
+ * visit can't take it (nothing showing), so the tour opens it as usual.
+ */
+async function playSpot(key: string): Promise<boolean> {
+  if (state.value !== 'playing' && state.value !== 'paused' && state.value !== 'done') return false
+  const chapters = journey.value.chapters
+  // This step first, then the others in order.
+  const order = [chapter.value, ...chapters.map((_, i) => i).filter(i => i !== chapter.value)]
+  for (const ci of order) {
+    const at = chapters[ci]?.actions.findIndex(a => 'spot' in a && a.spot === key) ?? -1
+    if (at < 0) continue
+    unlockAudio()
+    halt()
+    resumeAt = null
+    props.api.closeCard()
+    props.api.hidePin?.()
+    stopAfter.value = null
+    chapter.value = ci
+    action.value = at
+    lineFrac.value = 0
+    caption.value = ''
+    setState('playing')
+    void play()
+    return true
+  }
+  // Not in the visit: play it once in the bar, then back to where the visit was.
+  const was = state.value
+  const byUser = pausedByUser.value
+  unlockAudio()
+  halt()
+  const me = run
+  const stopped = () => me !== run
+  setState('playing')
+  try { await exec({ spot: key } as JourneyAction, stopped) } catch { /* nothing to undo */ }
+  if (stopped()) return true // the visitor pressed something meanwhile: that wins
+  if (was === 'done') setState('done')
+  else { pausedByUser.value = byUser || was === 'playing'; setState('paused') }
+  return true
+}
+defineExpose({ playSpot })
 
 function end() {
   if (state.value !== 'done') trackEnd(false)

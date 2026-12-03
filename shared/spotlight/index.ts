@@ -24,6 +24,12 @@ export interface SpotlightHost {
   /** Viewer in lite mode (weak device or slow network). */
   lite: () => boolean
   /**
+   * A tap (or zoom) is about to open this object (its key). Return true when
+   * something else plays it instead (a guided visit's bar on a phone), and
+   * nothing opens here.
+   */
+  redirect?: (key: string) => boolean
+  /**
    * The editor: rings can be dragged to a new spot (when a hotspot sits on
    * one, say). Each drop is announced with SPOTLIGHT_RING_EVENT on window.
    */
@@ -339,6 +345,7 @@ export function attachSpotlights(handle: PsvViewerHandle, host: SpotlightHost): 
    */
   function trigger(o: Prepared, forced?: { voice: HTMLAudioElement | null; done: (reason: SpotlightEndReason) => void } & Omit<SpotlightPlayOptions, 'voice'>) {
     if (run || (forced ? destroyed || !!opening : blocked())) { forced?.done('cancelled'); return }
+    if (!forced && host.redirect?.(o.obj.id)) { armed.delete(o.obj.id); return }
     const token = {}
     opening = token
     armed.delete(o.obj.id)

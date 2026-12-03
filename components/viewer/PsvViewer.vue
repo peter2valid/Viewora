@@ -782,6 +782,7 @@
     <!-- ── Journey: the tour plays itself, stop by stop ── -->
     <JourneyPlayer
       v-if="(journeys.length || viewerCommand) && journeyOn && hasTourData && vtReady && !showVenue && !routeGuide"
+      ref="journeyPlayerEl"
       :key="playerKey"
       :journeys="journeys"
       :api="journeyApi"
@@ -1002,6 +1003,10 @@ const compactNavActive = computed(() =>
 
 // ── VirtualTour state ──────────────────────────────────────────────────────
 const vtContainerEl = ref<HTMLElement | null>(null)
+/** The guided visit's player (a tapped spotlight can play through it). */
+const journeyPlayerEl = ref<InstanceType<typeof JourneyPlayer> | null>(null)
+/** Narrower than this, spotlights in a visit put their words in the visit's bar (JourneyPlayer HAND_OVER_W). */
+const SPOT_BAR_MAX_W = 640
 const vtHandle = ref<PsvViewerHandle | null>(null)
 const vtReady = ref(false)
 
@@ -2956,6 +2961,16 @@ async function initVT() {
         onStart: () => { holdAutorotate(true); dismissHint() },
         onEnd: () => holdAutorotate(journeyOn.value && journeys.value.length > 0),
         lite: () => isLiteMode.value || spotlightWeakDevice(),
+        // Phones with the visit's bar up: a tapped object plays through the
+        // visit (its words in the bar, no sheet over the view).
+        redirect: (key: string) => {
+          const jp = journeyPlayerEl.value
+          const w = vtContainerEl.value?.clientWidth ?? 0
+          if (!jp || !journeyRunning.value || w <= 0 || w >= SPOT_BAR_MAX_W) return false
+          if (!['paused', 'done'].includes(journeyState.value)) return false
+          void jp.playSpot(key)
+          return true
+        },
         // "Ask about this": only when the owner has a WhatsApp number (free on every plan).
         canAsk: () => !!whatsappNumber.value,
         ask: onSpotlightAsk,
