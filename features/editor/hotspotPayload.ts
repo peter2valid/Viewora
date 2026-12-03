@@ -8,7 +8,7 @@ import { isFloorChangeIcon } from '../../shared/utils/hotspotIcons'
 import { cleanFloorLabel } from '../../shared/utils/navGlyphs'
 import { isCardStyle } from '../../shared/utils/viewerAdapters/cardStyles'
 import { youtubeId } from '../../shared/utils/viewerAdapters/mediaLightbox'
-import type { HighlightKind, LandKind, PlotStatus, SphericalPoint } from '~/domain/hotspot'
+import type { HighlightDisplay, HighlightFact, HighlightKind, LandKind, PlotStatus, SphericalPoint } from '~/domain/hotspot'
 
 export type HotspotType = 'info' | 'scene_link' | 'url' | 'video' | 'youtube'
 
@@ -44,6 +44,12 @@ export type EditDraft = {
   cardIconColor?: string
   /** info only: a YouTube link; '' = none. */
   videoUrl?: string
+  // Highlights (kind object / area) only
+  display?: HighlightDisplay
+  tag?: string
+  ask?: boolean
+  facts?: HighlightFact[]
+  view?: { yaw: number; pitch: number; zoom: number }
 }
 
 // Must match the backend limits in routes/hotspots.ts — longer values were
@@ -92,6 +98,11 @@ export function draftFromHotspot(h: EditorHotspot, targetSceneId = h.targetScene
     cardColor: h.cardColor || '',
     cardIconColor: h.cardIconColor || '',
     videoUrl: h.videoUrl || '',
+    display: h.display ?? 'tag',
+    tag: h.tag ?? '',
+    ask: h.ask ?? true,
+    facts: h.facts ?? [],
+    view: h.view,
   }
 }
 
@@ -115,6 +126,15 @@ export function buildContent(d: EditDraft): Record<string, any> {
       content.arrow_width = Math.round((d.arrowWidth ?? 1) * 100) / 100
     }
     if (d.kind === 'zone') content.points = d.points
+    if (d.kind === 'object' || d.kind === 'area') {
+      content.points = d.points
+      content.display = d.display || 'tag'
+      content.tag = d.tag?.trim().slice(0, 30) || undefined
+      content.ask = d.ask === false ? false : undefined
+      const facts = (d.facts ?? []).map(f => ({ label: f.label.trim().slice(0, 40), value: f.value.trim().slice(0, 60) })).filter(f => f.label && f.value).slice(0, 8)
+      content.facts = facts.length ? facts : undefined
+      content.view = d.view ? { yaw: d.view.yaw, pitch: d.view.pitch, zoom: Math.max(0, Math.min(100, Math.round(d.view.zoom))) } : undefined
+    }
     if (d.kind === 'plot') {
       content.points = d.points
       content.plot_status = d.plotStatus || 'available'

@@ -35,6 +35,7 @@ import {
   buildShapeMarker,
   sortShapes,
   isLandMarker,
+  isHighlightHotspot,
   toHotspotId,
   PLOT_POLY_SUFFIX,
 } from './landMarkers'
@@ -207,6 +208,7 @@ function hotspotSignature(hs: Hotspot): string {
     hs.cardStyle ?? '',
     hs.cardColor ?? '',
     hs.cardIconColor ?? '',
+    hs.tag ?? '',
     hs.labelBold ? 'b' : '',
     hs.videoUrl ?? '',
     hs.previewOpen ? '1' : '',
@@ -1572,7 +1574,9 @@ export function addHotspot(handle: PsvViewerHandle | null, hotspot: Hotspot): vo
       return
     }
 
-    if (isLandMarker(hotspot)) {
+    // Highlights: an editable outline while editing; otherwise the spotlight shows them.
+    if (isHighlightHotspot(hotspot) && !handle.isEditing) return
+    if (isLandMarker(hotspot) || isHighlightHotspot(hotspot)) {
       // Polygon first so the label pill always draws on top of it.
       const shape = buildShapeMarker(hotspot)
       if (shape) handle.markers.addMarker(shape)
@@ -1963,7 +1967,8 @@ function buildTourNodes(
 
     // Render ALL hotspots as MarkersPlugin markers using plain-DOM builders.
     // scene_link → floor nav arrow, others → info card.
-    const valid = hotspots.filter(h => typeof h.yaw === 'number' && typeof h.pitch === 'number')
+    // Highlights open through the spotlight (shared/spotlight/fromHotspot.ts), not as markers.
+    const valid = hotspots.filter(h => typeof h.yaw === 'number' && typeof h.pitch === 'number' && !isHighlightHotspot(h))
     // Plot polygons go first so every pin/label renders above the shaded areas.
     const plotPolygons = sortShapes(valid.map(buildShapeMarker).filter(Boolean))
     const sprites = infoSpritesFor(valid)

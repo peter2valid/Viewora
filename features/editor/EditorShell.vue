@@ -104,7 +104,8 @@
       @save="saveHotspotEdit"
       @delete="confirmDeleteHotspot"
       @start-tracing="startTracing"
-      @redraw-plot="startPlotDrawing(editorStore.selectedHotspotId, editDraft.kind === 'zone' || editDraft.kind === 'road' ? editDraft.kind : 'plot')"
+      @redraw-plot="startPlotDrawing(editorStore.selectedHotspotId, editDraft.kind === 'zone' || editDraft.kind === 'road' || editDraft.kind === 'object' || editDraft.kind === 'area' ? editDraft.kind : 'plot')"
+      @use-view="useHighlightView"
       @split-plot="(g) => editorStore.selectedHotspotId && splitPlotIntoGrid(editorStore.selectedHotspotId, g.rows, g.cols)"
       :copied-style="copiedStyle"
       :scene-style-count="styleTargetsInScene.length"
@@ -741,6 +742,8 @@ import { useEditorStore } from '~/features/editor/store/useEditorStore'
 import ViewerCanvas from '~/features/editor/components/ViewerCanvas.vue'
 import TripodCoverSection from '~/features/editor/components/TripodCoverSection.vue'
 import { createEditorHistory } from '~/features/editor/history/editorHistory'
+import { setSpotlightHighlights } from '~/shared/spotlight'
+import { highlightsByScene } from '~/shared/spotlight/fromHotspot'
 import { useEditorUndo } from '~/features/editor/composables/useEditorUndo'
 import { dockStartsOpen, exploreOnlySceneIds, guidedOnlySceneIds, sceneAudience, startSceneId, withSceneAudience, type DockStart, type SceneAudience, viewerOptionsOf } from '~/shared/utils/viewerOptions'
 import SpotlightsSection from '~/features/editor/components/SpotlightsSection.vue'
@@ -1065,6 +1068,10 @@ async function runRedo() {
   }
 }
 
+// Highlights (object / area hotspots) open as spotlights when not editing, as visitors see them.
+watch(hotspotsByScene, (v) => setSpotlightHighlights(highlightsByScene(v)), { immediate: true, deep: true })
+onBeforeUnmount(() => setSpotlightHighlights({}))
+
 const viewerCanvasRef = ref<InstanceType<typeof ViewerCanvas> | null>(null)
 
 const {
@@ -1267,6 +1274,14 @@ async function saveStartViewRaw(sceneId: string, yawDeg: number, pitchDeg: numbe
   } finally {
     savingStart.value = false
   }
+}
+
+/** Highlight: where the camera lands when it opens (saved with the hotspot). */
+function useHighlightView() {
+  const v = viewerCanvasRef.value?.currentView() as { yaw: number; pitch: number; zoom?: number } | null
+  if (!v) { showToast('Open a scene first', 'error'); return }
+  patchHotspotDraft({ view: { yaw: v.yaw, pitch: v.pitch, zoom: Math.round(v.zoom ?? 50) } })
+  showToast('View set. Save the highlight to keep it.')
 }
 
 function setStartViewHere() {
@@ -2207,8 +2222,8 @@ function handleKeydown(e: KeyboardEvent) {
   }
 }
 
-function handlePlaceHotspot(type: 'info' | 'nav' | 'plot' | 'beacon' | 'road' | 'zone') {
-  if (type === 'plot' || type === 'zone' || type === 'road') {
+function handlePlaceHotspot(type: 'info' | 'nav' | 'plot' | 'beacon' | 'road' | 'zone' | 'object') {
+  if (type === 'plot' || type === 'zone' || type === 'road' || type === 'object') {
     if (isTracing.value && traceMode.value === type) cancelTracing()
     else startPlotDrawing(null, type)
     return
@@ -2220,8 +2235,8 @@ function handlePlaceHotspot(type: 'info' | 'nav' | 'plot' | 'beacon' | 'road' | 
 
 const isLandSpace = computed(() => space.value?.space_type === 'land')
 
-const activePlacementType = computed<'info' | 'nav' | 'plot' | 'beacon' | 'road' | 'zone' | null>(() => {
-  if (isTracing.value && traceMode.value !== 'surface') return traceMode.value
+const activePlacementType = computed<'info' | 'nav' | 'plot' | 'beacon' | 'road' | 'zone' | 'object' | null>(() => {
+  if (isTracing.value && traceMode.value !== 'surface') return traceMode.value === 'area' ? 'object' : traceMode.value
   if (editorStore.mode !== 'hotspot') return null
   if (hotspotDraftKind.value) return hotspotDraftKind.value
   if (hotspotDraftType.value === 'scene_link') return 'nav'

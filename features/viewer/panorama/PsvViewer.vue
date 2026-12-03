@@ -926,12 +926,12 @@ function clientToSpherical(clientX: number, clientY: number): { yaw: number; pit
 }
 
 /** Where the camera points now (radians, yaw in −π..π), for "Start facing here". */
-function currentView(): { yaw: number; pitch: number } | null {
+function currentView(): { yaw: number; pitch: number; zoom: number } | null {
   const viewer = handle.value?.viewer
   if (!viewer) return null
   try {
     const p = viewer.getPosition()
-    return { yaw: p.yaw > Math.PI ? p.yaw - 2 * Math.PI : p.yaw, pitch: p.pitch }
+    return { yaw: p.yaw > Math.PI ? p.yaw - 2 * Math.PI : p.yaw, pitch: p.pitch, zoom: Number(viewer.getZoomLevel?.() ?? 50) }
   } catch { return null }
 }
 

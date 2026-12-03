@@ -5,7 +5,7 @@
       class="editor-glass fixed top-3 sm:top-5 left-1/2 -translate-x-1/2 z-30 flex items-center h-12 px-2 sm:px-3 rounded-2xl w-[calc(100vw-24px)] sm:w-[calc(100vw-40px)] max-w-[1000px] pointer-events-auto"
     >
       <div class="flex items-center justify-between w-full gap-2 sm:gap-3">
-        <div class="flex items-center gap-1 sm:gap-2 min-w-0">
+        <div class="flex items-center gap-1 sm:gap-2 min-w-0 overflow-hidden">
           <NuxtLink
             to="/app/spaces"
             class="flex-shrink-0 flex items-center justify-center w-8 h-8 rounded-lg text-gray-400 hover:text-gray-100 hover:bg-white/[0.08] transition-colors"
@@ -27,7 +27,7 @@
           </Transition>
         </div>
 
-        <div class="flex items-center gap-2 flex-shrink-0">
+        <div class="flex items-center gap-1 sm:gap-2 flex-shrink-0">
           <div v-if="undoable" class="flex items-center" role="group" aria-label="Undo and redo">
             <button
               type="button"

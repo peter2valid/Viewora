@@ -135,8 +135,24 @@ export function spotlightWeakDevice(): boolean {
   return (cores > 0 && cores <= 4) || mem <= 4 || document.documentElement.classList.contains('device-tier-low')
 }
 
+/**
+ * Highlights drawn in the editor (object / area hotspots, see fromHotspot.ts)
+ * show and open exactly like the studio's spotlights. Scene id -> objects.
+ */
+const sceneExtras = new Map<string, SpotlightObject[]>()
+const extrasKey = (id: string) => JSON.stringify(sceneExtras.get(id) ?? [])
+
+/** Replaces every scene's highlights; open viewers redraw the scene on screen if its set changed. */
+export function setSpotlightHighlights(byScene: Record<string, SpotlightObject[]>): void {
+  const before = new Map([...sceneExtras.keys()].map(id => [id, extrasKey(id)]))
+  sceneExtras.clear()
+  for (const [id, objs] of Object.entries(byScene)) if (id && objs?.length) sceneExtras.set(id, objs)
+  const ids = new Set([...before.keys(), ...sceneExtras.keys()])
+  if ([...ids].some(id => (before.get(id) ?? '[]') !== extrasKey(id))) for (const c of controllers) c.refresh()
+}
+
 export function hasSpotlights(sceneId: string): boolean {
-  return !!sceneUrl(sceneId)
+  return !!sceneUrl(sceneId) || !!sceneExtras.get(sceneId)?.length
 }
 
 /**
@@ -224,6 +240,8 @@ export function attachSpotlights(handle: PsvViewerHandle, host: SpotlightHost): 
   let sceneId = ''
   /** The file the current scene's objects came from (null: none). */
   let loadedUrl: string | null = null
+  /** The highlights (from hotspots) the current scene was shown with. */
+  let loadedExtras = '[]'
   let objects: Prepared[] = []
   /** The current scene's objects, once loaded (a visit may ask before they are). */
   let ready: Promise<void> = Promise.resolve()
@@ -370,7 +388,7 @@ export function attachSpotlights(handle: PsvViewerHandle, host: SpotlightHost): 
       .then(({ runSpotlight }) => {
         if (opening !== token || destroyed) { voice?.removeAttribute('src'); end('cancelled'); return }
         opening = null
-        const ask = host.ask && (host.canAsk?.() ?? true) ? () => host.ask!(o.obj) : undefined
+        const ask = host.ask && o.obj.ask !== false && (host.canAsk?.() ?? true) ? () => host.ask!(o.obj) : undefined
         // A visit waits longer for the recording (slow mobile data): a silent
         // spotlight there was followed by a replay with sound, which sounded
         // like the visit repeating itself.
@@ -439,11 +457,15 @@ export function attachSpotlights(handle: PsvViewerHandle, host: SpotlightHost): 
     armed.clear()
     const url = id ? sceneUrl(id) : null
     loadedUrl = url
-    if (!url) { ready = Promise.resolve(); return }
-    ready = loadScene(url).then((data) => {
-      if (destroyed || sceneId !== id || loadedUrl !== url || !data) return
+    loadedExtras = id ? extrasKey(id) : '[]'
+    const extras = id ? sceneExtras.get(id) ?? [] : []
+    if (!url && !extras.length) { ready = Promise.resolve(); return }
+    const extrasNow = loadedExtras
+    ready = (url ? loadScene(url) : Promise.resolve(null)).then((data) => {
+      if (destroyed || sceneId !== id || loadedUrl !== url || loadedExtras !== extrasNow) return
+      if (!data && !extras.length) return
       // Copies: a ring moved in the editor changes its object, never the cached file.
-      objects = data.objects.map(o => prepare({ ...o })).filter((p): p is Prepared => !!p)
+      objects = [...(data?.objects ?? []), ...extras].map(o => prepare({ ...o })).filter((p): p is Prepared => !!p)
       const z = viewer.getZoomLevel?.() ?? 0
       for (const o of objects) if (z < o.obj.zoom - ZOOM_SLACK) armed.add(o.obj.id)
       addHints()
@@ -451,7 +473,7 @@ export function attachSpotlights(handle: PsvViewerHandle, host: SpotlightHost): 
   }
 
   // A scene's file changed (published or deleted meanwhile): show the new one.
-  const live = { refresh: () => { if (!destroyed && sceneId && sceneUrl(sceneId) !== loadedUrl) show(sceneId) } }
+  const live = { refresh: () => { if (!destroyed && sceneId && (sceneUrl(sceneId) !== loadedUrl || extrasKey(sceneId) !== loadedExtras)) show(sceneId) } }
   controllers.add(live)
 
   return {

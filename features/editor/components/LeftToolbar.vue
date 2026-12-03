@@ -44,6 +44,26 @@
         </div>
       </div>
 
+      <!-- Highlight: outline an object or area; it opens like a spotlight -->
+      <div class="lt-item">
+        <button
+          class="lt-btn"
+          :class="{ 'lt-btn--on': activePlacementType === 'object' }"
+          aria-label="Draw a highlight around an object or area (H)"
+          @click="toggle('object', 'Highlight drawing mode')"
+        >
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M5 8 L10 4 L19 7 L20 16 L11 20 L4 15 Z" stroke-dasharray="3 2.5"/>
+            <circle cx="12" cy="12" r="2.2" fill="currentColor" stroke="none"/>
+          </svg>
+          <span class="lt-label">Highlight</span>
+        </button>
+        <div class="lt-tip">
+          <span class="lt-tip__text">Highlight an object</span>
+          <kbd class="lt-tip__key">H</kbd>
+        </div>
+      </div>
+
       <!-- Land tools: only for land listings -->
       <template v-if="landTools">
         <div class="lt-divider"/>
@@ -213,7 +233,7 @@ import { useEditorStore } from '~/features/editor/store/useEditorStore'
 // so it stays visible there regardless of scene count — hiding it
 // unconditionally here once made "editing hotspots" look like it had
 // vanished entirely on desktop, which was never the intent.
-type PlacementType = 'info' | 'nav' | 'plot' | 'beacon' | 'road' | 'zone'
+type PlacementType = 'info' | 'nav' | 'plot' | 'beacon' | 'road' | 'zone' | 'object'
 
 const props = withDefaults(defineProps<{
   activePlacementType?: PlacementType | null
@@ -257,7 +277,7 @@ function handleNav() {
   }
 }
 
-function toggle(type: 'plot' | 'beacon' | 'road' | 'zone', message: string) {
+function toggle(type: 'plot' | 'beacon' | 'road' | 'zone' | 'object', message: string) {
   if (props.activePlacementType === type) {
     // Drawing modes are cancelled through the same event so the parent can clear the trace.
     if (type !== 'beacon') emit('place-hotspot', type)
@@ -283,6 +303,7 @@ function handleAiAssistant() {
 const keyMap: Record<string, () => void> = {
   i: handleInfo,
   n: handleNav,
+  h: () => toggle('object', 'Highlight drawing mode'),
   s: handleSettings,
   l: handleAutoLink,
   a: handleAiAssistant,

@@ -888,7 +888,8 @@ import {
 import { attachFloorCursor, type FloorCursorController } from '~/shared/utils/viewerAdapters/floorCursor'
 import { attachGroundArrows, type GroundArrowsController } from '~/shared/utils/viewerAdapters/groundArrows'
 import { dockStartsOpen, exploreOnlySceneIds, guidedOnlySceneIds, hasOwnStartView, startSceneId, withoutLinksInto } from '~/shared/utils/viewerOptions'
-import { attachSpotlights, setSpotlightUrls, spotlightWeakDevice, type SpotlightController, type SpotlightObject } from '~/shared/spotlight'
+import { highlightsByScene } from '~/shared/spotlight/fromHotspot'
+import { attachSpotlights, setSpotlightHighlights, setSpotlightUrls, spotlightWeakDevice, type SpotlightController, type SpotlightObject } from '~/shared/spotlight'
 import { SPOT_TEXT } from '~/shared/spotlight/strings'
 import { resolveNadirCover } from '~/shared/utils/viewerAdapters/nadirCover'
 import { floorGlyph, isFloorIcon } from '~/shared/utils/hotspotIcons'
@@ -2738,6 +2739,8 @@ async function initVT() {
   // Every scene is loaded (a visit goes everywhere); only the links into
   // guided-only scenes are left out, so explorers see no way in.
   const hotspotsByScene = explorerHotspots()
+  // Highlights (object / area hotspots) show and open as spotlights.
+  setSpotlightHighlights(highlightsByScene(hotspotsByScene))
 
   // ── Scene memory — restore from URL hash if present ─────────────────────
   // When a viewer is refreshed or the link is shared with #scene=<id>,

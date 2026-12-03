@@ -41,6 +41,8 @@ const emit = defineEmits<{
   (e: 'delete'): void
   (e: 'start-tracing'): void
   (e: 'redraw-plot'): void
+  /** Highlight: save where the camera is now as where it lands. */
+  (e: 'use-view'): void
   (e: 'split-plot', grid: { rows: number; cols: number }): void
   (e: 'copy-style'): void
   (e: 'paste-style'): void
@@ -86,6 +88,8 @@ const LAND_LABELS: Record<string, { label: string; color: string }> = {
   beacon: { label: 'Beacon', color: 'tp-badge--beacon' },
   road:   { label: 'Road',   color: 'tp-badge--road' },
   zone:   { label: 'Estate', color: 'tp-badge--zone' },
+  object: { label: 'Highlight', color: 'tp-badge--zone' },
+  area:   { label: 'Highlight area', color: 'tp-badge--zone' },
 }
 
 const PLOT_STATUSES = (Object.keys(PLOT_STATUS_META) as PlotStatus[]).map(key => ({ key, ...PLOT_STATUS_META[key] }))
@@ -95,6 +99,14 @@ function typeMeta(h: { type: string; kind?: string }) {
 }
 
 const isLand = computed(() => Boolean(props.draft.kind))
+const isHighlight = computed(() => props.draft.kind === 'object' || props.draft.kind === 'area')
+function setFact(i: number, key: 'label' | 'value', v: string) {
+  const facts = [...(props.draft.facts ?? [])]
+  facts[i] = { ...facts[i]!, [key]: v }
+  updateDraft({ facts })
+}
+function addFact() { updateDraft({ facts: [...(props.draft.facts ?? []), { label: '', value: '' }] }) }
+function removeFact(i: number) { updateDraft({ facts: (props.draft.facts ?? []).filter((_, j) => j !== i) }) }
 
 // Accepts a pasted Google Maps link, or "lat, lng" (e.g. copied from Google
 // Maps by long-pressing the entrance) and turns the latter into a directions link.
@@ -335,7 +347,7 @@ function setLinkStyle(style: 'interior' | undefined) {
               <input
                 class="hs-input"
                 :value="draft.label"
-                :placeholder="draft.kind === 'plot' ? 'e.g. Plot 4' : draft.kind === 'beacon' ? 'e.g. Beacon PL/23' : draft.kind === 'road' ? 'e.g. Old Namanga Road' : draft.kind === 'zone' ? 'e.g. Phase 2' : 'e.g. Living Room'"
+                :placeholder="draft.kind === 'plot' ? 'e.g. Plot 4' : draft.kind === 'beacon' ? 'e.g. Beacon PL/23' : draft.kind === 'road' ? 'e.g. Old Namanga Road' : draft.kind === 'zone' ? 'e.g. Phase 2' : isHighlight ? 'e.g. Corner sofa' : 'e.g. Living Room'"
                 :maxlength="HOTSPOT_LABEL_MAX"
                 @input="updateDraft({ label: ($event.target as HTMLInputElement).value })"
               />
@@ -441,18 +453,72 @@ function setLinkStyle(style: 'interior' | undefined) {
               <p v-else class="hs-field-help">Buyers get a "Get directions" button that opens Google Maps.</p>
             </div>
 
+            <!-- Highlight: an outlined object or area that opens like a spotlight -->
+            <template v-if="isHighlight">
+              <div class="hs-field">
+                <label class="hs-field-label">What it is</label>
+                <div class="hs-seg" role="radiogroup" aria-label="What the highlight is">
+                  <button type="button" role="radio" :aria-checked="draft.kind === 'object'" :class="{ on: draft.kind === 'object' }" @click="updateDraft({ kind: 'object' })">An object</button>
+                  <button type="button" role="radio" :aria-checked="draft.kind === 'area'" :class="{ on: draft.kind === 'area' }" @click="updateDraft({ kind: 'area' })">An area</button>
+                </div>
+              </div>
+              <div class="hs-field">
+                <label class="hs-field-label">Small heading <span class="hs-optional">optional</span></label>
+                <input class="hs-input" :value="draft.tag" maxlength="30" :placeholder="draft.kind === 'area' ? 'e.g. Parking' : 'e.g. Seating'" @input="updateDraft({ tag: ($event.target as HTMLInputElement).value })" />
+                <p class="hs-field-help">Shown in capitals above the name when it opens. Empty: "{{ draft.kind === 'area' ? 'Area' : 'Highlight' }}". Visitors tap the name on the tag.</p>
+              </div>
+              <div class="hs-field">
+                <label class="hs-field-label">Outline</label>
+                <div class="hs-boundary">
+                  <span>{{ draft.points?.length || 0 }} points</span>
+                  <button class="hs-btn-trace" @click="$emit('redraw-plot')">Redraw outline</button>
+                </div>
+              </div>
+            </template>
+
             <!-- Info: description -->
             <div v-if="draft.type === 'info'" class="hs-field">
               <label class="hs-field-label">{{ draft.kind === 'plot' ? 'Notes for buyers' : 'Description' }}</label>
               <textarea
                 class="hs-input hs-input--textarea"
                 :value="draft.description"
-                :placeholder="draft.kind === 'plot' ? 'e.g. Corner plot, ready title, water & power on site' : 'Add a description…'"
+                :placeholder="draft.kind === 'plot' ? 'e.g. Corner plot, ready title, water & power on site' : isHighlight ? 'One sentence a line. Visitors read (or hear) them in turn.' : 'Add a description…'"
                 :maxlength="HOTSPOT_TEXT_MAX"
                 rows="4"
                 @input="updateDraft({ description: ($event.target as HTMLTextAreaElement).value })"
               />
             </div>
+
+            <template v-if="isHighlight">
+              <div class="hs-field">
+                <label class="hs-field-label">Key facts <span class="hs-optional">optional</span></label>
+                <div v-for="(f, i) in draft.facts ?? []" :key="i" class="hs-fact">
+                  <input class="hs-input" :value="f.label" maxlength="40" placeholder="e.g. Seats" :aria-label="`Fact ${i + 1} name`" @input="setFact(i, 'label', ($event.target as HTMLInputElement).value)" />
+                  <input class="hs-input" :value="f.value" maxlength="60" placeholder="e.g. 6 people" :aria-label="`Fact ${i + 1} value`" @input="setFact(i, 'value', ($event.target as HTMLInputElement).value)" />
+                  <button type="button" class="hs-fact__x" :aria-label="`Remove fact ${i + 1}`" @click="removeFact(i)">×</button>
+                </div>
+                <button v-if="(draft.facts?.length ?? 0) < 8" type="button" class="hs-btn-trace" @click="addFact">Add a fact</button>
+              </div>
+              <div class="hs-field">
+                <label class="hs-field-label">When it opens</label>
+                <div class="hs-seg" role="radiogroup" aria-label="When it opens">
+                  <button type="button" role="radio" :aria-checked="draft.display !== 'focus'" :class="{ on: draft.display !== 'focus' }" @click="updateDraft({ display: 'tag' })">Outline it</button>
+                  <button type="button" role="radio" :aria-checked="draft.display === 'focus'" :class="{ on: draft.display === 'focus' }" @click="updateDraft({ display: 'focus' })">Focus: dim the rest</button>
+                </div>
+              </div>
+              <label class="hs-check">
+                <input type="checkbox" :checked="draft.ask !== false" @change="updateDraft({ ask: ($event.target as HTMLInputElement).checked })" />
+                <span>"Ask about this" button (opens WhatsApp with its name)</span>
+              </label>
+              <div class="hs-field">
+                <label class="hs-field-label">Where the camera lands</label>
+                <div class="hs-boundary">
+                  <span>{{ draft.view ? 'Your saved view' : 'Centred on the outline' }}</span>
+                  <button class="hs-btn-trace" @click="$emit('use-view')">Use the current view</button>
+                  <button v-if="draft.view" class="hs-btn-trace" @click="updateDraft({ view: undefined })">Reset</button>
+                </div>
+              </div>
+            </template>
 
             <!-- Info: the look (standard pin, or an animated card) -->
             <div v-if="draft.type === 'info' && !isLand" class="hs-field">
@@ -1578,6 +1644,15 @@ function setLinkStyle(style: 'interior' | undefined) {
 .hs-card-color--custom span { text-shadow: 0 1px 2px rgba(0,0,0,0.6); pointer-events: none; }
 .hs-color-input { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; cursor: pointer; border: 0; padding: 0; }
 .hs-card-icon-colors { margin-top: 12px; }
+.hs-seg { display: flex; gap: 4px; padding: 3px; border-radius: 9px; background: rgba(255,255,255,0.06); }
+.hs-seg button { flex: 1; min-height: 40px; border: 0; border-radius: 7px; background: transparent; color: rgba(255,255,255,0.7); font: inherit; font-size: 12px; font-weight: 600; cursor: pointer; }
+.hs-seg button.on { background: rgba(255,255,255,0.92); color: #0e0f12; }
+.hs-seg button:focus-visible { outline: 2px solid #fff; outline-offset: 1px; }
+.hs-fact { display: grid; grid-template-columns: 1fr 1.3fr 36px; gap: 6px; margin-bottom: 6px; }
+.hs-fact__x { border: 1px solid rgba(255,255,255,0.14); border-radius: 7px; background: transparent; color: rgba(255,255,255,0.7); font-size: 18px; cursor: pointer; min-height: 36px; }
+.hs-fact__x:hover { color: #fff; background: rgba(255,255,255,0.08); }
+.hs-check { display: flex; gap: 10px; align-items: center; margin: 4px 0 14px; font-size: 12px; color: rgba(255,255,255,0.8); cursor: pointer; min-height: 40px; }
+.hs-check input { width: 18px; height: 18px; accent-color: #2563eb; }
 .hs-card-icon-colors .hs-card-colors { margin-top: 6px; }
 @media (prefers-reduced-motion: reduce) { .hs-card-look { transition: none; } }
 .hs-file-hidden { display: none; }

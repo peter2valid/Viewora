@@ -28,6 +28,11 @@ export function isPlot(h: Hotspot): boolean {
   return h.kind === 'plot' && Array.isArray(h.points) && h.points.length >= 3
 }
 
+/** A highlight (object / area outline): opens as a spotlight (shared/spotlight/fromHotspot.ts). */
+export function isHighlightHotspot(h: Hotspot): boolean {
+  return (h.kind === 'object' || h.kind === 'area') && Array.isArray(h.points) && h.points.length >= 3
+}
+
 export function isLandMarker(h: Hotspot): boolean {
   return h.kind === 'plot' || h.kind === 'beacon' || h.kind === 'road' || h.kind === 'zone'
 }
@@ -237,6 +242,16 @@ export function buildShapeMarker(h: Hotspot): any | null {
       zIndex: 10,
     }
   }
+  // Highlights: only drawn while editing (visitors get the spotlight's tag and outline).
+  if ((h.kind === 'object' || h.kind === 'area') && Array.isArray(h.points) && h.points.length >= 3) {
+    return {
+      id,
+      polygon: h.points.map(p => ({ yaw: p.yaw, pitch: p.pitch })),
+      svgStyle: { fill: 'rgba(255, 255, 255, 0.10)', stroke: 'rgba(255, 255, 255, 0.95)', strokeWidth: '2.5px', strokeDasharray: '7 5', strokeLinejoin: 'round', cursor: 'pointer' },
+      data: { type: 'info', hotspotId: h.id, kind: h.kind },
+      zIndex: 25,
+    }
+  }
   if (h.kind === 'road' && Array.isArray(h.points) && h.points.length >= 2) {
     const outline = buildArrowOutline(h.points, h.arrowWidth ?? 1)
     if (!outline) return null
@@ -419,9 +434,21 @@ function buildZoneEl(h: Hotspot): HTMLElement {
   return wrap
 }
 
+/** Editor: the highlight's name on a pill, to select it (visitors see the spotlight tag). */
+function buildHighlightPillEl(h: Hotspot): HTMLElement {
+  const wrap = baseWrap(h, h.kind === 'area' ? 'zone' : 'zone')
+  wrap.innerHTML = `
+    <div class="vhs-land__pill vhs-land__pill--zone">
+      <span class="vhs-land__pill-text">${esc(h.tag || h.label || 'Highlight')}</span>
+    </div>`
+  isolateCard(wrap)
+  return wrap
+}
+
 /** Element for the pin/label marker of any land hotspot. */
 export function buildLandMarkerEl(h: Hotspot, isEditing = false): HTMLElement {
   if (h.kind === 'zone') return buildZoneEl(h)
+  if (h.kind === 'object' || h.kind === 'area') return buildHighlightPillEl(h)
   if (h.kind === 'beacon') return buildBeaconEl(h)
   if (h.kind === 'road') return buildRoadEl(h)
   return buildPlotLabelEl(h, isEditing)

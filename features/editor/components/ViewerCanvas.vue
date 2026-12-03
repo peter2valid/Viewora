@@ -221,7 +221,7 @@ const props = defineProps<{
   hotspots?: Hotspot[]
   isTracing?: boolean
   tracePoints?: Array<{ yaw: number; pitch: number }>
-  traceMode?: 'surface' | 'plot' | 'zone' | 'road'
+  traceMode?: 'surface' | 'plot' | 'zone' | 'road' | 'object' | 'area'
   traceClosable?: boolean
   traceCanFinish?: boolean
   redrawingPlot?: boolean
@@ -256,6 +256,7 @@ const traceTitle = computed(() => {
   const redo = props.redrawingPlot
   if (props.traceMode === 'road') return redo ? 'Redraw road arrow' : 'Draw road arrow'
   if (props.traceMode === 'zone') return redo ? 'Redraw estate outline' : 'Draw estate / phase outline'
+  if (props.traceMode === 'object' || props.traceMode === 'area') return redo ? 'Redraw the outline' : 'Draw a highlight'
   return redo ? 'Redraw boundary' : 'Draw plot boundary'
 })
 
@@ -266,6 +267,8 @@ const traceHint = computed(() => {
     if (n === 1) return `${isTouch ? 'Tap' : 'Click'} where the arrow should point (add bends on the way)`
     return isTouch ? 'Add more points or tap Finish' : 'Add more points, press Enter, or Finish'
   }
+  const hl = props.traceMode === 'object' || props.traceMode === 'area'
+  if (n === 0 && hl) return isTouch ? 'Tap around the edge of the object, in order' : 'Click around the edge of the object, in order. Zoom in for accuracy.'
   if (n === 0) return isTouch ? 'Tap each corner of the plot, in order' : 'Click each corner of the plot, in order. Zoom in for accuracy.'
   if (n < 3) return `Add ${3 - n} more corner${3 - n === 1 ? '' : 's'} · tap a dot to remove it`
   return isTouch ? 'Tap the first corner or Finish to close' : 'Click the first corner, press Enter, or Finish'

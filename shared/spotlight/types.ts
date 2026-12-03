@@ -22,6 +22,8 @@ export interface SpotlightObject {
    * wider or taller than the screen; this turns it on for any object.
    */
   focus?: boolean
+  /** false: no "Ask about this" button (highlights drawn in the editor can turn it off). */
+  ask?: boolean
   /** No hint ring on the object (it is still opened by a tap or by zooming in on it). */
   hint?: boolean
   /** Where the hint ring sits when the owner moved it (editor), e.g. off a hotspot. Absent: at yaw / pitch. */
