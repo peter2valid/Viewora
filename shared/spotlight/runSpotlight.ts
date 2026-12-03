@@ -43,6 +43,8 @@ export interface RunOptions {
   bottomInset?: number
   /** "Ask about this" (WhatsApp to the owner). Absent: no button. */
   ask?: () => void
+  /** How long to wait for the recording's length (default VOICE_WAIT_MS; a visit waits longer). */
+  voiceWaitMs?: number
 }
 
 const SVGNS = 'http://www.w3.org/2000/svg'
@@ -198,7 +200,7 @@ function readingSeconds(obj: SpotlightObject): number {
   return Math.min(16, Math.max(3.5, words / 2.6 + 1))
 }
 
-function voiceSeconds(a: HTMLAudioElement | null): Promise<number | null> {
+function voiceSeconds(a: HTMLAudioElement | null, waitMs = VOICE_WAIT_MS): Promise<number | null> {
   if (!a) return Promise.resolve(null)
   const ok = () => Number.isFinite(a.duration) && a.duration > 0
   if (ok()) return Promise.resolve(a.duration)
@@ -209,7 +211,7 @@ function voiceSeconds(a: HTMLAudioElement | null): Promise<number | null> {
       a.removeEventListener('error', done)
       resolve(ok() ? a.duration : null)
     }
-    const t = setTimeout(done, VOICE_WAIT_MS)
+    const t = setTimeout(done, waitMs)
     a.addEventListener('loadedmetadata', done)
     a.addEventListener('error', done)
   })
@@ -345,7 +347,7 @@ export function runSpotlight(viewer: any, obj: SpotlightObject, opts: RunOptions
   try {
     anim = viewer.animate({ ...to, zoom: zoomTo, speed: cameraMoveMs({ viewer } as any, to) })
   } catch { anim = null }
-  const voiceLen = voiceSeconds(voice)
+  const voiceLen = voiceSeconds(voice, opts.voiceWaitMs)
   /** Focus mode (shared/focus): the dim painted on the sphere and the camera hold. */
   let focus: FocusSession | null = null
 

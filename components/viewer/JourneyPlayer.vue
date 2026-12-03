@@ -189,6 +189,8 @@ export interface JourneyApi {
   /** Resolves when it has closed, with how ('moved': the visitor took the camera). */
   playSpotlight?(key: string, voice: HTMLAudioElement | null, bottomInset?: number): Promise<string | undefined>
   stopSpotlight?(): void
+  /** Starts downloading a spotlight's recording ahead of playSpotlight. */
+  preloadSpotlight?(key: string): void
   /** The element the visitor drags; pressing on it pauses the visit. */
   container(): HTMLElement | null
   /**
@@ -493,6 +495,7 @@ async function exec(a: JourneyAction, stopped: () => boolean) {
       await sleep(900, stopped) // let the camera settle back before moving on
     }
   } else if ('spot' in a) {
+    props.api.preloadSpotlight?.(a.spot) // downloads while the line is said and the camera turns
     if (a.say) await say(a.say, stopped, a.audio, a.ms)
     if (stopped() || !props.api.playSpotlight) return
     caption.value = ''

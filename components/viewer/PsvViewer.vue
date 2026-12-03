@@ -2311,6 +2311,9 @@ const journeyApi: JourneyApi = {
   stopSpotlight() {
     spotlightCtl?.close()
   },
+  preloadSpotlight(key) {
+    spotlightCtl?.preload(key)
+  },
   container: () => vtContainerEl.value,
   setCover(fn) { journeyCover = fn ?? (() => 0) },
 }
@@ -2941,7 +2944,8 @@ async function initVT() {
     try {
       spotlightCtl = attachSpotlights(handle, {
         isBlocked: () => vtTransitioning.value || vtFocusing.value || stereoActive.value || gyroscopeActive.value
-          || chromeHidden.value || spotPlacing.value || journeyRunning.value || !!routeGuide.value || showVenue.value || autoplaying.value,
+          // A visit that's playing owns the view; paused or finished, a tap on an object opens it.
+          || chromeHidden.value || spotPlacing.value || (journeyRunning.value && journeyState.value === 'playing') || !!routeGuide.value || showVenue.value || autoplaying.value,
         // Autorotate would swing the camera off the object (and close it).
         onStart: () => { holdAutorotate(true); dismissHint() },
         onEnd: () => holdAutorotate(journeyOn.value && journeys.value.length > 0),

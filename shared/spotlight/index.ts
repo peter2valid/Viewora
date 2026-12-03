@@ -63,11 +63,16 @@ export interface SpotlightController {
    */
   /** Resolves once it has closed, with how (undefined: it never opened). */
   play: (key: string, opts?: SpotlightPlayOptions) => Promise<SpotlightEndReason | undefined>
+  /** Starts downloading an object's recording (a visit, a line before it opens). */
+  preload: (key: string) => void
   destroy: () => void
 }
 
 /** A hint ring's marker id (viewers ignore these in their own marker handlers). */
 export const isSpotlightMarkerId = (id: string): boolean => id.startsWith('vw-spot-')
+
+/** How long a guided visit waits for a spotlight's recording before reading it silently. */
+const VISIT_VOICE_WAIT_MS = 8000
 
 const HINT_PREFIX = 'vw-spot-'
 /** Zooming in to within this many zoom levels of an object's own zoom opens it. */
@@ -225,6 +230,8 @@ export function attachSpotlights(handle: PsvViewerHandle, host: SpotlightHost): 
   let destroyed = false
 
   const blocked = () => destroyed || !!opening || host.isBlocked()
+  /** Recordings being fetched ahead of a visit's spotlight (kept so they aren't collected). */
+  const warmed = new Map<string, HTMLAudioElement>()
 
   const warm = () => { void loadEffect() }
 
@@ -354,7 +361,10 @@ export function attachSpotlights(handle: PsvViewerHandle, host: SpotlightHost): 
         if (opening !== token || destroyed) { voice?.removeAttribute('src'); end('cancelled'); return }
         opening = null
         const ask = host.ask && (host.canAsk?.() ?? true) ? () => host.ask!(o.obj) : undefined
-        run = runSpotlight(viewer, o.obj, { voice, lite: host.lite(), onEnd: end, bottomInset: forced?.bottomInset, ask })
+        // A visit waits longer for the recording (slow mobile data): a silent
+        // spotlight there was followed by a replay with sound, which sounded
+        // like the visit repeating itself.
+        run = runSpotlight(viewer, o.obj, { voice, lite: host.lite(), onEnd: end, bottomInset: forced?.bottomInset, ask, voiceWaitMs: forced ? VISIT_VOICE_WAIT_MS : undefined })
       })
       .catch(() => {
         // The chunk didn't load (offline): nothing opened, nothing to undo.
@@ -457,6 +467,19 @@ export function attachSpotlights(handle: PsvViewerHandle, host: SpotlightHost): 
     },
     close() {
       close('scene')
+    },
+    preload(key: string) {
+      const scene = sceneId
+      void ready.then(() => {
+        if (destroyed || sceneId !== scene) return
+        const src = objects.find(p => p.obj.id === key)?.obj.voiceSrc
+        if (!src || warmed.has(src) || typeof Audio === 'undefined') return
+        const a = new Audio()
+        a.preload = 'auto'
+        a.src = src
+        warmed.set(src, a)
+        if (warmed.size > 6) { const first = warmed.keys().next().value!; warmed.get(first)?.removeAttribute('src'); warmed.delete(first) }
+      })
     },
     async play(key: string, opts?: SpotlightPlayOptions): Promise<SpotlightEndReason | undefined> {
       const scene = sceneId
