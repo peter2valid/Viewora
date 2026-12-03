@@ -166,8 +166,9 @@ import { runLine } from '~/shared/utils/lineClock'
 import { captionChunks, chunkAt } from '~/shared/utils/captionChunks'
 
 export interface JourneyApi {
-  /** Walk to a scene through the tour's links. Resolves on arrival (or when stopped). */
-  walkTo(sceneId: string, stopped: () => boolean, direct?: boolean): Promise<void>
+  /** Walk to a scene through the tour's links. Resolves on arrival (or when stopped).
+   *  `face`: arrive already facing this (the step's view), zoomed out. */
+  walkTo(sceneId: string, stopped: () => boolean, direct?: boolean, face?: { yaw: number; pitch: number } | null): Promise<void>
   /** Straight to a scene (used by Next / Back), facing `view` at its zoom (wide when none). */
   jumpTo(sceneId: string, view?: { yaw: number; pitch: number; zoom?: number }): Promise<void>
   /** Zoom back out to the normal wide view, keeping the direction. No-op when already wide. */
@@ -482,7 +483,7 @@ async function exec(a: JourneyAction, stopped: () => boolean) {
     await props.api.widen(800)
     if (stopped()) return
     await Promise.all([
-      props.api.walkTo(a.walk, stopped, a.direct),
+      props.api.walkTo(a.walk, stopped, a.direct, a.face ? { yaw: view(a.face).yaw, pitch: view(a.face).pitch } : null),
       a.say ? say(a.say, stopped) : Promise.resolve(),
     ])
     // Turn to what this step is about, then lean in when it was set zoomed.
