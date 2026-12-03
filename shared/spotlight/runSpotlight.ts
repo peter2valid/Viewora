@@ -462,14 +462,14 @@ export function runSpotlight(viewer: any, obj: SpotlightObject, opts: RunOptions
     outline.style.transform = `translate(${fmt(ox)}px, ${fmt(oy)}px)`
     const d = pathD(ox, oy)
     const len = perimeter(pts, true)
-    // A soft violet glow, not a hard line: stacked strokes, widest and
-    // faintest first, so the edge is dense in the middle and fades out (a
-    // blur's look without a filter), then a thin gradient core on top.
+    // A soft dark shadow outside the object (stacked strokes, widest and
+    // faintest first: a blur's look without a filter), then a thin white
+    // core on top. Neutral, so it reads on any wall.
     const defs = svg('defs', {})
     outline.appendChild(defs)
     const gradId = `vw-spot-grad-${obj.id}`.replace(/[^\w-]/g, '')
     const grad = svg('linearGradient', { id: gradId, gradientUnits: 'userSpaceOnUse', x1: 0, y1: 0, x2: ow, y2: oh })
-    for (const [offset, color] of [['0', '#f5f3ff'], ['0.5', '#ddd6fe'], ['1', '#c4b5fd']] as const) {
+    for (const [offset, color] of [['0', '#ffffff'], ['0.5', '#f4f4f5'], ['1', '#e4e4e7']] as const) {
       grad.appendChild(svg('stop', { offset, 'stop-color': color }))
     }
     defs.appendChild(grad)
@@ -696,7 +696,7 @@ export function runSpotlight(viewer: any, obj: SpotlightObject, opts: RunOptions
       const tClipPath = svg('path', { d: '', 'clip-rule': 'evenodd' })
       tClip.appendChild(tClipPath)
       const tGrad = svg('linearGradient', { id: `${tClipId}-g`, gradientUnits: 'userSpaceOnUse', x1: 0, y1: 0, x2: w, y2: h })
-      for (const [offset, color] of [['0', '#f5f3ff'], ['0.5', '#ddd6fe'], ['1', '#c4b5fd']] as const) tGrad.appendChild(svg('stop', { offset, 'stop-color': color }))
+      for (const [offset, color] of [['0', '#ffffff'], ['0.5', '#f4f4f5'], ['1', '#e4e4e7']] as const) tGrad.appendChild(svg('stop', { offset, 'stop-color': color }))
       tDefs.append(tClip, tGrad)
       const tAura = svg('g', { 'clip-path': `url(#${tClipId})` })
       const trackHalos = (lite ? [2, 4, 6] : [1, 2, 3, 4, 5, 6]).map(n => svg('path', { class: `vw-spot__halo vw-spot__halo--${n}`, d: '' }))
