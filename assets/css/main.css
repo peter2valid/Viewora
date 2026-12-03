@@ -4110,3 +4110,34 @@ header.nav {
 @media (prefers-reduced-motion: reduce) {
   .vhs-card *, .vhs-card *::after { transition-duration: 0s !important; transition-delay: 0s !important; animation: none !important; }
 }
+
+/* Card pictures and videos: a button that opens them full screen (mediaLightbox.ts). */
+.vhs-card__media { position: relative; display: block; padding: 0; border: 0; font: inherit; cursor: zoom-in; background-color: #eee; background-position: center; background-size: cover; background-repeat: no-repeat; }
+button.vhs-card__link.vhs-card__media { background: none; color: inherit; cursor: pointer; }
+.vhs-info__img.vhs-card__media { width: 100%; }
+.vhs-card__media:focus-visible { outline: 2px solid var(--vhs-acc, #1e88e5); outline-offset: 2px; }
+.vhs-card__play {
+  position: absolute; left: 50%; top: 50%; width: 48px; height: 48px; margin: -24px 0 0 -24px;
+  display: grid; place-items: center; border-radius: 50%; background: rgba(0, 0, 0, 0.66); color: #fff;
+}
+.vhs-card__play svg { width: 24px; height: 24px; margin-left: 3px; }
+.vhs-card__media:has(.vhs-card__play) { cursor: pointer; }
+.vhs-card--note .vhs-card__img { margin: 8px 0; aspect-ratio: 16 / 9; border-radius: 3px; width: 100%; }
+.vhs-card--tip .vhs-card__img { width: calc(100% - 16px); }
+
+.vhs-lb {
+  position: fixed; inset: 0; z-index: 2147483000; display: flex; flex-direction: column; align-items: center; justify-content: center;
+  gap: 12px; padding: 56px 16px 24px; box-sizing: border-box; background: rgba(6, 7, 9, 0.92);
+}
+.vhs-lb__stage { display: flex; align-items: center; justify-content: center; max-width: 100%; max-height: calc(100% - 40px); }
+.vhs-lb__stage img { max-width: 100%; max-height: calc(100vh - 120px); object-fit: contain; border-radius: 4px; }
+.vhs-lb__stage--video { width: min(100%, 1100px); aspect-ratio: 16 / 9; max-height: calc(100vh - 120px); }
+.vhs-lb__stage--video iframe { width: 100%; height: 100%; border: 0; border-radius: 4px; background: #000; }
+.vhs-lb__stage--err { color: rgba(255, 255, 255, 0.75); font-size: 15px; }
+.vhs-lb__cap { margin: 0; color: rgba(255, 255, 255, 0.85); font-size: 14px; font-weight: 600; text-align: center; }
+.vhs-lb__x {
+  position: absolute; top: 10px; right: 10px; width: 48px; height: 48px; display: grid; place-items: center;
+  border: 0; border-radius: 10px; background: rgba(255, 255, 255, 0.12); color: #fff; cursor: pointer; transition: background 130ms;
+}
+.vhs-lb__x:hover { background: rgba(255, 255, 255, 0.22); }
+.vhs-lb__x:focus-visible { outline: 2px solid #fff; outline-offset: 2px; }

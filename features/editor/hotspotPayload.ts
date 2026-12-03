@@ -7,6 +7,7 @@ import type { EditorHotspot } from '~/features/editor/mappers'
 import { isFloorChangeIcon } from '../../shared/utils/hotspotIcons'
 import { cleanFloorLabel } from '../../shared/utils/navGlyphs'
 import { isCardStyle } from '../../shared/utils/viewerAdapters/cardStyles'
+import { youtubeId } from '../../shared/utils/viewerAdapters/mediaLightbox'
 import type { HighlightKind, LandKind, PlotStatus, SphericalPoint } from '~/domain/hotspot'
 
 export type HotspotType = 'info' | 'scene_link' | 'url' | 'video' | 'youtube'
@@ -40,6 +41,8 @@ export type EditDraft = {
   cardStyle?: string
   /** info only: the card's accent (NAV_COLORS key); '' = blue. */
   cardColor?: string
+  /** info only: a YouTube link; '' = none. */
+  videoUrl?: string
 }
 
 // Must match the backend limits in routes/hotspots.ts — longer values were
@@ -86,6 +89,7 @@ export function draftFromHotspot(h: EditorHotspot, targetSceneId = h.targetScene
     linkStyle: h.linkStyle,
     cardStyle: h.cardStyle || '',
     cardColor: h.cardColor || '',
+    videoUrl: h.videoUrl || '',
   }
 }
 
@@ -132,6 +136,7 @@ export function buildContent(d: EditDraft): Record<string, any> {
     link_style: d.type === 'scene_link' && d.linkStyle === 'interior' ? 'interior' : undefined,
     card_style: d.type === 'info' && !d.kind && isCardStyle(d.cardStyle) ? d.cardStyle : undefined,
     card_color: d.type === 'info' && !d.kind && isCardStyle(d.cardStyle) && d.cardColor ? d.cardColor : undefined,
+    video_url: d.type === 'info' && !d.kind && youtubeId(d.videoUrl?.trim()) ? d.videoUrl!.trim() : undefined,
   }
 }
 

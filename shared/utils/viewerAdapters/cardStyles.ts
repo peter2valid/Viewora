@@ -7,6 +7,7 @@
 // as for the standard info card), and closes the same way.
 
 import { navColor } from '../navGlyphs'
+import { openMediaLightbox, youtubeId, youtubeThumb } from './mediaLightbox'
 
 export type CardStyle = 'reveal' | 'bubble' | 'note' | 'flip' | 'tip'
 
@@ -31,6 +32,7 @@ export interface CardHotspot {
   url?: string
   cardStyle?: string
   cardColor?: string
+  videoUrl?: string
 }
 
 const esc = (s: string) => s.replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]!))
@@ -49,6 +51,13 @@ export function buildCardStyleEl(h: CardHotspot): HTMLElement {
   const img = safeImg(h.imageUrl)
   const link = h.url && /^https?:\/\//i.test(h.url) ? esc(h.url) : ''
   const more = link ? `<a class="vhs-card__link" href="${link}" target="_blank" rel="noopener noreferrer">Open link</a>` : ''
+  const yt = youtubeId(h.videoUrl)
+  // A video: its YouTube still with a play button, in place of the picture.
+  const shot = yt ? safeImg(youtubeThumb(yt)) : img
+  const play = yt ? `<span class="vhs-card__play" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M8 5.5v13l11-6.5z" fill="currentColor"/></svg></span>` : ''
+  const picture = (cls = 'vhs-card__img') => shot
+    ? `<button type="button" class="${cls} vhs-card__media" style="background-image:url('${shot}')" aria-label="${yt ? `Play the video: ${title}` : `See the picture full screen: ${title}`}">${play}</button>`
+    : ''
 
   const wrap = document.createElement('div')
   wrap.className = `vhs-info vhs-card vhs-card--${style}`
@@ -65,9 +74,9 @@ export function buildCardStyleEl(h: CardHotspot): HTMLElement {
       <div class="vhs-card__box">
         <span class="vhs-card__glyph">${ICON_CAMERA}</span>
         <div class="vhs-card__body">
-          ${img ? `<div class="vhs-card__img" style="background-image:url('${img}')"></div>` : ''}
+          ${picture()}
           <p class="vhs-card__title">${title}</p>
-          ${text && !img ? `<p class="vhs-card__text">${text}</p>` : ''}
+          ${text && !shot ? `<p class="vhs-card__text">${text}</p>` : ''}
           ${more}
         </div>
       </div>`
@@ -77,6 +86,7 @@ export function buildCardStyleEl(h: CardHotspot): HTMLElement {
         <p class="vhs-card__title">${title}</p>
         <span class="vhs-card__glyph">${ICON_INFO}</span>
         ${text ? `<p class="vhs-card__text">${text}</p>` : ''}
+        ${shot ? `<button type="button" class="vhs-card__link vhs-card__media">${yt ? 'Play video' : 'See picture'}</button>` : ''}
         ${more}
       </div>`
   } else if (style === 'note') {
@@ -84,15 +94,17 @@ export function buildCardStyleEl(h: CardHotspot): HTMLElement {
       <div class="vhs-card__ring"><span class="vhs-card__dot"></span></div>
       <div class="vhs-card__box">
         <p class="vhs-card__title">${title}</p>
+        ${picture()}
         ${text ? `<p class="vhs-card__text">${text}</p>` : ''}
         ${more}
       </div>`
   } else if (style === 'flip') {
     wrap.innerHTML = `
-      <div class="vhs-card__face"${img ? ` style="background-image:url('${img}')"` : ''}>${img ? '' : `<span class="vhs-card__glyph">${ICON_INFO}</span>`}</div>
+      <div class="vhs-card__face"${shot ? ` style="background-image:url('${shot}')"` : ''}>${shot ? '' : `<span class="vhs-card__glyph">${ICON_INFO}</span>`}</div>
       <div class="vhs-card__box">
         <p class="vhs-card__title">${title}</p>
         ${text ? `<p class="vhs-card__text">${text}</p>` : ''}
+        ${shot ? `<button type="button" class="vhs-card__link vhs-card__media">${yt ? 'Play video' : 'See picture'}</button>` : ''}
         ${more}
       </div>`
   } else {
@@ -100,7 +112,7 @@ export function buildCardStyleEl(h: CardHotspot): HTMLElement {
       <div class="vhs-card__ring"><span class="vhs-card__dot">${ICON_INFO}</span></div>
       <div class="vhs-card__box">
         <p class="vhs-card__title">${title}</p>
-        ${img ? `<div class="vhs-card__img" style="background-image:url('${img}')"></div>` : ''}
+        ${picture()}
         ${text ? `<p class="vhs-card__text">${text}</p>` : ''}
         ${more}
       </div>`
@@ -114,6 +126,20 @@ export function buildCardStyleEl(h: CardHotspot): HTMLElement {
     const stop = (e: Event) => { if (wrap.classList.contains('vhs-info--active') || wrap.matches(':hover')) e.stopPropagation() }
     box.addEventListener('mousedown', stop)
     box.addEventListener('touchstart', stop, { passive: true })
+  }
+  // The picture (or video still) opens full screen. In the photo card the
+  // camera does too, once the card is open.
+  const openMedia = (e: Event) => {
+    e.stopPropagation()
+    e.preventDefault()
+    openMediaLightbox(yt ? { youtube: h.videoUrl } : { image: h.imageUrl }, h.label || 'Point of interest')
+  }
+  if (shot) {
+    wrap.querySelectorAll('.vhs-card__media').forEach(b => b.addEventListener('click', openMedia))
+    const cam = style === 'reveal' ? wrap.querySelector('.vhs-card__glyph') : null
+    cam?.addEventListener('click', (e) => {
+      if (wrap.classList.contains('vhs-info--active') || wrap.matches(':hover')) openMedia(e)
+    })
   }
   return wrap
 }

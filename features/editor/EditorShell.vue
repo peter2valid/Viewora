@@ -83,6 +83,7 @@
 
     <HotspotPanel
       :visible="editorStore.activePanel === 'hotspots' && !isPreviewMode"
+      :space-id="props.spaceId"
       :hotspots="activeSceneHotspots"
       :selected-id="editorStore.selectedHotspotId"
       :draft="editDraft"

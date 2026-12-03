@@ -47,6 +47,8 @@ export interface Hotspot {
   cardStyle?: string
   /** info only, with cardStyle: the accent (NAV_COLORS key); missing = blue. */
   cardColor?: string
+  /** info only: a YouTube link, played full screen from the card. */
+  videoUrl?: string
 }
 
 export interface HotspotCreatePayload {

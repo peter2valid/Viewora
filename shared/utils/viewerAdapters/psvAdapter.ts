@@ -17,6 +17,7 @@ import { VirtualTourPlugin } from '@photo-sphere-viewer/virtual-tour-plugin'
 import { SceneSafeTilesAdapter } from './SceneSafeTilesAdapter'
 import { tileLevelSizeScale } from './tileLevel'
 import { buildCardStyleEl, isCardStyle } from './cardStyles'
+import { openMediaLightbox, youtubeId, youtubeThumb } from './mediaLightbox'
 import { clampWide, routeZoom, wheelAmount, pinchAmount, WIDE_STEP } from './wideZoom'
 import {
   KtxEquirectangularTilesAdapter,
@@ -906,6 +907,8 @@ function buildInfoMarkerEl(hotspot: Hotspot): HTMLElement {
   const scale = Number(hotspot.scale || 1)
   const labelColor = hotspot.labelColor || '#ffffff'
   const labelFontWeight = hotspot.labelBold ? '800' : '600'
+  const stdYt = hotspot.type === 'info' ? youtubeId(hotspot.videoUrl) : null
+  const stdShot = stdYt ? esc(youtubeThumb(stdYt)) : imageUrl
 
   const typeMap: Record<string, { tag: string; color: string }> = {
     info:    { tag: 'Info',    color: INFO_RED },
@@ -943,7 +946,7 @@ function buildInfoMarkerEl(hotspot: Hotspot): HTMLElement {
     </div>
     <span class="vhs-info__hover-label" style="color:${labelColor};font-weight:${labelFontWeight};text-shadow:${labelShadow}">${label}</span>
     <div class="vhs-info__card">
-      ${imageUrl ? `<div class="vhs-info__img" style="background-image:url('${imageUrl}')"></div>` : ''}
+      ${stdShot ? `<button type="button" class="vhs-info__img vhs-card__media" style="background-image:url('${stdShot}')" aria-label="${stdYt ? 'Play the video' : 'See the picture full screen'}">${stdYt ? '<span class="vhs-card__play" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M8 5.5v13l11-6.5z" fill="currentColor"/></svg></span>' : ''}</button>` : ''}
       <div class="vhs-info__body">
         <div class="vhs-info__header">
           ${iconUrl ? `<img class="vhs-info__icon" src="${iconUrl}" alt="" />` : ''}
@@ -968,6 +971,11 @@ function buildInfoMarkerEl(hotspot: Hotspot): HTMLElement {
   // touch — so this is only needed for mouse. Without it, every mouse click on the
   // marker (trigger or card) bubbles to the root @click handler and dismisses the card.
   wrap.addEventListener('click', (e: Event) => e.stopPropagation())
+
+  wrap.querySelector('.vhs-card__media')?.addEventListener('click', (e) => {
+    e.stopPropagation()
+    openMediaLightbox(stdYt ? { youtube: hotspot.videoUrl } : { image: hotspot.imageUrl }, hotspot.label || 'Point of interest')
+  })
 
   const card = wrap.querySelector('.vhs-info__card') as HTMLElement | null
   if (card) {

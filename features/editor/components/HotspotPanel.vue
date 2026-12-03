@@ -11,6 +11,8 @@ import HotspotTypeSwitch from '~/features/editor/components/HotspotTypeSwitch.vu
 import type { UserHotspotType } from '~/features/editor/hotspotTypeSwitch'
 import { sameFamily, type HotspotStyle } from '~/features/editor/hotspotStyle'
 import { CARD_STYLES } from '~/shared/utils/viewerAdapters/cardStyles'
+import { youtubeId } from '~/shared/utils/viewerAdapters/mediaLightbox'
+import { useApiFetch } from '~/composables/useApiFetch'
 
 const props = defineProps<{
   visible: boolean
@@ -25,6 +27,8 @@ const props = defineProps<{
   /** How many hotspots in this scene the copied style fits. */
   sceneStyleCount?: number
   pastingToTour?: boolean
+  /** For uploading a picture to this tour. */
+  spaceId?: string
 }>()
 
 const emit = defineEmits<{
@@ -140,6 +144,37 @@ const iconGroups = computed(() => ICON_GROUPS.filter(g => g.key !== 'nav'))
 /** Style tab: opens on the set holding the hotspot's style. */
 const navSet = ref(navSetOf(props.draft.icon))
 watch(() => props.selectedId, () => { navSet.value = navSetOf(props.draft.icon) })
+// ── Picture upload (same presigned-PUT flow as the logo) ──
+const { apiFetch } = useApiFetch()
+const imageFileInput = ref<HTMLInputElement | null>(null)
+const imageUploading = ref(false)
+const imageError = ref('')
+const IMAGE_MAX_BYTES = 10 * 1024 * 1024
+async function onImageFile(e: Event) {
+  const input = e.target as HTMLInputElement
+  const file = input.files?.[0]
+  input.value = ''
+  imageError.value = ''
+  if (!file || !props.spaceId) return
+  if (!['image/jpeg', 'image/png', 'image/webp'].includes(file.type)) { imageError.value = 'Use a JPG, PNG or WebP picture.'; return }
+  if (file.size > IMAGE_MAX_BYTES) { imageError.value = 'That picture is over 10 MB. Use a smaller one.'; return }
+  imageUploading.value = true
+  try {
+    const { uploadUrl, publicUrl } = (await apiFetch(`/spaces/${props.spaceId}/hotspot-image-url`, {
+      method: 'POST',
+      body: { contentType: file.type, fileName: file.name },
+    })) as { uploadUrl: string; publicUrl: string }
+    const put = await fetch(uploadUrl, { method: 'PUT', body: file, headers: { 'Content-Type': file.type } })
+    if (!put.ok) throw new Error('upload')
+    updateDraft({ imageUrl: publicUrl })
+  } catch {
+    imageError.value = 'The picture could not be uploaded. Check your connection and try again.'
+  } finally {
+    imageUploading.value = false
+  }
+}
+const videoOk = computed(() => !!youtubeId(props.draft.videoUrl?.trim()))
+
 /** What the chosen card look does, and what it uses. */
 const cardHint = computed(() => {
   const cs = CARD_STYLES.find(c => c.key === props.draft?.cardStyle)
@@ -425,16 +460,38 @@ function setLinkStyle(style: 'interior' | undefined) {
               </div>
             </div>
 
-            <!-- Info: cover image -->
+            <!-- Info: a picture (uploaded or a link), and an optional YouTube video.
+                 Both open full screen when a visitor taps them on the card. -->
             <div v-if="draft.type === 'info' && !isLand" class="hs-field">
-              <label class="hs-field-label">Cover Image URL <span class="hs-optional">optional</span></label>
+              <label class="hs-field-label">Picture <span class="hs-optional">optional</span></label>
               <div v-if="draft.imageUrl" class="hs-image-preview" :style="`background-image: url('${draft.imageUrl}')`" />
+              <input ref="imageFileInput" type="file" accept="image/jpeg,image/png,image/webp" class="hs-file-hidden" @change="onImageFile" />
+              <div class="hs-image-row">
+                <button type="button" class="hs-upload-btn" :disabled="imageUploading || !spaceId" @click="imageFileInput?.click()">
+                  {{ imageUploading ? 'Uploading…' : draft.imageUrl ? 'Replace picture' : 'Upload picture' }}
+                </button>
+                <button v-if="draft.imageUrl" type="button" class="hs-link-btn" @click="updateDraft({ imageUrl: '' })">Remove</button>
+              </div>
+              <p v-if="imageError" class="hs-hint hs-hint--err" role="alert">{{ imageError }}</p>
               <input
                 class="hs-input"
                 :value="draft.imageUrl"
-                placeholder="https://…image.jpg"
+                placeholder="or paste a link: https://…image.jpg"
+                aria-label="Picture link"
                 @input="updateDraft({ imageUrl: ($event.target as HTMLInputElement).value })"
               />
+            </div>
+            <div v-if="draft.type === 'info' && !isLand" class="hs-field">
+              <label class="hs-field-label" for="hs-video-url">YouTube video <span class="hs-optional">optional</span></label>
+              <input
+                id="hs-video-url"
+                class="hs-input"
+                :value="draft.videoUrl"
+                placeholder="https://youtu.be/…"
+                @input="updateDraft({ videoUrl: ($event.target as HTMLInputElement).value })"
+              />
+              <p v-if="draft.videoUrl && !videoOk" class="hs-hint hs-hint--err">That isn't a YouTube link. Paste the link from YouTube's Share button.</p>
+              <p v-else-if="draft.videoUrl" class="hs-hint">The card shows the video's still with a play button; it plays full screen when tapped.</p>
             </div>
 
             <!-- Scene link: destination -->
@@ -1475,4 +1532,15 @@ function setLinkStyle(style: 'interior' | undefined) {
 .hs-card-color { width: 26px; height: 26px; padding: 0; border-radius: 6px; border: 1px solid rgba(255,255,255,0.25); cursor: pointer; }
 .hs-card-color--on { outline: 2px solid #fff; outline-offset: 2px; }
 @media (prefers-reduced-motion: reduce) { .hs-card-look { transition: none; } }
+.hs-file-hidden { display: none; }
+.hs-image-row { display: flex; align-items: center; gap: 12px; margin-bottom: 8px; }
+.hs-upload-btn {
+  min-height: 36px; padding: 0 14px; border-radius: 7px; border: 1px solid rgba(255,255,255,0.16);
+  background: rgba(255,255,255,0.08); color: rgba(255,255,255,0.9); font: inherit; font-size: 12px; font-weight: 600; cursor: pointer;
+}
+.hs-upload-btn:hover:not(:disabled) { background: rgba(255,255,255,0.14); }
+.hs-upload-btn:disabled { opacity: 0.5; cursor: progress; }
+.hs-upload-btn:focus-visible, .hs-link-btn:focus-visible { outline: 2px solid #fff; outline-offset: 2px; }
+.hs-link-btn { padding: 0; border: 0; background: none; color: rgba(255,255,255,0.6); font: inherit; font-size: 12px; text-decoration: underline; cursor: pointer; }
+.hs-hint--err { color: #f87171; }
 </style>
