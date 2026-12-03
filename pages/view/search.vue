@@ -316,7 +316,7 @@ useSeoMeta({
   background: var(--sheet);
   border: 1px solid var(--line);
   border-radius: var(--vo-radius-md);
-  padding: 12px 14px;
+  padding: 0 14px;
   color: var(--ink-faint);
   transition: border-color 150ms ease;
 }
@@ -333,7 +333,11 @@ useSeoMeta({
   background: none;
   color: var(--ink);
   font-family: inherit;
-  font-size: 0.92rem;
+  /* 16px: iPhones zoom the page when a smaller field is tapped. The field
+     fills the box, so the whole box takes the tap. */
+  font-size: 16px;
+  padding: 13px 0;
+  min-width: 0;
 }
 .search__box input::placeholder { color: var(--ink-faint); }
 
@@ -377,8 +381,8 @@ useSeoMeta({
 .search__pills--beds { margin-top: 14px; }
 .search__more {
   display: inline-flex; align-items: center; gap: 5px;
-  margin-top: 14px;
-  border: none; background: none; padding: 0;
+  margin-top: 2px;
+  border: none; background: none; padding: 14px 0;
   color: var(--ink-soft); font-size: 0.8rem; font-weight: 600;
   cursor: pointer;
 }
@@ -405,7 +409,8 @@ useSeoMeta({
   border: 1px solid var(--line);
   background: var(--sheet);
   color: var(--ink);
-  font-family: var(--font-mono);
+  font-family: inherit;
+  font-variant-numeric: tabular-nums;
   font-size: 0.85rem;
   /* Defends against a hard mid-character clip (what "Min price (KES)"
      did on a narrow phone width before it was shortened) — a value or

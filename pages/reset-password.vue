@@ -61,7 +61,7 @@
 
       <p class="text-center text-sm text-zinc-500">
         Remembered it?
-        <NuxtLink to="/login" class="font-medium text-zinc-900 hover:underline">Back to Login</NuxtLink>
+        <NuxtLink to="/login" class="py-3 font-medium text-zinc-900 hover:underline">Back to Login</NuxtLink>
       </p>
     </div>
   </div>

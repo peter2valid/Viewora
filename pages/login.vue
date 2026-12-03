@@ -53,7 +53,7 @@
             <div class="flex flex-col gap-1.5">
               <div class="flex justify-between items-center">
                 <label for="password" class="text-sm font-medium text-zinc-700">Password</label>
-                <NuxtLink to="/reset-password" class="text-xs font-medium text-emerald-600 hover:text-emerald-700 transition-colors">Forgot?</NuxtLink>
+                <NuxtLink to="/reset-password" class="py-3 -my-3 px-2 -mx-2 text-xs font-medium text-emerald-600 hover:text-emerald-700 transition-colors">Forgot?</NuxtLink>
               </div>
               <input 
                 id="password" 
@@ -64,11 +64,6 @@
                 required 
               />
             </div>
-          </div>
-
-          <div class="flex items-center gap-2">
-            <input type="checkbox" id="remember" class="w-4 h-4 rounded border-zinc-300 text-zinc-900 focus:ring-zinc-500" />
-            <label for="remember" class="text-sm text-zinc-500 cursor-pointer">Keep me logged in</label>
           </div>
 
           <button 
@@ -83,7 +78,7 @@
 
       <p class="text-center text-sm text-zinc-500">
         Don't have an account? 
-        <NuxtLink to="/register" class="font-medium text-zinc-900 hover:underline">Create an account</NuxtLink>
+        <NuxtLink to="/register" class="py-3 font-medium text-zinc-900 hover:underline">Create an account</NuxtLink>
       </p>
     </div>
   </div>

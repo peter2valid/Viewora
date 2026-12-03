@@ -123,9 +123,9 @@
           </div>
 
           <div class="flex items-start gap-2">
-            <input type="checkbox" id="terms" v-model="agreedToTerms" class="w-4 h-4 rounded border-zinc-300 text-zinc-900 focus:ring-zinc-500 mt-0.5" />
+            <input type="checkbox" id="terms" v-model="agreedToTerms" class="w-5 h-5 shrink-0 rounded border-zinc-300 text-zinc-900 focus:ring-zinc-500 mt-0.5" />
             <label for="terms" class="text-xs text-zinc-500 leading-normal cursor-pointer">
-              I agree to the <a href="https://viewora.software/legal/terms" target="_blank" rel="noopener" class="text-zinc-900 font-medium hover:underline">Terms of Service</a> and <a href="https://viewora.software/legal/privacy" target="_blank" rel="noopener" class="text-zinc-900 font-medium hover:underline">Privacy Policy</a>.
+              I agree to the <a href="https://viewora.software/legal/terms" target="_blank" rel="noopener" class="py-2 text-zinc-900 font-medium hover:underline">Terms of Service</a> and <a href="https://viewora.software/legal/privacy" target="_blank" rel="noopener" class="py-2 text-zinc-900 font-medium hover:underline">Privacy Policy</a>.
             </label>
           </div>
 
@@ -141,7 +141,7 @@
 
       <p class="text-center text-sm text-zinc-500">
         Already have an account? 
-        <NuxtLink to="/login" class="font-medium text-zinc-900 hover:underline">Log In</NuxtLink>
+        <NuxtLink to="/login" class="py-3 font-medium text-zinc-900 hover:underline">Log In</NuxtLink>
       </p>
     </div>
   </div>

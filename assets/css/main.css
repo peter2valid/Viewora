@@ -4171,3 +4171,12 @@ button.vhs-card__link.vhs-card__media { background: none; color: inherit; cursor
    (min-width 200px, z-index 90, bottom of the viewer) swallowed taps on
    whatever lay under it — a spotlight sheet's buttons on phones, say. */
 .psv-settings:not(.psv-settings--open) { pointer-events: none; visibility: hidden; }
+
+/* iPhones zoom the whole page when a field under 16px is tapped (login,
+   sign-up, forms), and leave it zoomed. Phones only: desktops keep their
+   compact fields. */
+@media (max-width: 767px) and (pointer: coarse) {
+  input:not([type='checkbox']):not([type='radio']):not([type='range']):not([type='color']):not([type='file']),
+  select,
+  textarea { font-size: 16px !important; }
+}
