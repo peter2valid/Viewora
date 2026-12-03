@@ -199,6 +199,9 @@
               <span class="jy-photo__thumb" :style="thumbStyle(step.scene_id)" />
               <span>{{ step.scene_id ? sceneName(step.scene_id) : 'Choose the photo for this step' }}</span>
             </button>
+            <p v-if="step.scene_id && exploreOnlyIds.has(step.scene_id)" class="jy-spotnote" role="status">
+              This photo is set to <b>Explore only</b>, so visitors won't get this step. Change it in the editor under Tour settings, "Where this scene shows".
+            </p>
           </div>
 
           <div class="jy-lines__head">
@@ -350,6 +353,7 @@
 </template>
 
 <script setup lang="ts">
+import { exploreOnlySceneIds } from '~/shared/utils/viewerOptions'
 // Guided tours ("Patient journeys" for hospitals): build a guided visit as steps ("Reception") and lines of
 // narration, and see it play in the real viewer. The walks between steps,
 // arrival direction and timing are worked out (shared/utils/journey.ts);
@@ -402,6 +406,8 @@ let nonce = 0
 const scenes = computed<any[]>(() => (tour.value?.scenes ?? []).filter((s: any) => s?.id))
 const sceneIds = computed(() => new Set(scenes.value.map(s => s.id)))
 const sceneById = computed(() => new Map(scenes.value.map(s => [s.id, s])))
+/** Photos set to Explore only (viewer_options): the tour skips steps on them. */
+const exploreOnlyIds = computed(() => exploreOnlySceneIds(tour.value, scenes.value.map(s => s.id)))
 const journey = computed<JourneyRow | null>(() => journeys.value[current.value] ?? null)
 const step = computed<JourneyDocStep | null>(() => journey.value?.steps[selected.value] ?? null)
 

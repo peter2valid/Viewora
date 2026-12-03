@@ -56,3 +56,22 @@ test('explorers get no links into guided-only scenes; other hotspots stay', asyn
   assert.deepEqual(withoutLinksInto(by, new Set(['furnace'])).a.map(h => h.id), ['2', '3'])
   assert.equal(withoutLinksInto(by, new Set()), by)
 })
+
+test('scene audience: both by default, guided or explore only, never both lists', async () => {
+  const { exploreOnlySceneIds, sceneAudience, withSceneAudience } = await import('../shared/utils/viewerOptions')
+  const ids = ['a', 'b', 'c']
+  const tour = (o: any) => ({ property_360_settings: [{ viewer_options: o }] })
+  assert.equal(sceneAudience(tour({}), ids, 'a'), 'both')
+  let o: any = withSceneAudience({}, 'a', 'explore')
+  assert.deepEqual(o.explore_only_scene_ids, ['a'])
+  assert.equal(sceneAudience(tour(o), ids, 'a'), 'explore')
+  o = withSceneAudience(o, 'a', 'guided')
+  assert.deepEqual(o.explore_only_scene_ids, [])
+  assert.deepEqual(o.guided_only_scene_ids, ['a'])
+  o = withSceneAudience({ ...o, start_scene_id: 'b' }, 'b', 'guided')
+  assert.equal(o.start_scene_id, null)               // can't open on a guided-only scene
+  o = withSceneAudience(o, 'b', 'both')
+  assert.deepEqual(o.guided_only_scene_ids, ['a'])
+  // A scene in both lists counts as guided-only; unknown ids are ignored.
+  assert.deepEqual([...exploreOnlySceneIds(tour({ guided_only_scene_ids: ['a'], explore_only_scene_ids: ['a', 'b', 'zz'] }), ids)], ['b'])
+})

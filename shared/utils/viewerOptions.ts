@@ -10,6 +10,8 @@ export interface ViewerOptions {
   start_scene_id?: string | null
   /** Scenes for guided visits only: left out when a visitor explores on their own. */
   guided_only_scene_ids?: string[]
+  /** Scenes for exploring only: guided visits leave out their steps. */
+  explore_only_scene_ids?: string[]
 }
 
 export function viewerOptionsOf(tourOrSpace: any): ViewerOptions {
@@ -53,6 +55,42 @@ export function guidedOnlySceneIds(tourOrSpace: any, sceneIds: string[]): Set<st
   const exists = new Set(sceneIds)
   const ids = new Set(list.filter(id => exists.has(id)))
   return ids.size >= exists.size ? new Set() : ids
+}
+
+/**
+ * Scenes left out of guided visits (their steps are skipped), still open to
+ * visitors exploring on their own. A scene in both lists counts as
+ * guided-only (the older setting), so it is never hidden from everyone.
+ */
+export function exploreOnlySceneIds(tourOrSpace: any, sceneIds: string[]): Set<string> {
+  const list = viewerOptionsOf(tourOrSpace).explore_only_scene_ids
+  if (!Array.isArray(list) || !list.length) return new Set()
+  const exists = new Set(sceneIds)
+  const guided = guidedOnlySceneIds(tourOrSpace, sceneIds)
+  return new Set(list.filter(id => exists.has(id) && !guided.has(id)))
+}
+
+/** Who sees a scene: everyone (the default), guided visits only, or explorers only. */
+export type SceneAudience = 'both' | 'guided' | 'explore'
+
+export function sceneAudience(tourOrSpace: any, sceneIds: string[], id: string): SceneAudience {
+  if (guidedOnlySceneIds(tourOrSpace, sceneIds).has(id)) return 'guided'
+  if (exploreOnlySceneIds(tourOrSpace, sceneIds).has(id)) return 'explore'
+  return 'both'
+}
+
+/** viewer_options with one scene's audience changed (both lists kept apart). */
+export function withSceneAudience(opts: ViewerOptions, id: string, audience: SceneAudience): ViewerOptions {
+  const guided = new Set(opts.guided_only_scene_ids ?? [])
+  const explore = new Set(opts.explore_only_scene_ids ?? [])
+  guided.delete(id)
+  explore.delete(id)
+  if (audience === 'guided') guided.add(id)
+  if (audience === 'explore') explore.add(id)
+  const next: ViewerOptions = { ...opts, guided_only_scene_ids: [...guided], explore_only_scene_ids: [...explore] }
+  // The tour can't open on a scene explorers don't see.
+  if (audience === 'guided' && opts.start_scene_id === id) next.start_scene_id = null
+  return next
 }
 
 /** Each scene's hotspots without the links into guided-only scenes (what explorers see). */

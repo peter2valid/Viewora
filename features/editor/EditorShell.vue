@@ -365,30 +365,37 @@
                   <template v-else>“{{ startSceneName }}”. Visitors see that scene first.</template>
                 </div>
                 <div class="ts-start-row">
-                  <button v-if="!activeSceneIsStart && !activeSceneGuidedOnly" type="button" class="ts-start-btn" :disabled="savingStartScene" @click="setStartScene(activeScene.id)">
+                  <button v-if="!activeSceneIsStart && activeAudience !== 'guided'" type="button" class="ts-start-btn" :disabled="savingStartScene" @click="setStartScene(activeScene.id)">
                     {{ savingStartScene ? 'Saving…' : 'Open the tour on this scene' }}
                   </button>
                   <button v-if="chosenStartSceneId" type="button" class="ts-start-btn ts-start-btn--ghost" :disabled="savingStartScene" @click="setStartScene(null)">Use the first scene</button>
                 </div>
               </div>
 
-              <!-- Who sees this scene (viewer_options.guided_only_scene_ids): everyone, or
-                   only guided visits (people at work, a process you'd rather not feature). -->
+              <!-- Where this scene shows (viewer_options.guided_only_scene_ids /
+                   explore_only_scene_ids): both (default), guided visits only (people
+                   at work, a process), or exploring only (left out of guided visits). -->
               <div v-if="activeScene && !isLocalSceneId(activeScene.id)" class="ts-section">
-                <div class="ts-field__label">Who sees this scene</div>
-                <div class="ts-seg" role="radiogroup" aria-label="Who sees this scene">
-                  <button type="button" role="radio" :aria-checked="!activeSceneGuidedOnly" :class="{ on: !activeSceneGuidedOnly }" :disabled="savingGuidedOnly" @click="setGuidedOnly(activeScene.id, false)">Everyone</button>
-                  <button type="button" role="radio" :aria-checked="activeSceneGuidedOnly" :class="{ on: activeSceneGuidedOnly }" :disabled="savingGuidedOnly || (!activeSceneGuidedOnly && guidedOnlyIds.size >= startCandidates.length - 1)" @click="setGuidedOnly(activeScene.id, true)">Guided visits only</button>
+                <div class="ts-field__label">Where this scene shows</div>
+                <div class="ts-seg ts-seg--3" role="radiogroup" aria-label="Where this scene shows">
+                  <button type="button" role="radio" :aria-checked="activeAudience === 'both'" :class="{ on: activeAudience === 'both' }" :disabled="savingGuidedOnly" @click="setAudience(activeScene.id, 'both')">Both</button>
+                  <button type="button" role="radio" :aria-checked="activeAudience === 'guided'" :class="{ on: activeAudience === 'guided' }" :disabled="savingGuidedOnly || (activeAudience !== 'guided' && guidedOnlyIds.size >= startCandidates.length - 1)" @click="setAudience(activeScene.id, 'guided')">Guided visit</button>
+                  <button type="button" role="radio" :aria-checked="activeAudience === 'explore'" :class="{ on: activeAudience === 'explore' }" :disabled="savingGuidedOnly" @click="setAudience(activeScene.id, 'explore')">Explore</button>
                 </div>
                 <div class="ts-toggle-sub ts-start-sub">
-                  <template v-if="activeSceneGuidedOnly">
+                  <template v-if="activeAudience === 'guided'">
                     Only guided visits go here. Visitors exploring on their own won't see it in the scene list, on the map or as an arrow. Add it to a guided visit in Journeys so people still see it.
                   </template>
-                  <template v-else-if="!activeSceneGuidedOnly && guidedOnlyIds.size >= startCandidates.length - 1 && startCandidates.length > 1">
-                    At least one scene has to stay open to everyone.
+                  <template v-else-if="activeAudience === 'explore'">
+                    Only visitors exploring on their own see it. Guided visits skip any step on this scene and don't walk through it.
                   </template>
-                  <template v-else>Everyone can walk here, in a guided visit or on their own.</template>
-                  <template v-if="guidedOnlyIds.size"> {{ guidedOnlyIds.size }} {{ guidedOnlyIds.size === 1 ? 'scene is' : 'scenes are' }} guided-only in this tour.</template>
+                  <template v-else-if="guidedOnlyIds.size >= startCandidates.length - 1 && startCandidates.length > 1">
+                    In guided visits and when exploring. (Guided visit is off: at least one scene has to stay open to explorers.)
+                  </template>
+                  <template v-else>In guided visits and when exploring. This is the default and suits most scenes.</template>
+                  <template v-if="guidedOnlyIds.size || exploreOnlyIds.size">
+                    This tour: {{ [guidedOnlyIds.size ? `${guidedOnlyIds.size} guided-only` : '', exploreOnlyIds.size ? `${exploreOnlyIds.size} explore-only` : ''].filter(Boolean).join(', ') }}.
+                  </template>
                 </div>
               </div>
 
@@ -709,7 +716,7 @@ import {
 import { useEditorStore } from '~/features/editor/store/useEditorStore'
 import ViewerCanvas from '~/features/editor/components/ViewerCanvas.vue'
 import TripodCoverSection from '~/features/editor/components/TripodCoverSection.vue'
-import { dockStartsOpen, guidedOnlySceneIds, startSceneId, type DockStart, viewerOptionsOf } from '~/shared/utils/viewerOptions'
+import { dockStartsOpen, exploreOnlySceneIds, guidedOnlySceneIds, sceneAudience, startSceneId, withSceneAudience, type DockStart, type SceneAudience, viewerOptionsOf } from '~/shared/utils/viewerOptions'
 import SpotlightsSection from '~/features/editor/components/SpotlightsSection.vue'
 import { useEditorSpotlights } from '~/features/editor/composables/useEditorSpotlights'
 import { resolveNadirCover, type NadirCoverSettings } from '~/shared/utils/viewerAdapters/nadirCover'
@@ -898,6 +905,7 @@ const sceneChips = computed(() => {
       warnReason,
       imageUrl: scenePreviewUrl(s),
       guidedOnly: guidedOnlyIds.value.has(s.id),
+      exploreOnly: exploreOnlyIds.value.has(s.id),
     }
   })
 })
@@ -1209,17 +1217,19 @@ const startSceneName = computed(() =>
 // ── Guided visits only (viewer_options.guided_only_scene_ids) ───────────────
 const savingGuidedOnly = ref(false)
 const guidedOnlyIds = computed(() => guidedOnlySceneIds(space.value, startCandidates.value))
-const activeSceneGuidedOnly = computed(() => !!activeScene.value && guidedOnlyIds.value.has(activeScene.value.id))
+const exploreOnlyIds = computed(() => exploreOnlySceneIds(space.value, startCandidates.value))
+const activeAudience = computed<SceneAudience>(() => activeScene.value ? sceneAudience(space.value, startCandidates.value, activeScene.value.id) : 'both')
 
-async function setGuidedOnly(id: string, on: boolean) {
-  if (savingGuidedOnly.value || guidedOnlyIds.value.has(id) === on) return
+const AUDIENCE_SAVED: Record<SceneAudience, string> = {
+  both: 'Shows in guided visits and when exploring',
+  guided: 'Guided visits only: hidden when visitors explore on their own',
+  explore: 'Explore only: guided visits skip this scene',
+}
+
+async function setAudience(id: string, audience: SceneAudience) {
+  if (savingGuidedOnly.value || sceneAudience(space.value, startCandidates.value, id) === audience) return
   const prev = viewerOptionsOf(space.value)
-  const ids = new Set(guidedOnlyIds.value)
-  if (on) ids.add(id)
-  else ids.delete(id)
-  const next: any = { ...prev, guided_only_scene_ids: [...ids] }
-  // The tour can't open on a scene explorers don't see.
-  if (on && prev.start_scene_id === id) next.start_scene_id = null
+  const next: any = withSceneAudience(prev, id, audience)
   const setLocal = (o: any) => {
     if (!space.value) return
     const s0 = space.value.property_360_settings?.[0] ?? {}
@@ -1229,7 +1239,7 @@ async function setGuidedOnly(id: string, on: boolean) {
   savingGuidedOnly.value = true
   try {
     await apiFetch(`/spaces/${props.spaceId}/settings`, { method: 'PATCH', body: { viewer_options: next } })
-    showToast(on ? 'Guided visits only: hidden when visitors explore on their own' : 'Everyone can see this scene again')
+    showToast(AUDIENCE_SAVED[audience])
   } catch (e: any) {
     setLocal(prev)
     showToast(e?.data?.statusMessage || 'Failed to save who sees this scene', 'error')
@@ -2998,6 +3008,7 @@ defineExpose({
 .ts-start-sub { margin: 4px 0 10px; line-height: 1.45; }
 .ts-start-row { display: flex; gap: 8px; }
 .ts-seg { display: grid; grid-template-columns: 1fr 1fr; gap: 2px; padding: 2px; margin: 8px 0 6px; border-radius: 9px; background: rgba(255,255,255,0.06); }
+.ts-seg--3 { grid-template-columns: 1fr 1fr 1fr; }
 .ts-seg button { height: 32px; border: 0; border-radius: 7px; background: transparent; color: rgba(255,255,255,0.55); font: inherit; font-size: 12px; font-weight: 600; cursor: pointer; transition: background 120ms ease, color 120ms ease; }
 .ts-seg button:hover:not(:disabled):not(.on) { color: rgba(255,255,255,0.85); }
 .ts-seg button.on { background: rgba(255,255,255,0.14); color: #fff; }

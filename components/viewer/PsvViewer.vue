@@ -886,7 +886,7 @@ import {
 } from '~/shared/utils/viewerAdapters/floorPlanMap'
 import { attachFloorCursor, type FloorCursorController } from '~/shared/utils/viewerAdapters/floorCursor'
 import { attachGroundArrows, type GroundArrowsController } from '~/shared/utils/viewerAdapters/groundArrows'
-import { dockStartsOpen, guidedOnlySceneIds, hasOwnStartView, startSceneId, withoutLinksInto } from '~/shared/utils/viewerOptions'
+import { dockStartsOpen, exploreOnlySceneIds, guidedOnlySceneIds, hasOwnStartView, startSceneId, withoutLinksInto } from '~/shared/utils/viewerOptions'
 import { attachSpotlights, setSpotlightUrls, spotlightWeakDevice, type SpotlightController, type SpotlightObject } from '~/shared/spotlight'
 import { SPOT_TEXT } from '~/shared/spotlight/strings'
 import { resolveNadirCover } from '~/shared/utils/viewerAdapters/nadirCover'
@@ -1129,7 +1129,7 @@ function walkTo(targetId: string, clickedYaw?: number | null, afterId?: string |
   const route = planWalk({
     scenes: tourScenes.value as any[],
     plans: ((props.tour as any)?.floor_plans ?? []) as any[],
-    linksByScene: (journeyRunning.value ? buildAllHotspots() : explorerHotspots()) as any,
+    linksByScene: (journeyRunning.value ? withoutLinksInto(buildAllHotspots(), exploreOnly.value) : explorerHotspots()) as any,
   }, vtActiveNodeId.value, targetId, clickedYaw, afterId)
   const raw = tourScenes.value.find((x: any) => x.id === targetId)
   // A direction the owner set for this scene ("Start facing here") wins on every
@@ -1299,6 +1299,12 @@ const guidedOnly = computed(() => props.journeyPreview
   ? new Set<string>()
   : guidedOnlySceneIds(props.tour, tourScenes.value.map((s: any) => s.id)))
 const exploreScenes = computed<any[]>(() => tourScenes.value.filter((s: any) => !guidedOnly.value.has(s.id)))
+// Explore-only scenes: guided visits (and area guides) skip their steps and
+// don't walk through them. The editor's preview plays every step.
+const exploreOnly = computed(() => props.journeyPreview
+  ? new Set<string>()
+  : exploreOnlySceneIds(props.tour, tourScenes.value.map((s: any) => s.id)))
+const visitScenes = computed<any[]>(() => tourScenes.value.filter((s: any) => !exploreOnly.value.has(s.id)))
 /** Hotspots as explorers see them: no links into guided-only scenes. */
 function explorerHotspots(): Record<string, Hotspot[]> {
   return withoutLinksInto(buildAllHotspots(), guidedOnly.value)
@@ -1963,7 +1969,7 @@ function endRouteGuide() {
 // ── Journeys: guided visits that play themselves (shared/utils/journey.ts) ──
 // Only tours that carry published journeys get any of this; for every other
 // tour `journeys` is empty and nothing below runs.
-const journeys = computed(() => tourJourneys(props.tour, new Set(tourScenes.value.map((s: any) => s.id))))
+const journeys = computed(() => tourJourneys(props.tour, new Set(visitScenes.value.map((s: any) => s.id))))
 const journeyOn = ref(true)
 const journeyState = ref(props.journeyPreview ? 'idle' : 'intro')
 const journeyRunning = computed(() => journeys.value.length > 0 && journeyOn.value && journeyState.value !== 'intro' && journeyState.value !== 'idle')
@@ -2020,7 +2026,7 @@ function leaveGuidedOnlyScene() {
 // ── Areas (left list) and directions ──
 // Every photo the published visits use, listed once however many steps use
 // it; choosing one plays all that's said there (tourAreas in journey.ts).
-const areas = computed<TourArea[]>(() => (props.journeyPreview ? [] : tourAreas(props.tour, tourScenes.value)))
+const areas = computed<TourArea[]>(() => (props.journeyPreview ? [] : tourAreas(props.tour, visitScenes.value)))
 /**
  * "Explore on my own" on a hospital tour: the usual tour (the dock at the
  * bottom, the floor arrows) instead of the list of areas. The Guided Tour
