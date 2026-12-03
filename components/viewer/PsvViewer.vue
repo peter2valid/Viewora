@@ -2306,13 +2306,13 @@ const journeyApi: JourneyApi = {
   hidePin() {
     try { vtHandle.value?.markers?.removeMarker(JOURNEY_PIN_ID) } catch { /* not shown */ }
   },
-  async playSpotlight(key, voice, bottomInset) {
+  async playSpotlight(key, voice, bottomInset, text) {
     const ctl = spotlightCtl
     if (!ctl) return undefined
     await waitFor(() => !vtTransitioning.value, 4000)
     if (vtFocusing.value && vtHandle.value) dismissInfoCard(vtHandle.value)
     if (vtActiveNodeId.value) ctl.setScene(vtActiveNodeId.value)
-    return ctl.play(key, { voice, bottomInset })
+    return ctl.play(key, { voice, bottomInset, ...text })
   },
   stopSpotlight() {
     spotlightCtl?.close()

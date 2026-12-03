@@ -59,7 +59,7 @@
     <!-- Playing / paused / finished: a slim strip across the bottom, edge to edge.
          Laptop: one row (controls | title + caption | CC, sound, close).
          Phone: title, caption, then the controls. Bars along the top, one per step. -->
-    <div v-else class="jp-story" :class="{ 'jp-story--spot': spotOn, 'jp-story--done': state === 'done' }">
+    <div v-else class="jp-story" :class="{ 'jp-story--spot': spotOn && !spotHanded, 'jp-story--done': state === 'done' }">
       <div ref="barEl" class="jp-story__body">
         <div class="jp-bars" role="group" aria-label="Steps">
           <button
@@ -79,7 +79,7 @@
           <div class="jp-story__text">
             <p class="jp-story__head">
               <span class="jp-story__eyebrow">{{ stepLabel }}</span>
-              <span class="jp-story__title">{{ kind === 'area' || (state === 'done' && stopAfter === null) ? journey.title : journey.chapters[chapter]?.title }}</span>
+              <span class="jp-story__title">{{ spotTitle || (kind === 'area' || (state === 'done' && stopAfter === null) ? journey.title : journey.chapters[chapter]?.title) }}</span>
             </p>
             <!-- Lyrics-style: the piece being said is bright, the next one dim under
                  it; when it's said it slides up and away. Two lines tall, however
@@ -187,7 +187,7 @@ export interface JourneyApi {
    */
   /** bottomInset: px of the view the visit's bar covers (the spotlight keeps clear of it). */
   /** Resolves when it has closed, with how ('moved': the visitor took the camera). */
-  playSpotlight?(key: string, voice: HTMLAudioElement | null, bottomInset?: number): Promise<string | undefined>
+  playSpotlight?(key: string, voice: HTMLAudioElement | null, bottomInset?: number, text?: SpotlightTextHooks): Promise<string | undefined>
   stopSpotlight?(): void
   /** Starts downloading a spotlight's recording ahead of playSpotlight. */
   preloadSpotlight?(key: string): void
@@ -198,6 +198,16 @@ export interface JourneyApi {
    * the camera turns (views are framed in the part above it). null: none.
    */
   setCover?(fn: (() => number) | null): void
+}
+
+/**
+ * Phones: the spotlight hands its words to the visit's bar instead of opening
+ * its own sheet over the view. onText: they start; onProgress: how far the
+ * typing has got (used when there's no recording to follow).
+ */
+export interface SpotlightTextHooks {
+  onText(obj: { title: string; label: string; lines: string[] }): void
+  onProgress(frac: number): void
 }
 
 /**
@@ -240,6 +250,11 @@ const muted = ref(false)
 const pausedByUser = ref(false)
 /** A spotlight is playing as part of the visit: the bar folds down to its controls. */
 const spotOn = ref(false)
+/** Phones: the spotlight's words play in this bar (its title and lines), not in a sheet of its own. */
+const spotHanded = ref(false)
+const spotTitle = ref('')
+/** The spotlight's own sheet is for wider screens; under this the bar has the words (runSpotlight's SHEET_MAX_W). */
+const HAND_OVER_W = 640
 const barEl = ref<HTMLElement | null>(null)
 /** How much of the view's bottom the bar covers, plus a little air (read once, before the effect). */
 function barInset(): number {
@@ -500,20 +515,42 @@ async function exec(a: JourneyAction, stopped: () => boolean) {
     if (stopped() || !props.api.playSpotlight) return
     caption.value = ''
     lineFrac.value = 0
-    // The bar folds to its controls (the spotlight's own panel has the words),
-    // and the spotlight is told how much of the view the bar still covers.
+    // Wider screens: the bar folds to its controls (the spotlight's own panel
+    // has the words). Phones: the words play here instead, as captions under
+    // the object's title, so nothing covers the view above the bar.
+    // Either way the spotlight is told how much of the view the bar covers.
+    const view = props.api.container()
+    spotHanded.value = !!view && view.clientWidth > 0 && view.clientWidth < HAND_OVER_W
     spotOn.value = true
     await nextTick()
     const inset = barInset()
     // Its recording plays through the visit's own element (sound is allowed on
     // it), so the segment fills from that clip as the spotlight reads.
     const el = clip
-    const tick = () => { if (el && el.duration > 0 && !stopped()) lineFrac.value = Math.min(1, el.currentTime / el.duration) }
+    const voiced = () => !!el && el.duration > 0
+    const tick = () => { if (voiced() && !stopped()) lineFrac.value = Math.min(1, el!.currentTime / el!.duration) }
     el?.addEventListener('timeupdate', tick)
     if (el) el.muted = muted.value
+    const text: SpotlightTextHooks | undefined = spotHanded.value
+      ? {
+          onText: (o) => {
+            if (stopped()) return
+            spotTitle.value = o.title
+            caption.value = o.lines.join(' ') || o.title
+            lineFrac.value = 0
+          },
+          onProgress: (f) => { if (!voiced() && !stopped()) lineFrac.value = f },
+        }
+      : undefined
     let why: string | undefined
-    try { why = await props.api.playSpotlight(a.spot, el, inset) }
-    finally { el?.removeEventListener('timeupdate', tick); spotOn.value = false }
+    try { why = await props.api.playSpotlight(a.spot, el, inset, text) }
+    finally {
+      el?.removeEventListener('timeupdate', tick)
+      spotOn.value = false
+      spotHanded.value = false
+      spotTitle.value = ''
+      caption.value = ''
+    }
     // Dragged the view away: the visitor is looking around, so the visit waits
     // (the spotlight plays again on Resume).
     if (why === 'moved' && !stopped()) { pause(true); return }

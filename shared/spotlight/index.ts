@@ -45,6 +45,9 @@ export interface SpotlightPlayOptions {
   voice?: HTMLAudioElement | null
   /** Pixels covered at the bottom by the visit's bar: framed above it, panel kept clear. */
   bottomInset?: number
+  /** Phones: the visit's bar shows the words instead of a sheet (see RunOptions). */
+  onText?: (obj: SpotlightObject) => void
+  onProgress?: (frac: number) => void
 }
 
 export interface SpotlightController {
@@ -334,7 +337,7 @@ export function attachSpotlights(handle: PsvViewerHandle, host: SpotlightHost): 
    * whatever the tour is doing, with its own audio element. done() runs once
    * it has closed, however that happened.
    */
-  function trigger(o: Prepared, forced?: { voice: HTMLAudioElement | null; done: (reason: SpotlightEndReason) => void; bottomInset?: number }) {
+  function trigger(o: Prepared, forced?: { voice: HTMLAudioElement | null; done: (reason: SpotlightEndReason) => void } & Omit<SpotlightPlayOptions, 'voice'>) {
     if (run || (forced ? destroyed || !!opening : blocked())) { forced?.done('cancelled'); return }
     const token = {}
     opening = token
@@ -364,7 +367,7 @@ export function attachSpotlights(handle: PsvViewerHandle, host: SpotlightHost): 
         // A visit waits longer for the recording (slow mobile data): a silent
         // spotlight there was followed by a replay with sound, which sounded
         // like the visit repeating itself.
-        run = runSpotlight(viewer, o.obj, { voice, lite: host.lite(), onEnd: end, bottomInset: forced?.bottomInset, ask, voiceWaitMs: forced ? VISIT_VOICE_WAIT_MS : undefined })
+        run = runSpotlight(viewer, o.obj, { voice, lite: host.lite(), onEnd: end, bottomInset: forced?.bottomInset, ask, voiceWaitMs: forced ? VISIT_VOICE_WAIT_MS : undefined, onText: forced?.onText, onProgress: forced?.onProgress })
       })
       .catch(() => {
         // The chunk didn't load (offline): nothing opened, nothing to undo.
@@ -488,7 +491,7 @@ export function attachSpotlights(handle: PsvViewerHandle, host: SpotlightHost): 
       const o = objects.find(p => p.obj.id === key)
       if (!o) return undefined
       if (run || opening) close('scene')
-      return new Promise<SpotlightEndReason>(resolve => trigger(o, { voice: opts?.voice ?? null, done: resolve, bottomInset: opts?.bottomInset }))
+      return new Promise<SpotlightEndReason>(resolve => trigger(o, { ...opts, voice: opts?.voice ?? null, done: resolve }))
     },
     destroy() {
       if (destroyed) return

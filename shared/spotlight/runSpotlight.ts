@@ -45,6 +45,13 @@ export interface RunOptions {
   ask?: () => void
   /** How long to wait for the recording's length (default VOICE_WAIT_MS; a visit waits longer). */
   voiceWaitMs?: number
+  /**
+   * A guided visit on a phone shows the words in its own bar: given this, a
+   * phone gets no sheet. onText gets the object when its words start, then
+   * onProgress how far they have got (0-1, the typing clock).
+   */
+  onText?: (obj: SpotlightObject) => void
+  onProgress?: (frac: number) => void
 }
 
 const SVGNS = 'http://www.w3.org/2000/svg'
@@ -332,11 +339,13 @@ export function runSpotlight(viewer: any, obj: SpotlightObject, opts: RunOptions
   const w0: number = size0?.width || container.clientWidth || 0
   const h0: number = size0?.height || container.clientHeight || 0
   const sheet0 = w0 > 0 && w0 < SHEET_MAX_W
+  // The visit's bar has the words (phones): no sheet, no strip, no label.
+  const external = sheet0 && !!opts.onText
   // Too wide for the phone's view: the sheet shows the whole object in a strip.
-  const stripSrc: string = sheet0 && overflowsWidth(viewer, obj, w0, h0) ? (viewer.config?.panorama?.baseUrl || '') : ''
+  const stripSrc: string = sheet0 && !external && overflowsWidth(viewer, obj, w0, h0) ? (viewer.config?.panorama?.baseUrl || '') : ''
   const overview: OverviewFrame | null = stripSrc ? overviewFrame(obj.polygon, obj.yaw) : null
   const stripHeight = (sheetW: number) => (overview ? Math.round((sheetW - STRIP_INNER) / overview.aspect) : 0)
-  const frameInset = sheet0
+  const frameInset = sheet0 && !external
     ? inset + SHEET_GAP + Math.min(Math.round(h0 * SHEET_MAX_SHARE), panelHeight(obj, sheetWidth(w0), !!opts.ask, stripHeight(sheetWidth(w0)))) + 8
     : inset
   const zoomTo = fitZoom(viewer, obj, frameInset, sheet0)
@@ -440,7 +449,7 @@ export function runSpotlight(viewer: any, obj: SpotlightObject, opts: RunOptions
       root.style.setProperty('--vw-spot-ink', look.color)
     }
     small = w < SHEET_MAX_W
-    const useSheet = small
+    const useSheet = small && !external
     // Phones: the sheet follows the line being read, like lyrics, until the
     // visitor scrolls it themselves; a fade at its foot while there's more.
     let sheetPanel: HTMLElement | null = null
@@ -666,7 +675,7 @@ export function runSpotlight(viewer: any, obj: SpotlightObject, opts: RunOptions
     wrapEl.style.transform = `translate(${fmt(px)}px, ${fmt(py)}px)`
     // Focused, the dim is painted on the sphere (it follows the view); the
     // screen one would only be right until the first drag.
-    root.append(...(focus ? [] : [dim]), outline, ...(leader ? [leader] : []), wrapEl)
+    root.append(...(focus ? [] : [dim]), outline, ...(leader ? [leader] : []), ...(external ? [] : [wrapEl]))
     /** What steps aside when it folds: the panel and its leader. */
     const aside: Element[] = leader ? [panel, leader] : [panel]
 
@@ -693,6 +702,7 @@ export function runSpotlight(viewer: any, obj: SpotlightObject, opts: RunOptions
       more.className = 'vw-spot__pill-more'
       more.textContent = SPOT_TEXT.read
       pill.append(more)
+      if (external) pill.hidden = true // the words stay in the visit's bar
       pill.setAttribute('aria-label', SPOT_TEXT.showDescription(obj.title))
       for (const t of ['pointerdown', 'mousedown', 'touchstart', 'wheel']) on(pill, t, (e: Event) => e.stopPropagation(), t === 'touchstart' || t === 'wheel' ? { passive: true } : undefined)
       on(pill, 'click', (e: Event) => { e.stopPropagation(); fold?.(false) })
@@ -816,6 +826,7 @@ export function runSpotlight(viewer: any, obj: SpotlightObject, opts: RunOptions
       const c = Math.floor(n * 100) / 100
       if (c === shown) return
       shown = c
+      if (external) opts.onProgress?.(weight > 0 ? Math.min(1, n / weight) : 1)
       const tc = Math.min(obj.title.length, Math.floor(Math.min(n, titleW) * 3))
       if (title.node.data.length !== tc) title.node.data = obj.title.slice(0, tc)
       let rest = Math.max(0, Math.floor(n - titleW))
@@ -863,6 +874,7 @@ export function runSpotlight(viewer: any, obj: SpotlightObject, opts: RunOptions
       // The glide starts with the text and the voice: it shows the object
       // end to end while it's being described.
       if (live) startGlide(totalS)
+      if (external) opts.onText?.(obj)
       if (reduce) {
         // No tracing, no typing: it's simply there, with the voice.
         gsap.set(leader ? [dim, corners, leader] : [dim, corners], { opacity: 1 })
