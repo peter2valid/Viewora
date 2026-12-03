@@ -122,7 +122,7 @@ defineEmits<{
 .hsm-btn--bottom { margin-top: calc(-19px + var(--hsm-vert, 58px)); }
 /* Left side, above and below the centre line, mirroring Edit on the right. */
 .hsm-btn--copy   { margin-left: calc(-19px - var(--hsm-right, 58px)); margin-top: -42px; }
-.hsm-btn--paste  { margin-left: calc(-19px - var(--hsm-right, 58px)); margin-top: 4px; color: #4f46e5; }
+.hsm-btn--paste  { margin-left: calc(-19px - var(--hsm-right, 58px)); margin-top: 4px; color: #1d4ed8; }
 
 /* Name on hover, to the left (the icons alone aren't obvious). */
 .hsm-tip {
@@ -132,7 +132,7 @@ defineEmits<{
   opacity: 0; transition: opacity 120ms ease;
 }
 .hsm-btn:hover .hsm-tip, .hsm-btn:focus-visible .hsm-tip { opacity: 1; }
-.hsm-btn:focus-visible { outline: 2px solid #4f46e5; outline-offset: 2px; }
+.hsm-btn:focus-visible { outline: 2px solid #1d4ed8; outline-offset: 2px; }
 
 /* ── Button pop-in animation ─────────────────────────────── */
 .hsm-btn--top    { animation: btn-pop 210ms cubic-bezier(0.34, 1.56, 0.64, 1) 0ms   forwards; }

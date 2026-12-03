@@ -230,7 +230,7 @@ div.rp-stage {
 }
 .rp-btn--ghost:hover { background: rgba(255,255,255,0.11); }
 .rp-btn--primary {
-  background: #4f46e5;
+  background: #1d4ed8;
   color: #fff;
 }
 .rp-btn--primary:hover { background: #5b52f0; }

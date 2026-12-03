@@ -1175,7 +1175,7 @@ defineExpose({ refreshSettings, toggleViewerSettings, toggleViewerAutorotate, to
   position: absolute;
   inset: -7px;
   border-radius: 50%;
-  border: 2px solid rgba(99, 102, 241, 0.55);
+  border: 2px solid rgba(59,130,246,0.55);
   animation: psv-hs-pulse 2.2s ease-out infinite;
   pointer-events: none;
 }

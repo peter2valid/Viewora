@@ -110,7 +110,7 @@ function stepRoom(dir: 1 | -1) {
   outline: none;
   border-radius: 12px;
 }
-.qe-room-carousel:focus-visible { box-shadow: 0 0 0 2px rgba(129,140,248,0.6); }
+.qe-room-carousel:focus-visible { box-shadow: 0 0 0 2px rgba(96,165,250,0.6); }
 .qe-room-stage {
   position: relative;
 }

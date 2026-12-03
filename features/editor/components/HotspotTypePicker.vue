@@ -210,7 +210,7 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKeydown))
   align-items: center;
   justify-content: center;
 }
-.tp-icon-wrap--move  { background: rgba(99, 102, 241, 0.15); color: #818cf8; }
+.tp-icon-wrap--move  { background: rgba(59,130,246,0.15); color: #60a5fa; }
 .tp-icon-wrap--info  { background: rgba(59, 130, 246, 0.15); color: #60a5fa; }
 .tp-icon-wrap--media { background: rgba(239, 68, 68, 0.15);  color: #f87171; }
 .tp-icon-wrap--link  { background: rgba(16, 185, 129, 0.15); color: #34d399; }

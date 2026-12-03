@@ -2816,9 +2816,9 @@ header.nav {
 }
 
 .tours-live-btn {
-  background: #6366f1;
+  background: #18181b;
   color: white;
-  border-color: #6366f1;
+  border-color: #18181b;
   font-size: 0.875rem;
   padding: 0.5rem 1rem;
   font-weight: 600;
@@ -2828,8 +2828,8 @@ header.nav {
   align-items: center;
 }
 .tours-live-btn:hover {
-  background: #4f46e5;
-  border-color: #4f46e5;
+  background: #27272a;
+  border-color: #27272a;
   color: white;
   transform: translateY(-1px);
 }
@@ -3037,7 +3037,7 @@ header.nav {
 }
 
 .tour-add-icon-wrapper--purple {
-  background: #8b5cf6;
+  background: #3f3f46;
 }
 
 .tour-add-text {
@@ -3731,7 +3731,7 @@ header.nav {
   position: absolute;
   inset: -10px;
   border-radius: 50%;
-  border: 2px solid var(--vhs-color, #6366f1);
+  border: 2px solid var(--vhs-color, #ffffff);
   opacity: 0.6;
   animation: vhs-info-ring 2.5s ease-out infinite;
   pointer-events: none;
@@ -3767,13 +3767,13 @@ header.nav {
   width: 22px;
   height: 22px;
   border-radius: 50%;
-  box-shadow: 0 0 12px var(--vhs-color, #6366f1), 0 2px 6px rgba(0,0,0,0.5);
+  box-shadow: 0 0 12px var(--vhs-color, #ffffff), 0 2px 6px rgba(0,0,0,0.5);
   border: 3px solid rgba(255,255,255,0.97);
   background-clip: padding-box;
   transition: transform 0.2s ease, box-shadow 0.2s ease;
 }
 .vhs-info--active .vhs-info__pin-dot {
-  box-shadow: 0 0 20px var(--vhs-color, #6366f1), 0 2px 8px rgba(0,0,0,0.6);
+  box-shadow: 0 0 20px var(--vhs-color, #ffffff), 0 2px 8px rgba(0,0,0,0.6);
 }
 
 /* Card: positioned above the pin, hidden until .vhs-info--active */

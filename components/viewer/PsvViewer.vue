@@ -4793,7 +4793,7 @@ watch(() => vtTransitioning.value, (loading) => {
 
 /* ── Plain-DOM hotspot styles ───────────────────────────── */
 
-/* ── NAV hotspot: indigo circle + pulse ring + label ──── */
+/* ── NAV hotspot: dark circle + pulse ring + label ──── */
 :global(.vhs-nav) {
   position: relative;
   width: 52px;
@@ -4867,7 +4867,7 @@ watch(() => vtTransitioning.value, (loading) => {
   width: 52px;
   height: 52px;
   border-radius: 50%;
-  border: 2px solid rgba(99, 102, 241, 0.75);
+  border: 2px solid rgba(255, 255, 255, 0.7);
   animation: vhs-nav-pulse 2s ease-out infinite;
   pointer-events: none;
 }
@@ -4887,11 +4887,12 @@ watch(() => vtTransitioning.value, (loading) => {
   width: 48px;
   height: 48px;
   border-radius: 50%;
-  background: linear-gradient(135deg, #6366f1, #8b5cf6);
+  background: rgba(17, 19, 24, 0.86);
+  border: 2px solid rgba(255, 255, 255, 0.9);
   display: flex;
   align-items: center;
   justify-content: center;
-  box-shadow: 0 4px 24px rgba(99, 102, 241, 0.65), inset 0 1px 0 rgba(255,255,255,0.25);
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.35);
 }
 :global(.vhs-nav__arrow svg) { width: 22px; height: 22px; }
 
@@ -4942,7 +4943,7 @@ watch(() => vtTransitioning.value, (loading) => {
   position: absolute;
   inset: -10px;
   border-radius: 50%;
-  border: 2px solid var(--vhs-color, #6366f1);
+  border: 2px solid var(--vhs-color, #ffffff);
   opacity: 0.6;
   animation: vhs-info-ring 2.5s ease-out infinite;
   pointer-events: none;
@@ -4967,13 +4968,13 @@ watch(() => vtTransitioning.value, (loading) => {
   width: 22px;
   height: 22px;
   border-radius: 50%;
-  box-shadow: 0 0 12px var(--vhs-color, #6366f1), 0 2px 6px rgba(0,0,0,0.5);
+  box-shadow: 0 0 12px var(--vhs-color, #ffffff), 0 2px 6px rgba(0,0,0,0.5);
   border: 3px solid rgba(255,255,255,0.97);
   background-clip: padding-box;
   transition: transform 0.2s ease, box-shadow 0.2s ease;
 }
 :global(.vhs-info--active .vhs-info__pin-dot) {
-  box-shadow: 0 0 20px var(--vhs-color, #6366f1), 0 2px 8px rgba(0,0,0,0.6);
+  box-shadow: 0 0 20px var(--vhs-color, #ffffff), 0 2px 8px rgba(0,0,0,0.6);
 }
 
 /* Card hidden by default — floats above the pin, slides in on .vhs-info--active */

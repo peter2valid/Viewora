@@ -3177,7 +3177,7 @@ defineExpose({
 .ts-seg button:hover:not(:disabled):not(.on) { color: rgba(255,255,255,0.85); }
 .ts-seg button.on { background: rgba(255,255,255,0.14); color: #fff; }
 .ts-seg button:disabled:not(.on) { opacity: 0.4; cursor: default; }
-.ts-seg button:focus-visible { outline: 2px solid #818cf8; outline-offset: 1px; }
+.ts-seg button:focus-visible { outline: 2px solid #60a5fa; outline-offset: 1px; }
 .ts-start-btn { height: 32px; padding: 0 14px; border-radius: 8px; border: 1px solid rgba(34,197,94,0.5); background: rgba(34,197,94,0.14); color: #86efac; font-size: 12px; font-weight: 700; cursor: pointer; }
 .ts-start-btn:hover:not(:disabled) { background: rgba(34,197,94,0.24); }
 .ts-start-btn:disabled { opacity: 0.5; cursor: default; }
