@@ -3,8 +3,9 @@
 // Copyright 2016 Google Inc., Apache License 2.0). The CSS is in
 // assets/css/main.css under "Hotspot card styles".
 //
-// Each opens on hover (mouse) and on tap (the viewer adds .vhs-info--active,
-// as for the standard info card), and closes the same way.
+// Each opens on a click or tap and stays open, like the standard info card
+// (the viewer adds .vhs-info--active); a click anywhere else closes it. A mouse
+// over a closed one only lifts it a little, so it reads as clickable.
 
 import { navColor } from '../navGlyphs'
 import { openMediaLightbox, youtubeId, youtubeThumb } from './mediaLightbox'
@@ -36,6 +37,10 @@ export interface CardHotspot {
   videoUrl?: string
   /** An icon from the picker; drawn in place of the look's own camera / "i". */
   icon?: string | null
+  /** Size, as the standard pin's (1 = normal). */
+  scale?: number
+  /** Editor: drawn open while it's being edited. */
+  previewOpen?: boolean
 }
 
 const esc = (s: string) => s.replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]!))
@@ -71,6 +76,12 @@ export function buildCardStyleEl(h: CardHotspot): HTMLElement {
   wrap.setAttribute('data-vhs-type', h.type)
   wrap.setAttribute('data-vhs-id', h.id)
   if (link) wrap.setAttribute('data-vhs-url', link)
+  const scale = Math.min(3, Math.max(0.4, Number(h.scale) || 1))
+  if (scale !== 1) {
+    wrap.style.transform = `scale(${scale})`
+    wrap.style.transformOrigin = 'center center'
+  }
+  if (h.previewOpen) wrap.classList.add('vhs-info--active')
   wrap.style.setProperty('--vhs-acc', c.fill)
   wrap.style.setProperty('--vhs-acc-ink', c.ink)
   wrap.setAttribute('role', 'button')
@@ -130,7 +141,7 @@ export function buildCardStyleEl(h: CardHotspot): HTMLElement {
   wrap.addEventListener('click', (e: Event) => e.stopPropagation())
   const box = wrap.querySelector('.vhs-card__box') as HTMLElement | null
   if (box) {
-    const stop = (e: Event) => { if (wrap.classList.contains('vhs-info--active') || wrap.matches(':hover')) e.stopPropagation() }
+    const stop = (e: Event) => { if (wrap.classList.contains('vhs-info--active')) e.stopPropagation() }
     box.addEventListener('mousedown', stop)
     box.addEventListener('touchstart', stop, { passive: true })
   }
@@ -145,7 +156,7 @@ export function buildCardStyleEl(h: CardHotspot): HTMLElement {
     wrap.querySelectorAll('.vhs-card__media').forEach(b => b.addEventListener('click', openMedia))
     const cam = style === 'reveal' ? wrap.querySelector('.vhs-card__glyph') : null
     cam?.addEventListener('click', (e) => {
-      if (wrap.classList.contains('vhs-info--active') || wrap.matches(':hover')) openMedia(e)
+      if (wrap.classList.contains('vhs-info--active')) openMedia(e)
     })
   }
   return wrap

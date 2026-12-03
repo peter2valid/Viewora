@@ -175,6 +175,20 @@ async function onImageFile(e: Event) {
 }
 const videoOk = computed(() => !!youtubeId(props.draft.videoUrl?.trim()))
 
+/** A small drawing of each look for its picker button (static SVG, in the card colour). */
+function lookPic(key: string): string {
+  const a = NAV_COLORS.find(c => c.key === (props.draft.cardColor || 'blue'))?.fill ?? '#1e88e5'
+  const svg = (body: string) => `<svg viewBox="0 0 48 32" width="48" height="32">${body}</svg>`
+  switch (key) {
+    case 'reveal': return svg(`<rect x="12" y="2" width="24" height="28" rx="2" fill="#fff"/><rect x="12" y="2" width="24" height="9" rx="2" fill="${a}"/><rect x="15" y="13" width="18" height="10" fill="#9aa3ad"/><rect x="17" y="25" width="14" height="2" fill="#555"/>`)
+    case 'bubble': return svg(`<circle cx="24" cy="13" r="11" fill="#fff"/><path d="M20 22 24 29 28 22Z" fill="#fff"/><rect x="17" y="12" width="14" height="2.4" rx="1" fill="#333"/>`)
+    case 'note': return svg(`<rect x="8" y="1" width="32" height="15" fill="#333"/><rect x="11" y="5" width="22" height="2" fill="#ddd"/><rect x="11" y="9" width="16" height="2" fill="#ddd"/><circle cx="24" cy="25" r="6" fill="none" stroke="#fff" stroke-width="2"/><circle cx="24" cy="25" r="3.2" fill="#fff"/>`)
+    case 'flip': return svg(`<circle cx="24" cy="16" r="13" fill="#fff"/><path d="M11 16a13 13 0 0 1 26 0Z" fill="${a}"/><rect x="17" y="19" width="14" height="2" fill="#333"/>`)
+    case 'tip': return svg(`<circle cx="9" cy="16" r="7" fill="${a}"/><rect x="8.2" y="13" width="1.8" height="7" fill="#fff"/><circle cx="9" cy="11" r="1.2" fill="#fff"/><rect x="20" y="5" width="26" height="22" rx="2" fill="#fff"/><rect x="20" y="5" width="26" height="7" rx="2" fill="${a}"/><rect x="23" y="15" width="20" height="9" fill="#9aa3ad"/>`)
+    default: return svg(`<path d="M24 30s-9-10-9-16a9 9 0 0 1 18 0c0 6-9 16-9 16Z" fill="#e53935" stroke="#fff" stroke-width="1.5"/><circle cx="24" cy="10.5" r="1.4" fill="#fff"/><rect x="23" y="13" width="2" height="6" fill="#fff"/>`)
+  }
+}
+
 /** What the chosen card look does, and what it uses. */
 const cardHint = computed(() => {
   const cs = CARD_STYLES.find(c => c.key === props.draft?.cardStyle)
@@ -438,14 +452,14 @@ function setLinkStyle(style: 'interior' | undefined) {
                   type="button" role="radio" class="hs-card-look"
                   :class="{ 'hs-card-look--on': !draft.cardStyle }" :aria-checked="!draft.cardStyle"
                   @click="updateDraft({ cardStyle: '' })"
-                >Standard</button>
+                ><span class="hs-card-look__pic" aria-hidden="true" v-html="lookPic('')" /><span>Standard</span></button>
                 <button
                   v-for="cs in CARD_STYLES" :key="cs.key"
                   type="button" role="radio" class="hs-card-look"
                   :class="{ 'hs-card-look--on': draft.cardStyle === cs.key }" :aria-checked="draft.cardStyle === cs.key"
                   :title="cs.hint"
                   @click="updateDraft({ cardStyle: cs.key })"
-                >{{ cs.label }}</button>
+                ><span class="hs-card-look__pic" aria-hidden="true" v-html="lookPic(cs.key)" /><span>{{ cs.label }}</span></button>
               </div>
               <p v-if="cardHint" class="hs-hint">{{ cardHint }}</p>
               <div v-if="draft.cardStyle" class="hs-card-colors" role="radiogroup" aria-label="Card colour">
@@ -1521,7 +1535,8 @@ function setLinkStyle(style: 'interior' | undefined) {
 }
 .hs-card-looks { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; }
 .hs-card-look {
-  min-height: 34px; padding: 0 6px; border-radius: 7px; border: 1px solid rgba(255,255,255,0.12);
+  display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 3px;
+  min-height: 64px; padding: 6px; border-radius: 7px; border: 1px solid rgba(255,255,255,0.12);
   background: rgba(255,255,255,0.04); color: rgba(255,255,255,0.7); font: inherit; font-size: 11px; font-weight: 600; cursor: pointer;
   transition: background 130ms, border-color 130ms, color 130ms;
 }
@@ -1543,4 +1558,6 @@ function setLinkStyle(style: 'interior' | undefined) {
 .hs-upload-btn:focus-visible, .hs-link-btn:focus-visible { outline: 2px solid #fff; outline-offset: 2px; }
 .hs-link-btn { padding: 0; border: 0; background: none; color: rgba(255,255,255,0.6); font: inherit; font-size: 12px; text-decoration: underline; cursor: pointer; }
 .hs-hint--err { color: #f87171; }
+.hs-card-look__pic { display: grid; place-items: center; width: 48px; height: 32px; border-radius: 5px; background: #4a525c; }
+.hs-card-look--on .hs-card-look__pic { background: #3a4048; }
 </style>

@@ -3947,7 +3947,7 @@ header.nav {
    Info hotspots with content.card_style (shared/utils/viewerAdapters/cardStyles.ts).
    Adapted from the Marzipano "Hotspot styles" demo, Copyright 2016 Google Inc.,
    Apache License 2.0 (https://www.apache.org/licenses/LICENSE-2.0).
-   Open on hover (mouse) or .vhs-info--active (tap). --vhs-acc: the accent. */
+   Open on click / tap (.vhs-info--active), like the standard card. --vhs-acc: the accent. */
 .vhs-card { --vhs-acc: #1e88e5; --vhs-acc-ink: #fff; width: 40px; height: 40px; font-family: inherit; text-align: center; }
 .vhs-card p { margin: 0; }
 .vhs-card__box { position: absolute; box-sizing: border-box; }
@@ -3964,7 +3964,7 @@ header.nav {
   background: var(--vhs-acc); color: var(--vhs-acc-ink);
   box-shadow: 0 2px 10px rgba(0, 0, 0, 0.3);
   display: flex; flex-direction: column; align-items: center;
-  transition: width .3s ease-in-out, max-height .3s ease-in-out, border-radius .3s ease-in-out;
+  transition: width .3s ease-in-out, max-height .3s ease-in-out, border-radius .3s ease-in-out, transform .15s ease;
 }
 .vhs-card--reveal .vhs-card__glyph { width: 64px; height: 64px; padding: 16px; box-sizing: border-box; }
 .vhs-card--reveal .vhs-card__body { width: 100%; box-sizing: border-box; padding: 10px; background: #fff; color: #2d2d2d; opacity: 0; transition: opacity .01s; }
@@ -4088,24 +4088,14 @@ header.nav {
 .vhs-card--tip.vhs-info--active .vhs-card__ring { border-color: #fff; }
 .vhs-card--tip.vhs-info--active .vhs-card__dot { background: #fff; color: var(--vhs-acc); }
 .vhs-card--tip.vhs-info--active .vhs-card__box { opacity: 1; pointer-events: auto; transform: none; }
+/* A mouse over a closed card only lifts its button: it opens on click, like the standard card. */
 @media (hover: hover) {
-  .vhs-card--reveal:hover .vhs-card__box { width: 190px; max-height: 360px; border-radius: 6px; }
-  .vhs-card--reveal:hover .vhs-card__body { opacity: 1; transition: opacity .3s ease-in-out .3s; }
-  .vhs-card--reveal:hover .vhs-card__img { width: 100%; opacity: 1; transition: width .3s ease-in-out .4s, opacity .3s ease-in-out .4s; }
-  .vhs-card--reveal:hover .vhs-card__title { margin-top: 10px; opacity: 1; transition: margin .3s ease-in-out .6s, opacity .3s ease-in-out .6s; }
-  .vhs-card--bubble:hover .vhs-card__box { width: 200px; height: 200px; background: #222; color: #fff; }
-  .vhs-card--bubble:hover .vhs-card__box::after { border-top-color: transparent; border-width: 0; }
-  .vhs-card--bubble:hover .vhs-card__glyph { width: 40px; height: 40px; margin: 8px 0; opacity: 1; }
-  .vhs-card--bubble:hover .vhs-card__text, .vhs-card--bubble:hover .vhs-card__link { max-height: 80px; opacity: 1; transition: opacity .3s ease-in-out .3s; }
-  .vhs-card--note:hover .vhs-card__ring { border-color: #fff; transform: translate(-50%, -50%) scale(0.9); }
-  .vhs-card--note:hover .vhs-card__dot { background: #fff; transform: scale(0.8); }
-  .vhs-card--note:hover .vhs-card__ring::after { animation: vhs-card-sonar 1.2s ease-out; }
-  .vhs-card--note:hover .vhs-card__box { opacity: 1; pointer-events: auto; transform: none; }
-  .vhs-card--flip:hover .vhs-card__face { opacity: 0; transform: translate3d(0, 88px, 0) rotate3d(1, 0, 0, -90deg); }
-  .vhs-card--flip:hover .vhs-card__box { opacity: 1; pointer-events: auto; transform: rotate3d(1, 0, 0, 0deg); }
-  .vhs-card--tip:hover .vhs-card__ring { border-color: #fff; }
-  .vhs-card--tip:hover .vhs-card__dot { background: #fff; color: var(--vhs-acc); }
-  .vhs-card--tip:hover .vhs-card__box { opacity: 1; pointer-events: auto; transform: none; }
+  .vhs-card:not(.vhs-info--active):hover > :first-child { filter: brightness(1.08); }
+  .vhs-card--reveal:not(.vhs-info--active):hover .vhs-card__box,
+  .vhs-card--bubble:not(.vhs-info--active):hover .vhs-card__box { transform: translateX(-50%) scale(1.06); }
+  .vhs-card--note:not(.vhs-info--active):hover .vhs-card__ring,
+  .vhs-card--tip:not(.vhs-info--active):hover .vhs-card__ring { transform: translate(-50%, -50%) scale(1.06); }
+  .vhs-card--flip:not(.vhs-info--active):hover .vhs-card__face { transform: scale(1.06); }
 }
 @media (prefers-reduced-motion: reduce) {
   .vhs-card *, .vhs-card *::after { transition-duration: 0s !important; transition-delay: 0s !important; animation: none !important; }
@@ -4146,4 +4136,3 @@ button.vhs-card__link.vhs-card__media { background: none; color: inherit; cursor
 .vhs-card__glyph img, .vhs-card__dot img { width: 100%; height: 100%; object-fit: contain; pointer-events: none; }
 /* The side tip's dot turns white when open: keep an icon picture on its accent instead. */
 .vhs-card--tip.vhs-card--icon.vhs-info--active .vhs-card__dot { background: var(--vhs-acc); }
-@media (hover: hover) { .vhs-card--tip.vhs-card--icon:hover .vhs-card__dot { background: var(--vhs-acc); } }

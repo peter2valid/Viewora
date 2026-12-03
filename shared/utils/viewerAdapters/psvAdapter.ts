@@ -203,6 +203,11 @@ function hotspotSignature(hs: Hotspot): string {
     hs.plotSize ?? '',
     hs.arrowWidth ?? '',
     hs.linkStyle ?? '',
+    // Card looks: without these, picking a look in the editor didn't redraw it.
+    hs.cardStyle ?? '',
+    hs.cardColor ?? '',
+    hs.videoUrl ?? '',
+    hs.previewOpen ? '1' : '',
   ].join('|')
 }
 

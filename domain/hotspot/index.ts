@@ -49,6 +49,8 @@ export interface Hotspot {
   cardColor?: string
   /** info only: a YouTube link, played full screen from the card. */
   videoUrl?: string
+  /** Editor only: the card look being edited is drawn open, so its look shows at once. */
+  previewOpen?: boolean
 }
 
 export interface HotspotCreatePayload {
