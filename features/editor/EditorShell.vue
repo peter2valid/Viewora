@@ -399,6 +399,23 @@
                 </div>
               </div>
 
+              <!-- Replace this scene's photo: everything on it stays (hotspots,
+                   navigation, spotlights, guided-visit steps, settings). -->
+              <div v-if="activeScene && !isLocalSceneId(activeScene.id)" class="ts-section">
+                <div class="ts-field__label">Replace photo</div>
+                <input ref="replaceInput" type="file" accept="image/jpeg,image/png,image/webp" class="ts-hidden-input" @change="onReplaceFile" />
+                <div class="ts-start-row">
+                  <button type="button" class="ts-start-btn ts-start-btn--ghost" :disabled="!!replacing" @click="replaceInput?.click()">
+                    {{ replacing ? replacingLabel : 'Choose a new 360° photo' }}
+                  </button>
+                </div>
+                <div class="ts-toggle-sub ts-start-sub" role="status">
+                  <template v-if="replaceError"><span class="ts-err">{{ replaceError }}</span></template>
+                  <template v-else-if="replacing === 'building'">The new photo is being prepared (usually 1 to 3 minutes). Visitors keep seeing the old one until it's ready.</template>
+                  <template v-else>Swaps the picture and keeps everything on this scene: hotspots, navigation arrows, spotlights, guided-visit steps and settings. Take the new photo from the same spot, facing the same way, so the hotspots still line up.</template>
+                </div>
+              </div>
+
               <!-- Per-scene start view: wins over the tour-wide sliders below. -->
               <div v-if="activeScene" class="ts-section">
                 <div class="ts-field__label">Visitors arriving in this scene face</div>
@@ -1310,6 +1327,54 @@ async function handleAutoLinkApply() {
 // ── AI assistant ──────────────────────────────────────────────────────────────
 const aiAssistant = useAiAssistant(props.spaceId)
 const { isOpen: aiAssistantOpen, isDrawing: aiDrawing } = aiAssistant
+// ── Replace a scene's photo (POST /scenes/:id/replace-image) ──
+const replaceInput = ref<HTMLInputElement | null>(null)
+const replacing = ref<'' | 'uploading' | 'building'>('')
+const replaceError = ref('')
+const replacingLabel = computed(() => replacing.value === 'uploading' ? 'Uploading…' : 'Preparing the new photo…')
+
+/** A 360° photo is twice as wide as it is tall, and big enough to look sharp. */
+function panoramaSize(file: File): Promise<{ w: number; h: number } | null> {
+  return new Promise(resolve => {
+    const url = URL.createObjectURL(file)
+    const img = new Image()
+    img.onload = () => { URL.revokeObjectURL(url); resolve({ w: img.naturalWidth, h: img.naturalHeight }) }
+    img.onerror = () => { URL.revokeObjectURL(url); resolve(null) }
+    img.src = url
+  })
+}
+
+async function onReplaceFile(e: Event) {
+  const input = e.target as HTMLInputElement
+  const file = input.files?.[0]
+  input.value = ''
+  const scene = activeScene.value
+  if (!file || !scene || replacing.value) return
+  replaceError.value = ''
+  if (!['image/jpeg', 'image/png', 'image/webp'].includes(file.type)) { replaceError.value = 'Use a JPG, PNG or WebP photo.'; return }
+  const size = await panoramaSize(file)
+  if (!size) { replaceError.value = 'That file could not be read as a photo.'; return }
+  if (Math.abs(size.w / size.h - 2) > 0.05) { replaceError.value = `That photo is ${size.w}×${size.h}. A 360° photo is twice as wide as it is tall (for example 6000×3000).`; return }
+  if (size.w < 2000) { replaceError.value = 'That photo is too small to look sharp in 360°. Use one at least 2000 pixels wide.'; return }
+  replacing.value = 'uploading'
+  try {
+    const { uploadUrl, key } = await apiFetch<any>(`/scenes/${scene.id}/replace-image/upload-url`, {
+      method: 'POST', body: { contentType: file.type, fileSize: file.size },
+    })
+    const put = await fetch(uploadUrl, { method: 'PUT', body: file, headers: { 'Content-Type': file.type } })
+    if (!put.ok) throw new Error('The photo could not be uploaded. Check your connection and try again.')
+    const { variant } = await apiFetch<any>(`/scenes/${scene.id}/replace-image`, { method: 'POST', body: { key } })
+    replacing.value = 'building'
+    const ok = await waitForSceneVariant(scene.id, variant)
+    if (ok) showToast(`New photo in place for ${scene.name || 'this scene'}. Hotspots kept.`)
+    else showToast('Still preparing the new photo. It will switch over by itself in a few minutes.', 'error')
+  } catch (err: any) {
+    replaceError.value = err?.data?.statusMessage || err?.message || 'The photo could not be replaced. Try again.'
+  } finally {
+    replacing.value = ''
+  }
+}
+
 const aiRestoring = ref(false)
 
 function toggleAiAssistant() {
@@ -3017,6 +3082,8 @@ defineExpose({
 .ts-start-btn { height: 32px; padding: 0 14px; border-radius: 8px; border: 1px solid rgba(34,197,94,0.5); background: rgba(34,197,94,0.14); color: #86efac; font-size: 12px; font-weight: 700; cursor: pointer; }
 .ts-start-btn:hover:not(:disabled) { background: rgba(34,197,94,0.24); }
 .ts-start-btn:disabled { opacity: 0.5; cursor: default; }
+.ts-hidden-input { display: none; }
+.ts-err { color: #f87171; }
 .ts-start-btn--ghost { border-color: rgba(255,255,255,0.14); background: rgba(255,255,255,0.06); color: rgba(255,255,255,0.75); }
 .ts-field { margin-bottom: 16px; }
 .ts-field:last-child { margin-bottom: 0; }
