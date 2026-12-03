@@ -164,6 +164,7 @@ import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { deg, journeyMinutes, speakMs, type Journey, type JourneyAction, type JourneyView } from '~/shared/utils/journey'
 import { runLine } from '~/shared/utils/lineClock'
 import { captionChunks, chunkAt } from '~/shared/utils/captionChunks'
+import { screenWake, type ScreenWake } from '~/shared/utils/screenWake'
 
 export interface JourneyApi {
   /** Walk to a scene through the tour's links. Resolves on arrival (or when stopped).
@@ -905,7 +906,13 @@ function onPressUp(e: PointerEvent) {
 }
 function onPressCancel() { clearEdgePress() }
 let watched: HTMLElement | null = null
+// Nobody touches the phone while a visit narrates, so keep the screen on while
+// it plays; paused, finished or closed, the phone's own timeout applies again.
+let wake: ScreenWake | null = null
+watch(state, (s) => wake?.set(s === 'playing'))
 onMounted(() => {
+  wake = screenWake()
+  wake.set(state.value === 'playing')
   clip = new Audio()
   clip.preload = 'auto'
   clip.setAttribute('playsinline', '')
@@ -919,6 +926,8 @@ onMounted(() => {
   watched?.addEventListener('wheel', onUserMove, { capture: true, passive: true })
 })
 onBeforeUnmount(() => {
+  wake?.dispose()
+  wake = null
   props.api.setCover?.(null)
   if (state.value === 'playing' || state.value === 'paused') trackEnd(false)
   halt()

@@ -3367,7 +3367,8 @@ onMounted(() => {
     }
     if (!vtHandle.value) return
     const renderer = vtHandle.value.viewer?.renderer?.renderer
-    const contextLost = renderer?.isContextLost() ?? false
+    // three's renderer has no isContextLost(); the WebGL context does.
+    const contextLost = renderer?.getContext?.()?.isContextLost?.() ?? false
     const longAbsence = hiddenAt > 0 && (Date.now() - hiddenAt) > 30_000
     if (contextLost || longAbsence) {
       hiddenAt = 0
