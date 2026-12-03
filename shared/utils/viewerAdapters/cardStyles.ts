@@ -7,7 +7,7 @@
 // (the viewer adds .vhs-info--active); a click anywhere else closes it. A mouse
 // over a closed one only lifts it a little, so it reads as clickable.
 
-import { navColor } from '../navGlyphs'
+import { NAV_COLORS, navColor } from '../navGlyphs'
 import { openMediaLightbox, youtubeId, youtubeThumb } from './mediaLightbox'
 import { HOTSPOT_ICONS_BY_KEY } from '../hotspotIcons'
 
@@ -34,6 +34,25 @@ export function cardIconKey(style: CardStyle, icon: string | null | undefined): 
   return icon && icon.startsWith('mz-') ? icon : LOOK_ICON[style]
 }
 
+const HEX = /^#[0-9a-f]{6}$/i
+
+/** A card colour: one of the six named ones, or any #rrggbb (its text colour picked for contrast). */
+export function cardAccent(v: string | null | undefined): { fill: string; ink: string } {
+  if (v && HEX.test(v)) {
+    const n = parseInt(v.slice(1), 16)
+    const lum = (0.2126 * ((n >> 16) & 255) + 0.7152 * ((n >> 8) & 255) + 0.0722 * (n & 255)) / 255
+    return { fill: v, ink: lum > 0.6 ? '#111111' : '#ffffff' }
+  }
+  const c = navColor(v && NAV_COLORS.some(k => k.key === v) ? v : 'blue')
+  return { fill: c.fill, ink: c.ink }
+}
+
+/** The icon's colour: white (as drawn), dark, or any #rrggbb. */
+export function cardIconTint(v: string | null | undefined): string | null {
+  if (v === 'dark') return '#1d2127'
+  return v && HEX.test(v) ? v : null
+}
+
 export function isCardStyle(v: unknown): v is CardStyle {
   return v === 'reveal' || v === 'bubble' || v === 'note' || v === 'flip' || v === 'tip'
 }
@@ -50,6 +69,9 @@ export interface CardHotspot {
   videoUrl?: string
   /** An icon from the picker; drawn in place of the look's own camera / "i". */
   icon?: string | null
+  cardIconColor?: string
+  /** Label Style "Bold" (the colour is the card's own, so text stays readable). */
+  labelBold?: boolean
   /** Size, as the standard pin's (1 = normal). */
   scale?: number
   /** Editor: drawn open while it's being edited. */
@@ -66,7 +88,7 @@ const ICON_INFO = '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" c
 /** The marker's element for an info hotspot with a card style. */
 export function buildCardStyleEl(h: CardHotspot): HTMLElement {
   const style: CardStyle = isCardStyle(h.cardStyle) ? h.cardStyle : 'reveal'
-  const c = navColor(h.cardColor || 'blue')
+  const c = cardAccent(h.cardColor)
   const title = esc(h.label || 'Point of interest')
   const text = esc(h.description || '')
   const img = safeImg(h.imageUrl)
@@ -74,7 +96,11 @@ export function buildCardStyleEl(h: CardHotspot): HTMLElement {
   const more = link ? `<a class="vhs-card__link" href="${link}" target="_blank" rel="noopener noreferrer">Open link</a>` : ''
   const yt = youtubeId(h.videoUrl)
   const iconUrl = HOTSPOT_ICONS_BY_KEY[cardIconKey(style, h.icon) || ''] || ''
-  const pic = iconUrl ? `<img src="${esc(iconUrl)}" alt="" draggable="false">` : ''
+  const tint = cardIconTint(h.cardIconColor)
+  // A coloured icon: the picture used as a mask, filled with the colour.
+  const pic = !iconUrl ? ''
+    : tint ? `<span class="vhs-card__ico" style="-webkit-mask:url('${esc(iconUrl)}') center/contain no-repeat;mask:url('${esc(iconUrl)}') center/contain no-repeat;background:${tint}"></span>`
+      : `<img src="${esc(iconUrl)}" alt="" draggable="false">`
   const camera = pic || ICON_CAMERA
   const info = pic || ICON_INFO
   // A video: its YouTube still with a play button, in place of the picture.
@@ -85,7 +111,8 @@ export function buildCardStyleEl(h: CardHotspot): HTMLElement {
     : ''
 
   const wrap = document.createElement('div')
-  wrap.className = `vhs-info vhs-card vhs-card--${style}${pic ? ' vhs-card--icon' : ''}`
+  // A colour picked on purpose also colours the Bubble and the Ring note (white by default).
+  wrap.className = `vhs-info vhs-card vhs-card--${style}${pic ? ' vhs-card--icon' : ''}${h.cardColor ? ' vhs-card--tinted' : ''}${h.labelBold ? ' vhs-card--bold' : ''}`
   wrap.setAttribute('data-vhs-type', h.type)
   wrap.setAttribute('data-vhs-id', h.id)
   if (link) wrap.setAttribute('data-vhs-url', link)

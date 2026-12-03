@@ -41,6 +41,7 @@ export type EditDraft = {
   cardStyle?: string
   /** info only: the card's accent (NAV_COLORS key); '' = blue. */
   cardColor?: string
+  cardIconColor?: string
   /** info only: a YouTube link; '' = none. */
   videoUrl?: string
 }
@@ -89,6 +90,7 @@ export function draftFromHotspot(h: EditorHotspot, targetSceneId = h.targetScene
     linkStyle: h.linkStyle,
     cardStyle: h.cardStyle || '',
     cardColor: h.cardColor || '',
+    cardIconColor: h.cardIconColor || '',
     videoUrl: h.videoUrl || '',
   }
 }
@@ -136,6 +138,7 @@ export function buildContent(d: EditDraft): Record<string, any> {
     link_style: d.type === 'scene_link' && d.linkStyle === 'interior' ? 'interior' : undefined,
     card_style: d.type === 'info' && !d.kind && isCardStyle(d.cardStyle) ? d.cardStyle : undefined,
     card_color: d.type === 'info' && !d.kind && isCardStyle(d.cardStyle) && d.cardColor ? d.cardColor : undefined,
+    card_icon_color: d.type === 'info' && !d.kind && isCardStyle(d.cardStyle) && d.cardIconColor ? d.cardIconColor : undefined,
     video_url: d.type === 'info' && !d.kind && youtubeId(d.videoUrl?.trim()) ? d.videoUrl!.trim() : undefined,
   }
 }

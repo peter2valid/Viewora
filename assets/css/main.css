@@ -4134,5 +4134,14 @@ button.vhs-card__link.vhs-card__media { background: none; color: inherit; cursor
 
 /* A picker icon in a card look: an image in place of the drawn glyph. */
 .vhs-card__glyph img, .vhs-card__dot img { width: 100%; height: 100%; object-fit: contain; pointer-events: none; }
+.vhs-card__ico { display: block; width: 100%; height: 100%; pointer-events: none; }
+/* A colour picked on purpose: the Bubble and the Ring note take it (they're white by default). */
+.vhs-card--bubble.vhs-card--tinted:not(.vhs-info--active) .vhs-card__box { background: var(--vhs-acc); color: var(--vhs-acc-ink); }
+.vhs-card--bubble.vhs-card--tinted:not(.vhs-info--active) .vhs-card__box::after { border-top-color: var(--vhs-acc); }
+.vhs-card--note.vhs-card--tinted .vhs-card__ring { border-color: var(--vhs-acc); }
+.vhs-card--note.vhs-card--tinted .vhs-card__dot { background: var(--vhs-acc); }
+/* Label Style "Bold". */
+.vhs-card--bold .vhs-card__title { font-weight: 800; }
+.vhs-card--bold .vhs-card__text { font-weight: 600; }
 /* The side tip's dot turns white when open: keep an icon picture on its accent instead. */
 .vhs-card--tip.vhs-card--icon.vhs-info--active .vhs-card__dot { background: var(--vhs-acc); }

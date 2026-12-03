@@ -34,6 +34,7 @@ export function mapDbHotspot(h: any): EditorHotspot {
     linkStyle: h?.content?.link_style === 'interior' ? 'interior' : undefined,
     cardStyle: h?.content?.card_style ?? undefined,
     cardColor: h?.content?.card_color ?? undefined,
+    cardIconColor: h?.content?.card_icon_color ?? undefined,
     videoUrl: h?.content?.video_url ?? undefined,
     display: h?.content?.display ?? undefined,
     tag: h?.content?.tag ?? undefined,

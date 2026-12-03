@@ -47,6 +47,8 @@ export interface Hotspot {
   cardStyle?: string
   /** info only, with cardStyle: the accent (NAV_COLORS key); missing = blue. */
   cardColor?: string
+  /** Card looks: the icon's colour ('white', 'dark' or #rrggbb). */
+  cardIconColor?: string
   /** info only: a YouTube link, played full screen from the card. */
   videoUrl?: string
   /** Editor only: the card look being edited is drawn open, so its look shows at once. */

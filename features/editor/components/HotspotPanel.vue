@@ -10,7 +10,8 @@ import RoomPicker from '~/features/editor/components/RoomPicker.vue'
 import HotspotTypeSwitch from '~/features/editor/components/HotspotTypeSwitch.vue'
 import type { UserHotspotType } from '~/features/editor/hotspotTypeSwitch'
 import { sameFamily, type HotspotStyle } from '~/features/editor/hotspotStyle'
-import { CARD_STYLES, LOOK_ICON, cardIconKey, isCardStyle, type CardStyle } from '~/shared/utils/viewerAdapters/cardStyles'
+import { CARD_STYLES, LOOK_ICON, cardAccent, cardIconKey, isCardStyle, type CardStyle } from '~/shared/utils/viewerAdapters/cardStyles'
+const isHex = (v: string | null | undefined): v is string => !!v && /^#[0-9a-f]{6}$/i.test(v)
 import { youtubeId } from '~/shared/utils/viewerAdapters/mediaLightbox'
 import { useApiFetch } from '~/composables/useApiFetch'
 
@@ -186,7 +187,7 @@ const videoOk = computed(() => !!youtubeId(props.draft.videoUrl?.trim()))
 
 /** A small drawing of each look for its picker button (static SVG, in the card colour). */
 function lookPic(key: string): string {
-  const a = NAV_COLORS.find(c => c.key === (props.draft.cardColor || 'blue'))?.fill ?? '#1e88e5'
+  const a = cardAccent(props.draft.cardColor).fill
   const svg = (body: string) => `<svg viewBox="0 0 48 32" width="48" height="32">${body}</svg>`
   switch (key) {
     case 'reveal': return svg(`<rect x="12" y="2" width="24" height="28" rx="2" fill="#fff"/><rect x="12" y="2" width="24" height="9" rx="2" fill="${a}"/><rect x="15" y="13" width="18" height="10" fill="#9aa3ad"/><rect x="17" y="25" width="14" height="2" fill="#555"/>`)
@@ -478,8 +479,23 @@ function setLinkStyle(style: 'interior' | undefined) {
                   :class="{ 'hs-card-color--on': (draft.cardColor || 'blue') === c.key }"
                   :aria-checked="(draft.cardColor || 'blue') === c.key"
                   :aria-label="c.label" :title="c.label" :style="{ background: c.fill }"
-                  @click="updateDraft({ cardColor: c.key === 'blue' ? '' : c.key })"
+                  @click="updateDraft({ cardColor: c.key })"
                 />
+                <label class="hs-card-color hs-card-color--custom" :class="{ 'hs-card-color--on': isHex(draft.cardColor) }" title="Any colour" :style="isHex(draft.cardColor) ? { background: draft.cardColor } : undefined">
+                  <input type="color" class="hs-color-input" aria-label="Any card colour" :value="isHex(draft.cardColor) ? draft.cardColor : '#1e88e5'" @input="updateDraft({ cardColor: ($event.target as HTMLInputElement).value })" />
+                  <span v-if="!isHex(draft.cardColor)" aria-hidden="true">+</span>
+                </label>
+              </div>
+              <div v-if="draft.cardStyle && draft.cardStyle !== 'note'" class="hs-card-icon-colors">
+                <span class="hs-field-label">Icon colour</span>
+                <div class="hs-card-colors" role="radiogroup" aria-label="Icon colour">
+                  <button type="button" role="radio" class="hs-card-color" :class="{ 'hs-card-color--on': !draft.cardIconColor }" :aria-checked="!draft.cardIconColor" aria-label="White" title="White" style="background:#ffffff" @click="updateDraft({ cardIconColor: '' })" />
+                  <button type="button" role="radio" class="hs-card-color" :class="{ 'hs-card-color--on': draft.cardIconColor === 'dark' }" :aria-checked="draft.cardIconColor === 'dark'" aria-label="Dark" title="Dark" style="background:#1d2127" @click="updateDraft({ cardIconColor: 'dark' })" />
+                  <label class="hs-card-color hs-card-color--custom" :class="{ 'hs-card-color--on': isHex(draft.cardIconColor) }" title="Any colour" :style="isHex(draft.cardIconColor) ? { background: draft.cardIconColor } : undefined">
+                    <input type="color" class="hs-color-input" aria-label="Any icon colour" :value="isHex(draft.cardIconColor) ? draft.cardIconColor : '#ffffff'" @input="updateDraft({ cardIconColor: ($event.target as HTMLInputElement).value })" />
+                    <span v-if="!isHex(draft.cardIconColor)" aria-hidden="true">+</span>
+                  </label>
+                </div>
               </div>
             </div>
 
@@ -711,6 +727,7 @@ function setLinkStyle(style: 'interior' | undefined) {
             <!-- Label style -->
             <div class="hs-field">
               <label class="hs-field-label">Label Style</label>
+              <p v-if="isCardStyle(draft.cardStyle)" class="hs-hint">On a card look only Bold is used: the card sets the text colour so it stays readable.</p>
               <div class="hs-label-style-row">
                 <!-- Color swatches -->
                 <div class="hs-label-colors">
@@ -760,8 +777,8 @@ function setLinkStyle(style: 'interior' | undefined) {
               />
             </div>
 
-            <!-- Hover scale slider -->
-            <div class="hs-field">
+            <!-- Hover scale slider (card looks open on a click, so it doesn't apply) -->
+            <div v-if="!isCardStyle(draft.cardStyle)" class="hs-field">
               <div class="hs-slider-header">
                 <label class="hs-field-label">Hover zoom</label>
                 <span class="hs-slider-val">{{ draft.hoverScale }}×</span>
@@ -1556,6 +1573,12 @@ function setLinkStyle(style: 'interior' | undefined) {
 .hs-card-colors { display: flex; gap: 6px; margin-top: 8px; }
 .hs-card-color { width: 26px; height: 26px; padding: 0; border-radius: 6px; border: 1px solid rgba(255,255,255,0.25); cursor: pointer; }
 .hs-card-color--on { outline: 2px solid #fff; outline-offset: 2px; }
+.hs-card-color--custom { position: relative; display: inline-flex; align-items: center; justify-content: center; color: #fff; font-weight: 700; font-size: 15px; background: conic-gradient(#e53935, #f9a825, #43a047, #1e88e5, #8e24aa, #e53935); }
+.hs-card-color--custom:focus-within { outline: 2px solid #fff; outline-offset: 2px; }
+.hs-card-color--custom span { text-shadow: 0 1px 2px rgba(0,0,0,0.6); pointer-events: none; }
+.hs-color-input { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; cursor: pointer; border: 0; padding: 0; }
+.hs-card-icon-colors { margin-top: 12px; }
+.hs-card-icon-colors .hs-card-colors { margin-top: 6px; }
 @media (prefers-reduced-motion: reduce) { .hs-card-look { transition: none; } }
 .hs-file-hidden { display: none; }
 .hs-image-row { display: flex; align-items: center; gap: 12px; margin-bottom: 8px; }

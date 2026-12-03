@@ -22,6 +22,7 @@ export interface HotspotStyle {
   arrowWidth?: number
   cardStyle?: string
   cardColor?: string
+  cardIconColor?: string
 }
 
 export function styleFamily(d: Pick<EditDraft, 'type' | 'kind'>): StyleFamily {
@@ -43,6 +44,7 @@ export function copyStyle(d: EditDraft): HotspotStyle {
     arrowWidth: d.kind === 'road' ? d.arrowWidth : undefined,
     cardStyle: family === 'pin' ? (d.cardStyle || '') : undefined,
     cardColor: family === 'pin' ? (d.cardColor || '') : undefined,
+    cardIconColor: family === 'pin' ? (d.cardIconColor || '') : undefined,
   }
 }
 
@@ -64,7 +66,7 @@ export function pasteStyle(d: EditDraft, style: HotspotStyle): EditDraft {
   if (sameFamily(style, d)) {
     next.icon = style.icon ?? ''
     if (style.family === 'nav') next.navColor = style.navColor ?? ''
-    if (style.family === 'pin' && d.type === 'info') { next.cardStyle = style.cardStyle ?? ''; next.cardColor = style.cardColor ?? '' }
+    if (style.family === 'pin' && d.type === 'info') { next.cardStyle = style.cardStyle ?? ''; next.cardColor = style.cardColor ?? ''; next.cardIconColor = style.cardIconColor ?? '' }
     if (d.kind === 'road' && style.arrowWidth !== undefined) next.arrowWidth = style.arrowWidth
   }
   return next

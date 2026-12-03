@@ -206,6 +206,8 @@ function hotspotSignature(hs: Hotspot): string {
     // Card looks: without these, picking a look in the editor didn't redraw it.
     hs.cardStyle ?? '',
     hs.cardColor ?? '',
+    hs.cardIconColor ?? '',
+    hs.labelBold ? 'b' : '',
     hs.videoUrl ?? '',
     hs.previewOpen ? '1' : '',
   ].join('|')
