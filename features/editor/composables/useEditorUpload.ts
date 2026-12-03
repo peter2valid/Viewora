@@ -1,3 +1,4 @@
+import { sceneNameFromFile } from '~/shared/utils/sceneName'
 import { ref, watch, type Ref } from 'vue'
 import { navigateTo } from '#imports'
 import { toast } from 'vue-sonner'
@@ -245,9 +246,7 @@ export function useEditorUpload(
   // ── Scene creation ────────────────────────────────────────────
 
   function deriveSceneName(fileName: string, sceneNumber: number): string {
-    const base = fileName.replace(/\.[^/.]+$/, '').replace(/[_-]+/g, ' ').trim()
-    if (!base) return `Scene ${sceneNumber}`
-    return base.replace(/\s+/g, ' ').slice(0, 64)
+    return sceneNameFromFile(fileName, sceneNumber)
   }
 
   async function createSceneWithPanorama(rawImageUrl: string, name?: string, localSceneId?: string, initialPitchDeg = 0) {
