@@ -439,8 +439,9 @@ function buildHighlightPillEl(h: Hotspot): HTMLElement {
   const wrap = baseWrap(h, h.kind === 'area' ? 'zone' : 'zone')
   wrap.innerHTML = `
     <div class="vhs-land__pill vhs-land__pill--zone">
-      <span class="vhs-land__pill-text">${esc(h.tag || h.label || 'Highlight')}</span>
+      <span class="vhs-land__pill-text">${esc(h.label || h.tag || 'Highlight')}${h.hidden ? ' · hidden' : ''}</span>
     </div>`
+  if (h.hidden) wrap.style.opacity = '0.55'
   isolateCard(wrap)
   return wrap
 }

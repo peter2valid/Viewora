@@ -50,6 +50,8 @@ export type EditDraft = {
   ask?: boolean
   facts?: HighlightFact[]
   view?: { yaw: number; pitch: number; zoom: number }
+  order?: number
+  hidden?: boolean
 }
 
 // Must match the backend limits in routes/hotspots.ts — longer values were
@@ -103,6 +105,8 @@ export function draftFromHotspot(h: EditorHotspot, targetSceneId = h.targetScene
     ask: h.ask ?? true,
     facts: h.facts ?? [],
     view: h.view,
+    order: h.order,
+    hidden: h.hidden,
   }
 }
 
@@ -134,6 +138,8 @@ export function buildContent(d: EditDraft): Record<string, any> {
       const facts = (d.facts ?? []).map(f => ({ label: f.label.trim().slice(0, 40), value: f.value.trim().slice(0, 60) })).filter(f => f.label && f.value).slice(0, 8)
       content.facts = facts.length ? facts : undefined
       content.view = d.view ? { yaw: d.view.yaw, pitch: d.view.pitch, zoom: Math.max(0, Math.min(100, Math.round(d.view.zoom))) } : undefined
+      content.order = Number.isInteger(d.order) && d.order! >= 0 ? Math.min(999, d.order!) : undefined
+      content.hidden = d.hidden ? true : undefined
     }
     if (d.kind === 'plot') {
       content.points = d.points

@@ -597,8 +597,20 @@ header.nav {
   background: #fff !important;
   border: 3px solid #3b82f6 !important;
 }
-.psv-marker--trace-dot { cursor: pointer; }
-.psv-marker--trace-dot:not(.psv-marker--trace-first):hover .psv-hs-trace-dot,
+.psv-marker--trace-dot { cursor: grab; touch-action: none; }
+.psv-hs-trace-mid {
+  width: 18px; height: 18px; border-radius: 50%;
+  display: grid; place-items: center;
+  background: rgba(15, 17, 21, 0.82); color: #fff;
+  border: 1.5px solid rgba(96, 165, 250, 0.95);
+  font: 700 13px/1 system-ui, sans-serif;
+  opacity: 0.8; cursor: copy;
+  transition: transform 120ms ease, opacity 120ms ease;
+}
+.psv-marker--trace-mid:hover .psv-hs-trace-mid { opacity: 1; transform: scale(1.2); }
+.psv-marker--trace-dot.is-dragging .psv-hs-trace-dot { background: #3b82f6 !important; cursor: grabbing; }
+@media (prefers-reduced-motion: reduce) { .psv-hs-trace-mid { transition: none; } }
+.psv-marker--trace-dot:not(.psv-marker--trace-first):not(.psv-marker--trace-mid):hover .psv-hs-trace-dot,
 .psv-marker--trace-first:hover .psv-hs-trace-dot:not(.psv-hs-trace-dot--closable) {
   background: #ef4444 !important;
   box-shadow: 0 0 0 4px rgba(239, 68, 68, 0.35) !important;

@@ -42,11 +42,44 @@ export function highlightToSpotlight(h: Hotspot): SpotlightObject | null {
   }
 }
 
-/** Scene id -> its highlights as spotlight objects. */
-export function highlightsByScene(byScene: Record<string, Hotspot[]>): Record<string, SpotlightObject[]> {
+// PSV's default field of view: 90° wide open (zoom 0) to 30° (zoom 100).
+const MAX_FOV = 90, MIN_FOV = 30
+/** A portrait phone's viewer: 360 × 640 css px. */
+const PHONE_ASPECT = 360 / 640
+
+/**
+ * Wider than a portrait phone shows at the zoom it opens with: visitors on
+ * phones have to drag to see all of it.
+ */
+export function widerThanPhone(h: Hotspot): boolean {
+  if (!isHighlight(h)) return false
+  const pts = h.points!
+  const c = sphericalCentroid(pts)
+  const rel = pts.map(p => Math.atan2(Math.sin(p.yaw - c.yaw), Math.cos(p.yaw - c.yaw)))
+  const width = (Math.max(...rel) - Math.min(...rel)) * Math.cos(Math.min(Math.abs(c.pitch), 1.3))
+  const zoom = h.view?.zoom ?? zoomForOutline(pts)
+  const vFov = (MAX_FOV - (zoom / 100) * (MAX_FOV - MIN_FOV)) * Math.PI / 180
+  const hFov = 2 * Math.atan(Math.tan(vFov / 2) * PHONE_ASPECT)
+  return width > hFov * 0.9
+}
+
+/** A scene's highlights in the owner's order (then oldest first). */
+export function orderedHighlights<T extends Pick<Hotspot, 'kind' | 'points' | 'order'>>(list: T[]): T[] {
+  return list
+    .map((h, i) => ({ h, i }))
+    .filter(x => isHighlight(x.h))
+    .sort((a, b) => (a.h.order ?? 1e6 + a.i) - (b.h.order ?? 1e6 + b.i))
+    .map(x => x.h)
+}
+
+/**
+ * Scene id -> its highlights as spotlight objects, in order. Hidden ones are
+ * left out unless `withHidden` (the editor still shows them to the owner).
+ */
+export function highlightsByScene(byScene: Record<string, Hotspot[]>, withHidden = false): Record<string, SpotlightObject[]> {
   const out: Record<string, SpotlightObject[]> = {}
   for (const [id, list] of Object.entries(byScene)) {
-    const objs = (list ?? []).map(highlightToSpotlight).filter((o): o is SpotlightObject => !!o)
+    const objs = orderedHighlights(list ?? []).filter(h => withHidden || !h.hidden).map(highlightToSpotlight).filter((o): o is SpotlightObject => !!o)
     if (objs.length) out[id] = objs
   }
   return out

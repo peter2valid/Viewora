@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { orderedHighlights, isHighlight as isHighlightShape } from '~/shared/spotlight/fromHotspot'
 import { ref, computed, watch } from 'vue'
 import type { EditorHotspot } from '../mappers'
 import { HOTSPOT_ICONS_BY_KEY, ICON_GROUPS, PICKER_ICON_DEFS, TYPE_DEFAULT_ICON, NAV_SETS, isFloorChangeIcon, navIconPreview, navPickerIcon, navSetOf } from '~/shared/utils/hotspotIcons'
@@ -40,7 +41,11 @@ const emit = defineEmits<{
   (e: 'save'): void
   (e: 'delete'): void
   (e: 'start-tracing'): void
-  (e: 'redraw-plot'): void
+  (e: 'reorder-highlights', ids: string[]): void
+  (e: 'toggle-highlight-hidden', id: string, hidden: boolean): void
+  (e: 'delete-highlight', id: string): void
+  /** keep: start from the current points (drag / add), else draw again. */
+  (e: 'redraw-plot', keep?: boolean): void
   /** Highlight: save where the camera is now as where it lands. */
   (e: 'use-view'): void
   (e: 'split-plot', grid: { rows: number; cols: number }): void
@@ -100,6 +105,30 @@ function typeMeta(h: { type: string; kind?: string }) {
 
 const isLand = computed(() => Boolean(props.draft.kind))
 const isHighlight = computed(() => props.draft.kind === 'object' || props.draft.kind === 'area')
+// The scene's highlights, in order; the rest of the hotspots below them.
+const highlights = computed(() => orderedHighlights(props.hotspots))
+const others = computed(() => props.hotspots.filter(h => !isHighlightShape(h)))
+const dragId = ref<string | null>(null)
+const overIndex = ref(-1)
+function onHlDragStart(e: DragEvent, id: string) {
+  dragId.value = id
+  e.dataTransfer?.setData('text/plain', id)
+  if (e.dataTransfer) e.dataTransfer.effectAllowed = 'move'
+}
+function reorderTo(from: number, to: number) {
+  const ids = highlights.value.map(h => h.id)
+  if (from < 0 || to < 0 || from === to || to >= ids.length) return
+  const [id] = ids.splice(from, 1)
+  ids.splice(to, 0, id!)
+  emit('reorder-highlights', ids)
+}
+function onHlDrop(to: number) {
+  const from = highlights.value.findIndex(h => h.id === dragId.value)
+  dragId.value = null
+  overIndex.value = -1
+  reorderTo(from, to)
+}
+function move(i: number, d: number) { reorderTo(i, i + d) }
 function setFact(i: number, key: 'label' | 'value', v: string) {
   const facts = [...(props.draft.facts ?? [])]
   facts[i] = { ...facts[i]!, [key]: v }
@@ -279,8 +308,48 @@ function setLinkStyle(style: 'interior' | undefined) {
           <p class="hs-empty-hint">Click the hotspot tool, pick a type, then click on the scene to place one.</p>
         </div>
 
+        <!-- Highlights: their order is the order a guided visit shows them -->
+        <section v-if="highlights.length" class="hs-hl" aria-labelledby="hs-hl-title">
+          <div class="hs-hl__head">
+            <span id="hs-hl-title" class="hs-section-title">Highlights</span>
+            <span class="hs-hl__hint">{{ highlights.length > 1 ? 'Drag to set the order' : '' }}</span>
+          </div>
+          <ol class="hs-hl__list">
+            <li
+              v-for="(hs, i) in highlights"
+              :key="hs.id"
+              class="hs-hl__row"
+              :class="{ 'is-hidden': hs.hidden, 'is-drag': dragId === hs.id, 'is-over': overIndex === i && dragId && dragId !== hs.id }"
+              :draggable="highlights.length > 1"
+              @dragstart="onHlDragStart($event, hs.id)"
+              @dragover.prevent="overIndex = i"
+              @drop.prevent="onHlDrop(i)"
+              @dragend="dragId = null; overIndex = -1"
+            >
+              <span v-if="highlights.length > 1" class="hs-hl__grip" aria-hidden="true">
+                <svg width="10" height="14" viewBox="0 0 10 14" fill="currentColor"><circle cx="2" cy="2" r="1.4"/><circle cx="8" cy="2" r="1.4"/><circle cx="2" cy="7" r="1.4"/><circle cx="8" cy="7" r="1.4"/><circle cx="2" cy="12" r="1.4"/><circle cx="8" cy="12" r="1.4"/></svg>
+              </span>
+              <span class="hs-hl__num">{{ i + 1 }}</span>
+              <button type="button" class="hs-hl__name" @click="$emit('select', hs.id)">
+                <span>{{ hs.label || 'Unnamed highlight' }}</span>
+                <small>{{ hs.hidden ? 'Hidden from visitors' : hs.display === 'focus' ? 'Focus' : hs.kind === 'area' ? 'Area' : 'Object' }}</small>
+              </button>
+              <button v-if="highlights.length > 1" type="button" class="hs-hl__btn hs-hl__move" :disabled="i === 0" :aria-label="`Move ${hs.label || 'highlight'} up`" @click="move(i, -1)">↑</button>
+              <button v-if="highlights.length > 1" type="button" class="hs-hl__btn hs-hl__move" :disabled="i === highlights.length - 1" :aria-label="`Move ${hs.label || 'highlight'} down`" @click="move(i, 1)">↓</button>
+              <button type="button" class="hs-hl__btn" :aria-pressed="!!hs.hidden" :aria-label="hs.hidden ? `Show ${hs.label || 'highlight'} to visitors` : `Hide ${hs.label || 'highlight'} from visitors`" :title="hs.hidden ? 'Show to visitors' : 'Hide from visitors'" @click="$emit('toggle-highlight-hidden', hs.id, !hs.hidden)">
+                <svg v-if="!hs.hidden" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/></svg>
+                <svg v-else width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 3l18 18M10.6 5.1A10.8 10.8 0 0 1 12 5c6.5 0 10 7 10 7a17 17 0 0 1-3.2 4.2M6.6 6.6A17 17 0 0 0 2 12s3.5 7 10 7a10 10 0 0 0 5.4-1.6"/></svg>
+              </button>
+              <button type="button" class="hs-hl__btn hs-hl__del" :aria-label="`Delete ${hs.label || 'highlight'}`" title="Delete (Ctrl+Z brings it back)" @click="$emit('delete-highlight', hs.id)">
+                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 6h18M8 6V4h8v2M6 6l1 14h10l1-14"/></svg>
+              </button>
+            </li>
+          </ol>
+          <span v-if="others.length" class="hs-section-title hs-hl__others">Other hotspots</span>
+        </section>
+
         <button
-          v-for="hs in hotspots"
+          v-for="hs in others"
           :key="hs.id"
           class="hs-item"
           @click="$emit('select', hs.id)"
@@ -384,6 +453,7 @@ function setLinkStyle(style: 'interior' | undefined) {
                 <label class="hs-field-label">Boundary</label>
                 <div class="hs-boundary">
                   <span>{{ draft.points?.length || 0 }} corners</span>
+                  <button class="hs-btn-trace hs-btn-trace--quiet" @click="$emit('redraw-plot', true)">Edit points</button>
                   <button class="hs-btn-trace" @click="$emit('redraw-plot')">Redraw boundary</button>
                 </div>
               </div>
@@ -416,7 +486,8 @@ function setLinkStyle(style: 'interior' | undefined) {
               <label class="hs-field-label">Outline</label>
               <div class="hs-boundary">
                 <span>{{ draft.points?.length || 0 }} corners</span>
-                <button class="hs-btn-trace" @click="$emit('redraw-plot')">Redraw outline</button>
+                <button class="hs-btn-trace hs-btn-trace--quiet" @click="$emit('redraw-plot', true)">Edit points</button>
+                  <button class="hs-btn-trace" @click="$emit('redraw-plot')">Redraw outline</button>
               </div>
             </div>
 
@@ -435,7 +506,8 @@ function setLinkStyle(style: 'interior' | undefined) {
               />
               <div class="hs-boundary" style="margin-top: 8px">
                 <span>{{ draft.points?.length }} points</span>
-                <button class="hs-btn-trace" @click="$emit('redraw-plot')">Redraw arrow</button>
+                <button class="hs-btn-trace hs-btn-trace--quiet" @click="$emit('redraw-plot', true)">Edit points</button>
+                  <button class="hs-btn-trace" @click="$emit('redraw-plot')">Redraw arrow</button>
               </div>
             </div>
 
@@ -471,6 +543,7 @@ function setLinkStyle(style: 'interior' | undefined) {
                 <label class="hs-field-label">Outline</label>
                 <div class="hs-boundary">
                   <span>{{ draft.points?.length || 0 }} points</span>
+                  <button class="hs-btn-trace hs-btn-trace--quiet" @click="$emit('redraw-plot', true)">Edit points</button>
                   <button class="hs-btn-trace" @click="$emit('redraw-plot')">Redraw outline</button>
                 </div>
               </div>
@@ -1644,6 +1717,28 @@ function setLinkStyle(style: 'interior' | undefined) {
 .hs-card-color--custom span { text-shadow: 0 1px 2px rgba(0,0,0,0.6); pointer-events: none; }
 .hs-color-input { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; cursor: pointer; border: 0; padding: 0; }
 .hs-card-icon-colors { margin-top: 12px; }
+.hs-btn-trace--quiet { background: transparent !important; border: 1px solid rgba(255,255,255,0.18) !important; color: rgba(255,255,255,0.85) !important; }
+.hs-boundary { flex-wrap: wrap; gap: 6px; }
+.hs-hl { margin-bottom: 14px; }
+.hs-hl__head { display: flex; align-items: baseline; justify-content: space-between; margin-bottom: 6px; }
+.hs-hl__hint { font-size: 10.5px; color: rgba(255,255,255,0.4); }
+.hs-hl__list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 4px; }
+.hs-hl__row { display: flex; align-items: center; gap: 6px; padding: 4px 4px 4px 6px; border-radius: 9px; background: rgba(255,255,255,0.04); border: 1px solid transparent; }
+.hs-hl__row.is-hidden .hs-hl__name span { opacity: 0.5; }
+.hs-hl__row.is-drag { opacity: 0.4; }
+.hs-hl__row.is-over { border-color: rgba(96,165,250,0.8); }
+.hs-hl__grip { color: rgba(255,255,255,0.35); cursor: grab; display: grid; place-items: center; width: 12px; }
+.hs-hl__num { font-variant-numeric: tabular-nums; font-size: 11px; font-weight: 700; color: rgba(255,255,255,0.55); width: 14px; text-align: right; }
+.hs-hl__name { flex: 1; min-width: 0; min-height: 40px; display: flex; flex-direction: column; justify-content: center; align-items: flex-start; background: none; border: 0; color: #fff; text-align: left; cursor: pointer; padding: 0 4px; font: inherit; border-radius: 6px; }
+.hs-hl__name span { font-size: 12.5px; font-weight: 600; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.hs-hl__name small { font-size: 10.5px; color: rgba(255,255,255,0.45); }
+.hs-hl__name:focus-visible, .hs-hl__btn:focus-visible { outline: 2px solid #fff; outline-offset: 1px; }
+.hs-hl__btn { width: 32px; height: 36px; display: grid; place-items: center; border: 0; border-radius: 7px; background: transparent; color: rgba(255,255,255,0.65); cursor: pointer; font-size: 13px; }
+.hs-hl__btn:hover:not(:disabled) { background: rgba(255,255,255,0.08); color: #fff; }
+.hs-hl__btn:disabled { opacity: 0.25; cursor: default; }
+.hs-hl__move { width: 24px; }
+.hs-hl__del:hover:not(:disabled) { color: #f87171; }
+.hs-hl__others { display: block; margin-top: 14px; }
 .hs-seg { display: flex; gap: 4px; padding: 3px; border-radius: 9px; background: rgba(255,255,255,0.06); }
 .hs-seg button { flex: 1; min-height: 40px; border: 0; border-radius: 7px; background: transparent; color: rgba(255,255,255,0.7); font: inherit; font-size: 12px; font-weight: 600; cursor: pointer; }
 .hs-seg button.on { background: rgba(255,255,255,0.92); color: #0e0f12; }

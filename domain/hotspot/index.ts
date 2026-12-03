@@ -36,6 +36,10 @@ export interface Hotspot {
   ask?: boolean
   view?: { yaw: number; pitch: number; zoom: number }
   facts?: HighlightFact[]
+  /** Place in the scene's highlight list (guided-visit order). */
+  order?: number
+  /** Kept in the editor, not shown to visitors. */
+  hidden?: boolean
   plotStatus?: PlotStatus
   plotPrice?: string
   plotSize?: string

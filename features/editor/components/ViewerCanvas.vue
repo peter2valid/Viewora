@@ -2,6 +2,7 @@
   <main
     class="absolute inset-0 z-0 overflow-hidden bg-bg"
     :class="[
+      phonePreview ? 'phone-preview' : '',
       (isHotspotMode || isTracing) && hasScene ? 'cursor-crosshair' : '',
       hideNavArrows ? 'hide-nav-arrows' : ''
     ]"
@@ -41,7 +42,28 @@
       @update-trace="$emit('update-trace', $event)"
       @close-trace="$emit('close-trace')"
       @remove-trace-point="$emit('remove-trace-point', $event)"
+      @move-trace-point="$emit('move-trace-point', $event)"
+      @insert-trace-point="$emit('insert-trace-point', $event)"
     />
+
+    <!-- Phone preview toggle (desktop only) -->
+    <button
+      v-if="hasScene"
+      type="button"
+      class="phone-toggle"
+      :aria-pressed="phonePreview"
+      :title="phonePreview ? 'Back to full width' : 'See this scene at phone size (360 px)'"
+      @click="phonePreview = !phonePreview"
+    >
+      <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><rect x="6" y="2" width="12" height="20" rx="2.5"/><path d="M11 18h2"/></svg>
+      {{ phonePreview ? 'Full width' : 'Phone size' }}
+    </button>
+    <div v-if="wideOnPhone.length" class="phone-warn" role="status">
+      <p v-for="h in wideOnPhone.slice(0, 3)" :key="h.id">
+        <strong>{{ h.label || 'A highlight' }}</strong> is wider than a phone screen. On phones visitors drag to see all of it; choose Focus to keep them on it.
+      </p>
+      <p v-if="wideOnPhone.length > 3">And {{ wideOnPhone.length - 3 }} more.</p>
+    </div>
 
     <!-- Tracing Overlay: 4-corner video surface -->
     <Transition name="badge-confirm">
@@ -214,6 +236,7 @@ import { useEditorStore } from '~/features/editor/store/useEditorStore'
 import type { TourScene } from '~/domain/scene'
 import type { Hotspot } from '~/domain/hotspot'
 import type { LiveViewerSettings } from '~/shared/utils/viewerAdapters/psvAdapter'
+import { orderedHighlights, widerThanPhone } from '~/shared/spotlight/fromHotspot'
 
 const props = defineProps<{
   activeScene: TourScene | null
@@ -230,6 +253,13 @@ const props = defineProps<{
 }>()
 
 const editorStore = useEditorStore()
+
+// Phone preview: the canvas narrows to a 360 px phone, and highlights too wide
+// for a phone screen are listed (visitors there drag to see the rest).
+const phonePreview = ref(false)
+const wideOnPhone = computed(() => phonePreview.value
+  ? orderedHighlights(props.hotspots ?? []).filter(h => !h.hidden && widerThanPhone(h))
+  : [])
 
 const emit = defineEmits<{
   (e: 'loaded'): void
@@ -249,6 +279,8 @@ const emit = defineEmits<{
   (e: 'undo-trace'): void
   (e: 'cancel-trace'): void
   (e: 'remove-trace-point', index: number): void
+  (e: 'move-trace-point', payload: { index: number; yaw: number; pitch: number }): void
+  (e: 'insert-trace-point', payload: { index: number; yaw: number; pitch: number }): void
 }>()
 
 const isTouch = typeof window !== 'undefined' && window.matchMedia?.('(pointer: coarse)').matches
@@ -265,13 +297,13 @@ const traceHint = computed(() => {
   if (props.traceMode === 'road') {
     if (n === 0) return `${isTouch ? 'Tap' : 'Click'} along the road where the arrow starts`
     if (n === 1) return `${isTouch ? 'Tap' : 'Click'} where the arrow should point (add bends on the way)`
-    return isTouch ? 'Add more points or tap Finish' : 'Add more points, press Enter, or Finish'
+    return isTouch ? 'Add points, drag a dot to move it, or tap Finish' : 'Add points, drag a dot to move it, press Enter, or Finish'
   }
   const hl = props.traceMode === 'object' || props.traceMode === 'area'
   if (n === 0 && hl) return isTouch ? 'Tap around the edge of the object, in order' : 'Click around the edge of the object, in order. Zoom in for accuracy.'
   if (n === 0) return isTouch ? 'Tap each corner of the plot, in order' : 'Click each corner of the plot, in order. Zoom in for accuracy.'
   if (n < 3) return `Add ${3 - n} more corner${3 - n === 1 ? '' : 's'} · tap a dot to remove it`
-  return isTouch ? 'Tap the first corner or Finish to close' : 'Click the first corner, press Enter, or Finish'
+  return isTouch ? 'Drag a dot to move it, + adds one · Finish to save' : 'Drag a dot to move it, + adds one · Enter or Finish to save'
 })
 
 const hasScene = computed(() => Boolean(props.activeScene?.imageUrl))
@@ -358,6 +390,31 @@ defineExpose({ refreshSettings, clientToSpherical, currentView })
 </script>
 
 <style scoped>
+.phone-toggle {
+  position: absolute; right: 16px; bottom: 150px; z-index: 25;
+  display: none; align-items: center; gap: 6px;
+  min-height: 36px; padding: 0 12px; border-radius: 9px;
+  background: rgba(15, 17, 21, 0.82); color: #fff; border: 1px solid rgba(255, 255, 255, 0.14);
+  font-size: 12px; font-weight: 600; cursor: pointer;
+}
+.phone-toggle:hover { background: rgba(15, 17, 21, 0.95); }
+.phone-toggle[aria-pressed='true'] { background: #fff; color: #0e0f12; }
+.phone-toggle:focus-visible { outline: 2px solid #fff; outline-offset: 2px; }
+@media (min-width: 1024px) { .phone-toggle { display: inline-flex; } }
+.phone-preview { background: #0b0c0f; }
+.phone-preview :deep(.canvas) {
+  left: calc(50% - 180px); right: auto; width: 360px;
+  top: 120px; bottom: 24px; max-height: 760px;
+  border-radius: 18px; overflow: hidden; outline: 1px solid rgba(255, 255, 255, 0.16);
+}
+.phone-warn {
+  position: absolute; right: 16px; bottom: 196px; z-index: 25; width: 280px;
+  padding: 10px 12px; border-radius: 10px;
+  background: rgba(15, 17, 21, 0.92); border: 1px solid rgba(250, 204, 21, 0.45);
+  color: rgba(255, 255, 255, 0.85); font-size: 12px; line-height: 1.45;
+}
+.phone-warn p + p { margin-top: 6px; }
+.phone-warn strong { color: #fde68a; }
 .trace-surface-bar { top: 132px; }
 /* Sits below the TopBar (ends ~68px) and the 360/Photos/Details tabs (ends
    ~120px). It used to sit at 16px — underneath the header, which is in a

@@ -164,7 +164,7 @@ export function useHotspotEditor(
     return hotspots.map(h => {
       if (h.id !== editingId) return h
       const d = editDraft.value
-      return { ...h, label: d.label, description: d.description, url: d.url, targetSceneId: d.targetSceneId, type: d.type as any, icon: d.icon, navColor: d.navColor, floorLabel: d.floorLabel, labelColor: d.labelColor, labelBold: d.labelBold, scale: d.scale, hoverScale: d.hoverScale, strokeScale: d.strokeScale, corners: d.corners, imageUrl: d.imageUrl, kind: d.kind, points: d.points, plotStatus: d.plotStatus, plotPrice: d.plotPrice, plotSize: d.plotSize, arrowWidth: d.arrowWidth, linkStyle: d.type === 'scene_link' ? d.linkStyle : undefined, cardStyle: d.type === 'info' ? d.cardStyle || undefined : undefined, cardColor: d.type === 'info' ? d.cardColor || undefined : undefined, cardIconColor: d.type === 'info' ? d.cardIconColor || undefined : undefined, display: d.display, tag: d.tag, ask: d.ask, facts: d.facts, view: d.view, videoUrl: d.type === 'info' ? d.videoUrl || undefined : undefined, previewOpen: d.type === 'info' && !d.kind && !!d.cardStyle }
+      return { ...h, label: d.label, description: d.description, url: d.url, targetSceneId: d.targetSceneId, type: d.type as any, icon: d.icon, navColor: d.navColor, floorLabel: d.floorLabel, labelColor: d.labelColor, labelBold: d.labelBold, scale: d.scale, hoverScale: d.hoverScale, strokeScale: d.strokeScale, corners: d.corners, imageUrl: d.imageUrl, kind: d.kind, points: d.points, plotStatus: d.plotStatus, plotPrice: d.plotPrice, plotSize: d.plotSize, arrowWidth: d.arrowWidth, linkStyle: d.type === 'scene_link' ? d.linkStyle : undefined, cardStyle: d.type === 'info' ? d.cardStyle || undefined : undefined, cardColor: d.type === 'info' ? d.cardColor || undefined : undefined, cardIconColor: d.type === 'info' ? d.cardIconColor || undefined : undefined, display: d.display, tag: d.tag, ask: d.ask, facts: d.facts, view: d.view, order: d.order, hidden: d.hidden, videoUrl: d.type === 'info' ? d.videoUrl || undefined : undefined, previewOpen: d.type === 'info' && !d.kind && !!d.cardStyle }
     })
   })
 
@@ -233,7 +233,8 @@ export function useHotspotEditor(
    * Start drawing a plot boundary, an estate/phase outline, or a road path
    * (ground arrow) — or redraw an existing one when `redrawId` is given.
    */
-  function startPlotDrawing(redrawId: string | null = null, kind: 'plot' | 'zone' | 'road' | 'object' | 'area' = 'plot') {
+  /** keep: start from the shape's own points, to drag them or add more (instead of drawing again). */
+  function startPlotDrawing(redrawId: string | null = null, kind: 'plot' | 'zone' | 'road' | 'object' | 'area' = 'plot', keep = false) {
     if (!selectedSceneId.value) { showToast('Upload a drone or 360 photo first.', 'error'); return }
     if (isLocalSceneId(selectedSceneId.value)) { showToast('Wait for the photo to finish uploading, then draw.', 'error'); return }
     showTypePicker.value = false
@@ -241,8 +242,23 @@ export function useHotspotEditor(
     editorStore.setMode('view')
     traceMode.value = kind
     redrawPlotId.value = redrawId
-    tracePoints.value = []
+    const own = keep && redrawId ? (hotspotsByScene.value[selectedSceneId.value] ?? []).find(h => h.id === redrawId)?.points : null
+    tracePoints.value = own?.length ? own.map(p => ({ yaw: p.yaw, pitch: p.pitch })) : []
     isTracing.value = true
+  }
+
+  /** A point dragged in the viewer. */
+  function moveTracePoint(p: { index: number; yaw: number; pitch: number }) {
+    if (!isTracing.value || p.index < 0 || p.index >= tracePoints.value.length) return
+    tracePoints.value = tracePoints.value.map((q, i) => i === p.index ? { yaw: p.yaw, pitch: p.pitch } : q)
+  }
+
+  /** "+" on an edge: a new point between two others. */
+  function insertTracePoint(p: { index: number; yaw: number; pitch: number }) {
+    if (!isTracing.value || tracePoints.value.length >= 64) return
+    const next = [...tracePoints.value]
+    next.splice(Math.max(0, Math.min(p.index, next.length)), 0, { yaw: p.yaw, pitch: p.pitch })
+    tracePoints.value = next
   }
 
   function cancelTracing() {
@@ -450,7 +466,7 @@ export function useHotspotEditor(
       targetSceneId: d.targetSceneId, description: d.description, icon: d.icon, navColor: d.navColor, floorLabel: d.floorLabel, labelColor: d.labelColor,
       labelBold: d.labelBold, scale: d.scale, hoverScale: d.hoverScale, strokeScale: d.strokeScale,
       corners: d.corners, imageUrl: d.imageUrl, kind: d.kind, points: d.points, plotStatus: d.plotStatus,
-      plotPrice: d.plotPrice, plotSize: d.plotSize, linkStyle: d.type === 'scene_link' ? d.linkStyle : undefined, cardStyle: d.type === 'info' ? d.cardStyle || undefined : undefined, cardColor: d.type === 'info' ? d.cardColor || undefined : undefined, cardIconColor: d.type === 'info' ? d.cardIconColor || undefined : undefined, display: d.display, tag: d.tag, ask: d.ask, facts: d.facts, view: d.view, videoUrl: d.type === 'info' ? d.videoUrl || undefined : undefined, _pending: true,
+      plotPrice: d.plotPrice, plotSize: d.plotSize, linkStyle: d.type === 'scene_link' ? d.linkStyle : undefined, cardStyle: d.type === 'info' ? d.cardStyle || undefined : undefined, cardColor: d.type === 'info' ? d.cardColor || undefined : undefined, cardIconColor: d.type === 'info' ? d.cardIconColor || undefined : undefined, display: d.display, tag: d.tag, ask: d.ask, facts: d.facts, view: d.view, order: d.order, hidden: d.hidden, videoUrl: d.type === 'info' ? d.videoUrl || undefined : undefined, _pending: true,
     }
     const exists = (hotspotsByScene.value[sceneId] ?? []).some(h => h.id === id)
     if (exists) replaceHotspot(sceneId, id, entry)
@@ -730,6 +746,31 @@ export function useHotspotEditor(
     editorStore.selectHotspot(null)
   }
 
+  // ── Highlight list (side panel) ────────────────────────────
+  function patchHighlight(id: string, patch: Partial<EditorHotspot>, errorMsg: string) {
+    const sceneId = selectedSceneId.value
+    const hs = (hotspotsByScene.value[sceneId] ?? []).find(h => h.id === id)
+    if (!hs) return
+    patchHotspotLocal(sceneId, id, patch)
+    if (editorStore.selectedHotspotId === id) editDraft.value = { ...editDraft.value, ...(patch as any) }
+    void sendPatch(sceneId, id, { content: buildContent({ ...draftFromHotspot({ ...hs, ...patch }) }) }, errorMsg)
+  }
+
+  /** The scene's highlights in a new order (the order a guided visit shows them). */
+  function reorderHighlights(ids: string[]) {
+    const sceneId = selectedSceneId.value
+    const list = hotspotsByScene.value[sceneId] ?? []
+    ids.forEach((id, i) => {
+      const hs = list.find(h => h.id === id)
+      if (hs && hs.order !== i) patchHighlight(id, { order: i }, 'Could not save the new order')
+    })
+  }
+
+  function setHighlightHidden(id: string, hidden: boolean) {
+    patchHighlight(id, { hidden: hidden || undefined }, hidden ? 'Could not hide it' : 'Could not show it')
+    showToast(hidden ? 'Hidden from visitors' : 'Visitors can see it again')
+  }
+
   function confirmDeleteHotspot() {
     const id = editorStore.selectedHotspotId
     if (id) deleteHotspot(id)
@@ -756,7 +797,7 @@ export function useHotspotEditor(
       scale: Number(d.scale), hoverScale: Number(d.hoverScale), strokeScale: Number(d.strokeScale),
       corners: d.corners, imageUrl: d.imageUrl, kind: d.kind, points: d.points, plotStatus: d.plotStatus,
       plotPrice: d.plotPrice, plotSize: d.plotSize, linkStyle: d.type === 'scene_link' ? d.linkStyle : undefined,
-      cardStyle: d.type === 'info' ? d.cardStyle || undefined : undefined, cardColor: d.type === 'info' ? d.cardColor || undefined : undefined, cardIconColor: d.type === 'info' ? d.cardIconColor || undefined : undefined, display: d.display, tag: d.tag, ask: d.ask, facts: d.facts, view: d.view, videoUrl: d.type === 'info' ? d.videoUrl || undefined : undefined,
+      cardStyle: d.type === 'info' ? d.cardStyle || undefined : undefined, cardColor: d.type === 'info' ? d.cardColor || undefined : undefined, cardIconColor: d.type === 'info' ? d.cardIconColor || undefined : undefined, display: d.display, tag: d.tag, ask: d.ask, facts: d.facts, view: d.view, order: d.order, hidden: d.hidden, videoUrl: d.type === 'info' ? d.videoUrl || undefined : undefined,
     })
 
     showToast('Hotspot updated')
@@ -915,7 +956,11 @@ export function useHotspotEditor(
     startPlotDrawing,
     cancelTracing,
     undoTracePoint,
+    reorderHighlights: capture('Reorder highlights', reorderHighlights),
+    setHighlightHidden: capture('Hide highlight', setHighlightHidden),
     removeTracePoint,
+    moveTracePoint,
+    insertTracePoint,
     finishPlotDrawing: capture('Draw shape', finishPlotDrawing),
     handleUpdateTrace,
     placeHotspotDirect,

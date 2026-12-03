@@ -208,7 +208,7 @@ function hotspotSignature(hs: Hotspot): string {
     hs.cardStyle ?? '',
     hs.cardColor ?? '',
     hs.cardIconColor ?? '',
-    hs.tag ?? '',
+    hs.tag ?? '', hs.hidden ? 1 : 0, hs.order ?? '',
     hs.labelBold ? 'b' : '',
     hs.videoUrl ?? '',
     hs.previewOpen ? '1' : '',
@@ -1772,6 +1772,9 @@ const TRACE_DOT_PREFIX = 'trace-dot-'
 const TRACE_SHAPE_ID = 'trace-poly'
 const traceMarkerIds = new WeakMap<PsvViewerHandle, Set<string>>()
 
+export { sphericalMidpoint, traceMidHandles } from './traceGeometry'
+import { traceMidHandles } from './traceGeometry'
+
 export function isTraceMarkerId(id: string): boolean {
   return id.startsWith('trace-')
 }
@@ -1833,14 +1836,29 @@ export function renderTrace(handle: PsvViewerHandle | null, points: Array<{ yaw:
     handle.markers.addMarker({
       id,
       position: p,
-      html: `<div class="psv-hs-trace-dot${first ? ' psv-hs-trace-dot--first' : ''}${first && closable ? ' psv-hs-trace-dot--closable' : ''}"></div>`,
+      html: `<div class="psv-hs-trace-dot${first ? ' psv-hs-trace-dot--first' : ''}${first && closable ? ' psv-hs-trace-dot--closable' : ''}" data-trace-i="${i}"></div>`,
       size: first ? { width: 24, height: 24 } : { width: 20, height: 20 },
       className: first ? 'psv-marker--trace-dot psv-marker--trace-first' : 'psv-marker--trace-dot',
       anchor: 'center center',
-      tooltip: { content: first && closable ? 'Click to close the shape' : 'Click to remove this corner', position: 'top center' },
+      tooltip: { content: first && closable ? 'Click to close the shape · drag to move' : 'Drag to move · click to remove', position: 'top center' },
     })
     ids!.add(id)
   })
+
+  // "+" halfway along each edge: click to add a point there, then drag it.
+  for (const m of traceMidHandles(points, open)) {
+    const id = `trace-mid-${m.at}`
+    handle.markers.addMarker({
+      id,
+      position: m.p,
+      html: `<div class="psv-hs-trace-mid" data-trace-mid="${m.at}" aria-hidden="true">+</div>`,
+      size: { width: 18, height: 18 },
+      className: 'psv-marker--trace-dot psv-marker--trace-mid',
+      anchor: 'center center',
+      tooltip: { content: 'Add a point here', position: 'top center' },
+    })
+    ids.add(id)
+  }
 }
 
 export function toggleHotspotActive(handle: PsvViewerHandle | null, id: string, active: boolean): void {

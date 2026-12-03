@@ -24,6 +24,8 @@
           @update-trace="emit('update-trace', $event)"
           @close-trace="emit('close-trace')"
           @remove-trace-point="emit('remove-trace-point', $event)"
+          @move-trace-point="emit('move-trace-point', $event)"
+          @insert-trace-point="emit('insert-trace-point', $event)"
         />
       </div>
 
@@ -78,6 +80,8 @@ const emit = defineEmits<{
   (e: 'update-trace', payload: { yaw: number; pitch: number }): void
   (e: 'close-trace'): void
   (e: 'remove-trace-point', index: number): void
+  (e: 'move-trace-point', payload: { index: number; yaw: number; pitch: number }): void
+  (e: 'insert-trace-point', payload: { index: number; yaw: number; pitch: number }): void
 }>()
 
 // Computed (not inline in the template) so PsvViewer's deep hotspot watcher

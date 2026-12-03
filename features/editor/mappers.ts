@@ -41,6 +41,8 @@ export function mapDbHotspot(h: any): EditorHotspot {
     ask: h?.content?.ask ?? undefined,
     view: h?.content?.view ?? undefined,
     facts: Array.isArray(h?.content?.facts) ? h?.content?.facts : undefined,
+    order: Number.isInteger(h?.content?.order) ? h.content.order : undefined,
+    hidden: h?.content?.hidden === true ? true : undefined,
   }
 }
 

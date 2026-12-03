@@ -65,6 +65,7 @@ import {
   syncHotspots,
   destroy,
   renderTrace,
+  traceMidHandles,
   clearTrace,
   isTraceMarkerId,
   getHotspotScreenPos,
@@ -114,6 +115,10 @@ const emit = defineEmits<{
   (e: 'update-trace', payload: { yaw: number; pitch: number }): void
   (e: 'close-trace'): void
   (e: 'remove-trace-point', index: number): void
+  /** A drawn point dragged somewhere else. */
+  (e: 'move-trace-point', payload: { index: number; yaw: number; pitch: number }): void
+  /** "+" on an edge: a new point at `index`. */
+  (e: 'insert-trace-point', payload: { index: number; yaw: number; pitch: number }): void
 }>()
 
 type State = 'loading' | 'ready' | 'error' | 'empty'
@@ -597,8 +602,82 @@ async function initWithScene(scene: TourScene) {
   }
 }
 
+// ── Drawing: drag a point, click it (close / remove), or "+" to add one ──
+// PSV pans on mousedown / touchstart, so those are stopped on the trace
+// handles and the clicks are handled here instead of by the markers plugin.
+const traceDrag = { index: -1, mid: -1, startX: 0, startY: 0, moved: false, rect: null as DOMRect | null, raf: 0, last: null as null | { yaw: number; pitch: number }, el: null as HTMLElement | null }
+function traceHandleOf(e: Event): HTMLElement | null {
+  if (!props.isTracing) return null
+  return (e.target as HTMLElement | null)?.closest?.('[data-trace-i], [data-trace-mid]') as HTMLElement | null
+}
+function blockPanOnTraceHandle(e: Event) {
+  if (traceHandleOf(e)) e.stopPropagation()
+}
+function traceCoords(e: PointerEvent) {
+  const rect = traceDrag.rect
+  if (!rect || !handle.value) return null
+  try {
+    return handle.value.viewer.dataHelper.viewerCoordsToSphericalCoords({ x: e.clientX - rect.left, y: e.clientY - rect.top }) as { yaw: number; pitch: number } | null
+  } catch { return null }
+}
+const wrapYaw = (y: number) => (y > Math.PI ? y - 2 * Math.PI : y)
+function onTracePointerDown(e: PointerEvent): boolean {
+  const el = traceHandleOf(e)
+  if (!el) return false
+  traceDrag.index = el.hasAttribute('data-trace-i') ? Number(el.getAttribute('data-trace-i')) : -1
+  traceDrag.mid = el.hasAttribute('data-trace-mid') ? Number(el.getAttribute('data-trace-mid')) : -1
+  traceDrag.startX = e.clientX
+  traceDrag.startY = e.clientY
+  traceDrag.moved = false
+  traceDrag.rect = containerEl.value?.getBoundingClientRect() ?? null
+  traceDrag.el = el.closest('.psv-marker') as HTMLElement | null
+  e.stopPropagation()
+  e.preventDefault()
+  return true
+}
+function onTracePointerMove(e: PointerEvent): boolean {
+  if (traceDrag.index < 0) return traceDrag.mid >= 0
+  if (!traceDrag.moved && Math.hypot(e.clientX - traceDrag.startX, e.clientY - traceDrag.startY) > 4) {
+    traceDrag.moved = true
+    traceDrag.el?.classList.add('is-dragging')
+  }
+  if (!traceDrag.moved) return true
+  const c = traceCoords(e)
+  if (c) {
+    traceDrag.last = { yaw: wrapYaw(c.yaw), pitch: c.pitch }
+    if (!traceDrag.raf) {
+      traceDrag.raf = requestAnimationFrame(() => {
+        traceDrag.raf = 0
+        if (traceDrag.index >= 0 && traceDrag.last) emit('move-trace-point', { index: traceDrag.index, ...traceDrag.last })
+      })
+    }
+  }
+  return true
+}
+function onTracePointerUp(e: PointerEvent): boolean {
+  if (traceDrag.index < 0 && traceDrag.mid < 0) return false
+  const { index, mid, moved } = traceDrag
+  if (traceDrag.raf) { cancelAnimationFrame(traceDrag.raf); traceDrag.raf = 0 }
+  traceDrag.el?.classList.remove('is-dragging')
+  if (index >= 0 && moved) {
+    const c = traceCoords(e)
+    if (c) emit('move-trace-point', { index, yaw: wrapYaw(c.yaw), pitch: c.pitch })
+  } else if (index >= 0) {
+    if (index === 0 && props.traceClosable) emit('close-trace')
+    else emit('remove-trace-point', index)
+  } else if (mid >= 0) {
+    const pts = (props.tracePoints ?? []) as Array<{ yaw: number; pitch: number }>
+    const h = traceMidHandles(pts, Boolean(props.traceOpen)).find(m => m.at === mid)
+    if (h) emit('insert-trace-point', { index: mid, ...h.p })
+  }
+  traceDrag.index = -1; traceDrag.mid = -1; traceDrag.moved = false; traceDrag.el = null; traceDrag.last = null
+  e.stopPropagation()
+  return true
+}
+
 // ── Custom Drag-and-Drop Repositioning ──────────────────────────
 function onPointerDown(e: PointerEvent) {
+  if (onTracePointerDown(e)) return
   if (!props.isEditing) return
   const markerEl = (e.target as HTMLElement).closest('[data-vhs-id]')
   if (!markerEl) return
@@ -628,6 +707,7 @@ function onPointerDown(e: PointerEvent) {
 }
 
 function onPointerMove(e: PointerEvent) {
+  if (onTracePointerMove(e)) return
   if (!dragTracker.active || !dragTracker.hotspotId || !handle.value) return
 
   const dx = e.clientX - dragTracker.startX
@@ -662,6 +742,7 @@ function onPointerMove(e: PointerEvent) {
 }
 
 function onPointerUp(e: PointerEvent) {
+  if (onTracePointerUp(e)) return
   if (!dragTracker.active) return
 
   if (dragTracker.moved && dragTracker.hotspotId && handle.value) {
@@ -691,6 +772,8 @@ onMounted(() => {
     resizeObserver = new ResizeObserver(scheduleResize)
     resizeObserver.observe(containerEl.value)
     containerEl.value.addEventListener('pointerdown', onPointerDown, { capture: true })
+    containerEl.value.addEventListener('mousedown', blockPanOnTraceHandle, { capture: true })
+    containerEl.value.addEventListener('touchstart', blockPanOnTraceHandle, { capture: true })
   }
   rootEl.value?.addEventListener('pointermove', onMenuPointerMove, { passive: true })
   rootEl.value?.addEventListener('pointerleave', onMenuPointerLeave)
@@ -704,6 +787,8 @@ onMounted(() => {
 onBeforeUnmount(() => {
   if (containerEl.value) {
     containerEl.value.removeEventListener('pointerdown', onPointerDown, { capture: true })
+    containerEl.value.removeEventListener('mousedown', blockPanOnTraceHandle, { capture: true })
+    containerEl.value.removeEventListener('touchstart', blockPanOnTraceHandle, { capture: true })
   }
   rootEl.value?.removeEventListener('pointermove', onMenuPointerMove)
   rootEl.value?.removeEventListener('pointerleave', onMenuPointerLeave)

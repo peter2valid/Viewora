@@ -60,6 +60,8 @@
       @update-trace="handleUpdateTrace"
       @close-trace="finishPlotDrawing"
       @remove-trace-point="removeTracePoint"
+      @move-trace-point="moveTracePoint"
+      @insert-trace-point="insertTracePoint"
       @undo-trace="undoTracePoint"
       @cancel-trace="cancelTracing"
       @cancel-placement="onCancelPlacement"
@@ -104,8 +106,11 @@
       @save="saveHotspotEdit"
       @delete="confirmDeleteHotspot"
       @start-tracing="startTracing"
-      @redraw-plot="startPlotDrawing(editorStore.selectedHotspotId, editDraft.kind === 'zone' || editDraft.kind === 'road' || editDraft.kind === 'object' || editDraft.kind === 'area' ? editDraft.kind : 'plot')"
+      @redraw-plot="startPlotDrawing(editorStore.selectedHotspotId, editDraft.kind === 'zone' || editDraft.kind === 'road' || editDraft.kind === 'object' || editDraft.kind === 'area' ? editDraft.kind : 'plot', !!$event)"
       @use-view="useHighlightView"
+      @reorder-highlights="reorderHighlights"
+      @toggle-highlight-hidden="setHighlightHidden"
+      @delete-highlight="deleteHotspot"
       @split-plot="(g) => editorStore.selectedHotspotId && splitPlotIntoGrid(editorStore.selectedHotspotId, g.rows, g.cols)"
       :copied-style="copiedStyle"
       :scene-style-count="styleTargetsInScene.length"
@@ -984,6 +989,10 @@ const {
   cancelTracing,
   undoTracePoint,
   removeTracePoint,
+  moveTracePoint,
+  insertTracePoint,
+  reorderHighlights,
+  setHighlightHidden,
   finishPlotDrawing,
   handleUpdateTrace,
   placeHotspotDirect,
@@ -2219,6 +2228,11 @@ function handleKeydown(e: KeyboardEvent) {
   if ((e.ctrlKey || e.metaKey) && e.altKey && editorStore.selectedHotspotId && !isPreviewMode.value && quickEditHotspotId.value === null) {
     if (e.code === 'KeyC') { e.preventDefault(); copyHotspotStyle(); return }
     if (e.code === 'KeyV' && copiedStyle.value) { e.preventDefault(); pasteHotspotStyle(); return }
+  }
+  // Del removes the selected hotspot (Ctrl+Z brings it back).
+  if (e.key === 'Delete' && !e.ctrlKey && !e.metaKey && !e.altKey && editorStore.selectedHotspotId && !isPreviewMode.value && quickEditHotspotId.value === null) {
+    e.preventDefault()
+    deleteHotspot(editorStore.selectedHotspotId)
   }
 }
 
