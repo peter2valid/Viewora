@@ -3,7 +3,7 @@ import { DEFAULT_NAV_COLOR, FLOOR_CHANGE_GLYPHS, navPreview, type FloorGlyph, ty
 export interface HotspotIconDef {
   key: string
   label: string
-  group: 'info' | 'video' | 'camera' | 'star' | 'nav'
+  group: 'info' | 'video' | 'camera' | 'star' | 'marzipano' | 'nav'
   url: string
   /** Kept so saved hotspots still resolve, but no longer offered in the pickers. */
   legacy?: boolean
@@ -69,6 +69,14 @@ export const HOTSPOT_ICON_DEFS: HotspotIconDef[] = [
   { key: 'star-yellow',        label: 'Star Yellow',     group: 'star',   url: '/hotspot-icons/star-yellow.png' },
   { key: 'star-blue',          label: 'Star Blue',       group: 'star',   url: '/hotspot-icons/star-blue.png' },
   { key: 'star-green',         label: 'Star Green',      group: 'star',   url: '/hotspot-icons/star-green.png' },
+
+  // Marzipano demo icons (Apache-2.0, Google; see public/hotspot-icons/marzipano/NOTICE.txt)
+  { key: 'mz-ring',            label: 'Ring',            group: 'marzipano', url: '/hotspot-icons/marzipano/ring.png' },
+  { key: 'mz-ring-shadow',     label: 'Ring (shadow)',   group: 'marzipano', url: '/hotspot-icons/marzipano/ring-shadow.png' },
+  { key: 'mz-camera',          label: 'Camera',          group: 'marzipano', url: '/hotspot-icons/marzipano/camera.png' },
+  { key: 'mz-person',          label: 'Person',          group: 'marzipano', url: '/hotspot-icons/marzipano/person.png' },
+  { key: 'mz-info',            label: 'Info (white)',    group: 'marzipano', url: '/hotspot-icons/marzipano/info.png' },
+  { key: 'mz-info-dark',       label: 'Info (dark)',     group: 'marzipano', url: '/hotspot-icons/marzipano/info-dark.png' },
 
   // ── Navigation (scene links) ──────────────────────────────
   // Generated from NAV_STYLES below; drawn by floorCursor.ts from navGlyphs.ts.
@@ -170,5 +178,6 @@ export const ICON_GROUPS: Array<{ label: string; key: HotspotIconDef['group'] }>
   { label: 'Video',      key: 'video' },
   { label: 'Camera',     key: 'camera' },
   { label: 'Stars',      key: 'star' },
+  { label: 'Marzipano',  key: 'marzipano' },
   { label: 'Navigation', key: 'nav' },
 ]

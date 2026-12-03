@@ -1,0 +1,5 @@
+Icons in this folder are from Marzipano (https://www.marzipano.net/,
+https://github.com/google/marzipano): the "Hotspot styles" and "Sample tour"
+demos. Copyright 2016 Google Inc. Licensed under the Apache License,
+Version 2.0 (https://www.apache.org/licenses/LICENSE-2.0). Resized and
+cropped to square for Viewora's hotspot icon picker.

@@ -8,6 +8,7 @@
 
 import { navColor } from '../navGlyphs'
 import { openMediaLightbox, youtubeId, youtubeThumb } from './mediaLightbox'
+import { HOTSPOT_ICONS_BY_KEY } from '../hotspotIcons'
 
 export type CardStyle = 'reveal' | 'bubble' | 'note' | 'flip' | 'tip'
 
@@ -33,6 +34,8 @@ export interface CardHotspot {
   cardStyle?: string
   cardColor?: string
   videoUrl?: string
+  /** An icon from the picker; drawn in place of the look's own camera / "i". */
+  icon?: string | null
 }
 
 const esc = (s: string) => s.replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]!))
@@ -52,6 +55,10 @@ export function buildCardStyleEl(h: CardHotspot): HTMLElement {
   const link = h.url && /^https?:\/\//i.test(h.url) ? esc(h.url) : ''
   const more = link ? `<a class="vhs-card__link" href="${link}" target="_blank" rel="noopener noreferrer">Open link</a>` : ''
   const yt = youtubeId(h.videoUrl)
+  const iconUrl = HOTSPOT_ICONS_BY_KEY[h.icon || ''] || ''
+  const pic = iconUrl ? `<img src="${esc(iconUrl)}" alt="" draggable="false">` : ''
+  const camera = pic || ICON_CAMERA
+  const info = pic || ICON_INFO
   // A video: its YouTube still with a play button, in place of the picture.
   const shot = yt ? safeImg(youtubeThumb(yt)) : img
   const play = yt ? `<span class="vhs-card__play" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M8 5.5v13l11-6.5z" fill="currentColor"/></svg></span>` : ''
@@ -60,7 +67,7 @@ export function buildCardStyleEl(h: CardHotspot): HTMLElement {
     : ''
 
   const wrap = document.createElement('div')
-  wrap.className = `vhs-info vhs-card vhs-card--${style}`
+  wrap.className = `vhs-info vhs-card vhs-card--${style}${pic ? ' vhs-card--icon' : ''}`
   wrap.setAttribute('data-vhs-type', h.type)
   wrap.setAttribute('data-vhs-id', h.id)
   if (link) wrap.setAttribute('data-vhs-url', link)
@@ -72,7 +79,7 @@ export function buildCardStyleEl(h: CardHotspot): HTMLElement {
   if (style === 'reveal') {
     wrap.innerHTML = `
       <div class="vhs-card__box">
-        <span class="vhs-card__glyph">${ICON_CAMERA}</span>
+        <span class="vhs-card__glyph">${camera}</span>
         <div class="vhs-card__body">
           ${picture()}
           <p class="vhs-card__title">${title}</p>
@@ -84,7 +91,7 @@ export function buildCardStyleEl(h: CardHotspot): HTMLElement {
     wrap.innerHTML = `
       <div class="vhs-card__box">
         <p class="vhs-card__title">${title}</p>
-        <span class="vhs-card__glyph">${ICON_INFO}</span>
+        <span class="vhs-card__glyph">${info}</span>
         ${text ? `<p class="vhs-card__text">${text}</p>` : ''}
         ${shot ? `<button type="button" class="vhs-card__link vhs-card__media">${yt ? 'Play video' : 'See picture'}</button>` : ''}
         ${more}
@@ -100,7 +107,7 @@ export function buildCardStyleEl(h: CardHotspot): HTMLElement {
       </div>`
   } else if (style === 'flip') {
     wrap.innerHTML = `
-      <div class="vhs-card__face"${shot ? ` style="background-image:url('${shot}')"` : ''}>${shot ? '' : `<span class="vhs-card__glyph">${ICON_INFO}</span>`}</div>
+      <div class="vhs-card__face"${shot ? ` style="background-image:url('${shot}')"` : ''}>${shot ? '' : `<span class="vhs-card__glyph">${info}</span>`}</div>
       <div class="vhs-card__box">
         <p class="vhs-card__title">${title}</p>
         ${text ? `<p class="vhs-card__text">${text}</p>` : ''}
@@ -109,7 +116,7 @@ export function buildCardStyleEl(h: CardHotspot): HTMLElement {
       </div>`
   } else {
     wrap.innerHTML = `
-      <div class="vhs-card__ring"><span class="vhs-card__dot">${ICON_INFO}</span></div>
+      <div class="vhs-card__ring"><span class="vhs-card__dot">${info}</span></div>
       <div class="vhs-card__box">
         <p class="vhs-card__title">${title}</p>
         ${picture()}
