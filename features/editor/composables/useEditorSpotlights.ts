@@ -6,12 +6,13 @@ import { onBeforeUnmount, onMounted, reactive, watch } from 'vue'
 import { useApiFetch } from '~/composables/useApiFetch'
 import { SPOTLIGHT_RING_EVENT, setSpotlightUrls, type SpotlightRingMove } from '~/shared/spotlight'
 import { BUNDLE_MAX_BYTES, parseBundle } from '~/shared/spotlight/bundle'
+import type { SpotlightStyle } from '~/shared/spotlight/types'
 
 export interface EditorSpotlight {
   id: string
   scene_id: string
   object_key: string
-  data: { title: string; label?: string; lines?: string[]; zoom?: number; ring?: { yaw: number; pitch: number } }
+  data: { title: string; label?: string; lines?: string[]; zoom?: number; ring?: { yaw: number; pitch: number }; style?: SpotlightStyle }
   voice_url: string | null
   updated_at: string
 }
@@ -96,6 +97,20 @@ export function useEditorSpotlights(spaceId: () => string | undefined | null, op
     }
   }
 
+  /** One look for every spotlight in these scenes (null: the whole tour); null style: the default look. */
+  async function setStyle(sceneIds: string[] | null, style: SpotlightStyle | null): Promise<number> {
+    const id = spaceId()
+    if (!id) return 0
+    state.busy = 'style'
+    try {
+      const r = await apiFetch(`/spaces/${id}/spotlights/style`, { method: 'POST', body: { scene_ids: sceneIds, style } }) as any
+      await refresh()
+      return Number(r?.updated ?? 0)
+    } finally {
+      state.busy = ''
+    }
+  }
+
   // A ring dropped in the editor's preview (shared/spotlight announces it).
   const onRing = (e: Event) => {
     const d = (e as CustomEvent<SpotlightRingMove>).detail
@@ -110,5 +125,5 @@ export function useEditorSpotlights(spaceId: () => string | undefined | null, op
 
   watch(spaceId, () => { void refresh() }, { immediate: true })
 
-  return { state, refresh, forScene, remove, upload, moveRing }
+  return { state, refresh, forScene, remove, upload, moveRing, setStyle }
 }

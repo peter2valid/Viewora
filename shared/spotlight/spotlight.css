@@ -51,6 +51,25 @@
 .vw-spot__halo--5 { stroke-width: 6; stroke-opacity: 0.2; }
 .vw-spot__halo--6 { stroke: #fff; stroke-width: 3; stroke-opacity: 0.35; }
 .vw-spot__line { stroke: #fff; stroke-width: 1.75; }
+/* The owner's look (editor "Highlight look"): --vw-spot-hl is the colour.
+   none: the colour on the default dark shadow. soft / strong: the colour glows. */
+.vw-spot--glow-none .vw-spot__line,
+.vw-spot--glow-soft .vw-spot__line { stroke-width: 2; }
+.vw-spot--glow-strong .vw-spot__line { stroke-width: 2.25; }
+.vw-spot--glow-soft .vw-spot__halo,
+.vw-spot--glow-strong .vw-spot__halo { stroke: var(--vw-spot-hl); }
+.vw-spot--glow-soft .vw-spot__halo--1 { stroke-width: 34; stroke-opacity: 0.04; }
+.vw-spot--glow-soft .vw-spot__halo--2 { stroke-width: 26; stroke-opacity: 0.06; }
+.vw-spot--glow-soft .vw-spot__halo--3 { stroke-width: 18; stroke-opacity: 0.09; }
+.vw-spot--glow-soft .vw-spot__halo--4 { stroke-width: 12; stroke-opacity: 0.13; }
+.vw-spot--glow-soft .vw-spot__halo--5 { stroke-width: 7; stroke-opacity: 0.2; }
+.vw-spot--glow-soft .vw-spot__halo--6 { stroke-width: 3.5; stroke-opacity: 0.4; }
+.vw-spot--glow-strong .vw-spot__halo--1 { stroke-width: 48; stroke-opacity: 0.06; }
+.vw-spot--glow-strong .vw-spot__halo--2 { stroke-width: 37; stroke-opacity: 0.09; }
+.vw-spot--glow-strong .vw-spot__halo--3 { stroke-width: 27; stroke-opacity: 0.12; }
+.vw-spot--glow-strong .vw-spot__halo--4 { stroke-width: 19; stroke-opacity: 0.17; }
+.vw-spot--glow-strong .vw-spot__halo--5 { stroke-width: 12; stroke-opacity: 0.26; }
+.vw-spot--glow-strong .vw-spot__halo--6 { stroke-width: 6; stroke-opacity: 0.55; }
 .vw-spot__corners { stroke: var(--vw-spot-ink); stroke-width: 1.4; opacity: 0; }
 .vw-spot__scan { fill: var(--vw-spot-ink); opacity: 0; fill-opacity: 0.55; }
 

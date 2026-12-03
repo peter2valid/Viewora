@@ -31,6 +31,23 @@ export interface SpotlightObject {
    * hologram beside the panel. Ignored for now.
    */
   model?: { src: string; bytes?: number; scale?: number } | null
+  /** The highlight's look, set in the editor. Absent: white outline on a soft shadow. */
+  style?: SpotlightStyle
+}
+
+export type SpotlightGlow = 'none' | 'soft' | 'strong'
+export interface SpotlightStyle {
+  /** #rrggbb */
+  color: string
+  glow: SpotlightGlow
+}
+
+/** A style that's safe to draw (anything else: the default look). */
+export function validStyle(s: unknown): SpotlightStyle | null {
+  const v = s as SpotlightStyle | null | undefined
+  if (!v || typeof v.color !== 'string' || !/^#[0-9a-fA-F]{6}$/.test(v.color)) return null
+  if (v.glow !== 'none' && v.glow !== 'soft' && v.glow !== 'strong') return null
+  return { color: v.color, glow: v.glow }
 }
 
 export interface SpotlightScene {

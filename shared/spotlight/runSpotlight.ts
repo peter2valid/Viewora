@@ -24,7 +24,7 @@
 //   killed on close; every listener is removed on close.
 import { gsap } from 'gsap'
 import { cameraMoveMs } from '~/shared/utils/viewerAdapters/psvAdapter'
-import type { SpotlightEndReason, SpotlightObject, SpotlightRun } from './types'
+import { type SpotlightEndReason, type SpotlightObject, type SpotlightRun, validStyle } from './types'
 import { SPOT_TEXT } from './strings'
 import { panEnds, startFocus, type FocusSession } from '~/shared/focus/focusMode'
 import { focusBox, needsPanning } from '~/shared/focus/geometry'
@@ -278,6 +278,11 @@ export function runSpotlight(viewer: any, obj: SpotlightObject, opts: RunOptions
   const container: HTMLElement = viewer.container
   const adapter: any = viewer.adapter
   const voice = opts.voice
+  const look = validStyle(obj.style)
+  /** The outline's core: white by default, else the chosen colour. */
+  const lineStops: ReadonlyArray<readonly [string, string]> = look
+    ? [['0', look.color], ['1', look.color]]
+    : [['0', '#ffffff'], ['0.5', '#f4f4f5'], ['1', '#e4e4e7']]
   const zoom0: number = viewer.getZoomLevel?.() ?? 50
 
   let state: 'moving' | 'open' | 'closed' = 'moving'
@@ -428,6 +433,12 @@ export function runSpotlight(viewer: any, obj: SpotlightObject, opts: RunOptions
 
     root = document.createElement('div')
     root.className = 'vw-spot' + (lite ? ' vw-spot--lite' : '')
+    // The owner's chosen look (editor): the outline's colour and its glow.
+    if (look) {
+      root.classList.add(`vw-spot--glow-${look.glow}`)
+      root.style.setProperty('--vw-spot-hl', look.color)
+      root.style.setProperty('--vw-spot-ink', look.color)
+    }
     small = w < SHEET_MAX_W
     const useSheet = small
     // Phones: the sheet follows the line being read, like lyrics, until the
@@ -471,7 +482,7 @@ export function runSpotlight(viewer: any, obj: SpotlightObject, opts: RunOptions
     outline.appendChild(defs)
     const gradId = `vw-spot-grad-${obj.id}`.replace(/[^\w-]/g, '')
     const grad = svg('linearGradient', { id: gradId, gradientUnits: 'userSpaceOnUse', x1: 0, y1: 0, x2: ow, y2: oh })
-    for (const [offset, color] of [['0', '#ffffff'], ['0.5', '#f4f4f5'], ['1', '#e4e4e7']] as const) {
+    for (const [offset, color] of lineStops) {
       grad.appendChild(svg('stop', { offset, 'stop-color': color }))
     }
     defs.appendChild(grad)
@@ -698,7 +709,7 @@ export function runSpotlight(viewer: any, obj: SpotlightObject, opts: RunOptions
       const tClipPath = svg('path', { d: '', 'clip-rule': 'evenodd' })
       tClip.appendChild(tClipPath)
       const tGrad = svg('linearGradient', { id: `${tClipId}-g`, gradientUnits: 'userSpaceOnUse', x1: 0, y1: 0, x2: w, y2: h })
-      for (const [offset, color] of [['0', '#ffffff'], ['0.5', '#f4f4f5'], ['1', '#e4e4e7']] as const) tGrad.appendChild(svg('stop', { offset, 'stop-color': color }))
+      for (const [offset, color] of lineStops) tGrad.appendChild(svg('stop', { offset, 'stop-color': color }))
       tDefs.append(tClip, tGrad)
       const tAura = svg('g', { 'clip-path': `url(#${tClipId})` })
       const trackHalos = (lite ? [2, 4, 6] : [1, 2, 3, 4, 5, 6]).map(n => svg('path', { class: `vw-spot__halo vw-spot__halo--${n}`, d: '' }))
