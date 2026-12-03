@@ -3942,3 +3942,171 @@ header.nav {
    hotspot point (the public layout otherwise leaves the trigger in the top-left
    quarter of the 40 px box, 10 px up and left of the point). */
 .vhs-info--gl .vhs-info__trigger { position: absolute !important; left: 10px; top: 10px; }
+
+/* ── Hotspot card styles ─────────────────────────────────────────────────────
+   Info hotspots with content.card_style (shared/utils/viewerAdapters/cardStyles.ts).
+   Adapted from the Marzipano "Hotspot styles" demo, Copyright 2016 Google Inc.,
+   Apache License 2.0 (https://www.apache.org/licenses/LICENSE-2.0).
+   Open on hover (mouse) or .vhs-info--active (tap). --vhs-acc: the accent. */
+.vhs-card { --vhs-acc: #1e88e5; --vhs-acc-ink: #fff; width: 40px; height: 40px; font-family: inherit; text-align: center; }
+.vhs-card p { margin: 0; }
+.vhs-card__box { position: absolute; box-sizing: border-box; }
+.vhs-card__glyph { display: flex; align-items: center; justify-content: center; flex-shrink: 0; }
+.vhs-card__glyph svg { width: 100%; height: 100%; }
+.vhs-card__text { font-size: 13px; line-height: 1.4; }
+.vhs-card__link { display: inline-block; margin-top: 8px; font-size: 12px; font-weight: 700; color: inherit; text-decoration: underline; }
+.psv-marker:has(.vhs-card:hover), .psv-marker:has(.vhs-card.vhs-info--active) { z-index: 60 !important; }
+
+/* 1. Photo card (demo "reveal"): a round camera button grows into a card. */
+.vhs-card--reveal .vhs-card__box {
+  left: 50%; top: calc(50% - 32px); transform: translateX(-50%);
+  width: 64px; max-height: 64px; overflow: hidden; border-radius: 32px;
+  background: var(--vhs-acc); color: var(--vhs-acc-ink);
+  box-shadow: 0 2px 10px rgba(0, 0, 0, 0.3);
+  display: flex; flex-direction: column; align-items: center;
+  transition: width .3s ease-in-out, max-height .3s ease-in-out, border-radius .3s ease-in-out;
+}
+.vhs-card--reveal .vhs-card__glyph { width: 64px; height: 64px; padding: 16px; box-sizing: border-box; }
+.vhs-card--reveal .vhs-card__body { width: 100%; box-sizing: border-box; padding: 10px; background: #fff; color: #2d2d2d; opacity: 0; transition: opacity .01s; }
+.vhs-card--reveal .vhs-card__img { width: 70%; margin: 0 auto; aspect-ratio: 4 / 3; background: #eee center / cover no-repeat; border-radius: 3px; opacity: 0; transition: width .01s, opacity .01s; }
+.vhs-card--reveal .vhs-card__title { margin-top: -12px; font-size: 15px; font-weight: 600; opacity: 0; transition: margin .01s, opacity .01s; }
+.vhs-card--reveal .vhs-card__text { margin-top: 6px; text-align: left; }
+
+/* 2. Bubble (demo "expand"): a white speech bubble opens into a dark circle. */
+.vhs-card--bubble .vhs-card__box {
+  left: 50%; bottom: calc(50% + 12px); transform: translateX(-50%);
+  width: 72px; height: 72px; padding: 0 8px; border-radius: 50%;
+  background: #fff; color: #111;
+  box-shadow: 0 2px 10px rgba(0, 0, 0, 0.25);
+  display: flex; flex-direction: column; align-items: center; justify-content: center; overflow: hidden;
+  transition: width .3s ease-in-out, height .3s ease-in-out, background-color .3s ease-in-out, color .3s ease-in-out;
+}
+.vhs-card--bubble .vhs-card__box::after {
+  content: ''; position: absolute; left: 50%; top: calc(100% - 2px); margin-left: -10px;
+  border: 10px solid transparent; border-top-color: #fff;
+  transition: border-top-color .3s ease-in-out, border-width .3s ease-in-out;
+}
+.vhs-card--bubble .vhs-card__box { overflow: visible; }
+.vhs-card--bubble .vhs-card__title { font-size: 13px; line-height: 1.25; font-weight: 600; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
+.vhs-card--bubble .vhs-card__glyph { width: 0; height: 0; opacity: 0; color: #fff; transition: all .3s ease-in-out; }
+.vhs-card--bubble .vhs-card__text, .vhs-card--bubble .vhs-card__link { width: 86%; max-height: 0; overflow: hidden; opacity: 0; font-size: 12px; font-style: italic; transition: opacity .2s ease-in-out; }
+
+/* 3. Ring note (demo "textInfo"): a pulsing white ring, the text in a box above. */
+.vhs-card--note .vhs-card__ring, .vhs-card--tip .vhs-card__ring {
+  position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); box-sizing: border-box; border-radius: 50%; cursor: pointer;
+}
+.vhs-card--note .vhs-card__ring {
+  width: 56px; height: 56px; border: 5px solid rgba(255, 255, 255, 0.85);
+  box-shadow: 0 1px 6px rgba(0, 0, 0, 0.35);
+  transition: transform .1s ease-out, border-color .2s;
+}
+.vhs-card--note .vhs-card__dot {
+  position: absolute; inset: 6px; border-radius: 50%; background: rgba(255, 255, 255, 0.85);
+  transition: transform .1s ease-out, background-color .2s;
+}
+.vhs-card--note .vhs-card__ring::after {
+  content: ''; position: absolute; inset: -5px; border-radius: 50%; opacity: 0; pointer-events: none;
+  box-shadow: 0 0 0 2px rgba(255, 255, 255, 0.1);
+}
+.vhs-card--note .vhs-card__box {
+  left: 50%; bottom: calc(50% + 40px); width: 240px; margin-left: -120px;
+  max-height: 46vh; overflow-y: auto; padding: 12px 14px;
+  background: #333; color: #fff; text-align: left;
+  opacity: 0; pointer-events: none;
+  transform-origin: 50% calc(100% + 6em); transform: rotate(15deg);
+  transition: opacity .5s ease, transform .5s cubic-bezier(.17, .67, .4, 1.39);
+}
+.vhs-card--note .vhs-card__title { font-size: 14px; font-weight: 700; margin-bottom: 4px; }
+.vhs-card--note .vhs-card__text { font-size: 14px; line-height: 1.4; }
+@keyframes vhs-card-sonar {
+  0% { opacity: 0.5; }
+  20% { opacity: 0.8; box-shadow: 0 0 0 2px rgba(255, 255, 255, 0.1), 0 0 10px 10px var(--vhs-acc), 0 0 0 10px rgba(255, 255, 255, 0.5); }
+  100% { opacity: 0; transform: scale(1.5); box-shadow: 0 0 0 2px rgba(255, 255, 255, 0.1), 0 0 10px 10px var(--vhs-acc), 0 0 0 10px rgba(255, 255, 255, 0.5); }
+}
+
+/* 4. Flip disc (demo "rotate"): a round picture tips over to show the text. */
+.vhs-card--flip { perspective: 600px; }
+.vhs-card--flip .vhs-card__face, .vhs-card--flip .vhs-card__box {
+  position: absolute; left: 50%; top: 50%; border-radius: 50%; box-sizing: border-box;
+  transform-origin: 50% 0%; transition: all .4s ease-in-out;
+}
+.vhs-card--flip .vhs-card__face {
+  width: 88px; height: 88px; margin: -44px 0 0 -44px; padding: 24px;
+  background: var(--vhs-acc) center / cover no-repeat; color: var(--vhs-acc-ink);
+  border: 3px solid #fff; box-shadow: 0 2px 10px rgba(0, 0, 0, 0.3);
+}
+.vhs-card--flip .vhs-card__box {
+  width: 176px; height: 176px; margin: -44px 0 0 -88px; padding: 22px 18px;
+  background: #fff; color: #000; display: flex; flex-direction: column; justify-content: center; overflow: hidden;
+  opacity: 0; pointer-events: none; transform: translate3d(0, 0, -176px) rotate3d(1, 0, 0, 90deg);
+}
+.vhs-card--flip .vhs-card__title { font-size: 16px; font-weight: 800; padding-bottom: 8px; margin-bottom: 8px; border-bottom: 1px solid #000; }
+.vhs-card--flip .vhs-card__text { font-size: 12.5px; line-height: 1.35; font-weight: 400; display: -webkit-box; -webkit-line-clamp: 5; -webkit-box-orient: vertical; overflow: hidden; }
+
+/* 5. Side tip (demo "tooltip"): a round "i" slides a card out to the side. */
+.vhs-card--tip .vhs-card__ring {
+  width: 64px; height: 64px; padding: 4px; border: 4px solid rgba(255, 255, 255, 0);
+  transition: border-color .3s ease-in-out;
+}
+.vhs-card--tip .vhs-card__dot {
+  display: flex; width: 100%; height: 100%; padding: 11px; box-sizing: border-box; border-radius: 50%;
+  background: var(--vhs-acc); color: var(--vhs-acc-ink); box-shadow: 0 2px 8px rgba(0, 0, 0, 0.3);
+  transition: background-color .3s ease-in-out, color .3s ease-in-out;
+}
+.vhs-card--tip .vhs-card__dot svg { width: 100%; height: 100%; }
+.vhs-card--tip .vhs-card__box {
+  left: calc(50% + 44px); top: calc(50% - 30px); width: 220px;
+  background: #fff; color: #111; border-radius: 5px; overflow: hidden; text-align: left;
+  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.3);
+  opacity: 0; pointer-events: none;
+  transform-origin: left center; transform: rotateZ(5deg) rotateY(40deg);
+  transition: all .25s;
+}
+.vhs-card--tip { perspective: 500px; }
+.vhs-card--tip .vhs-card__title { padding: 8px 10px; background: var(--vhs-acc); color: var(--vhs-acc-ink); font-size: 15px; font-weight: 600; text-align: center; }
+.vhs-card--tip .vhs-card__img { margin: 8px; aspect-ratio: 4 / 3; background: #eee center / cover no-repeat; border-radius: 3px; }
+.vhs-card--tip .vhs-card__text { padding: 0 10px 10px; }
+.vhs-card--tip .vhs-card__img + .vhs-card__text { padding-top: 0; }
+.vhs-card--tip .vhs-card__title + .vhs-card__text { padding-top: 8px; }
+.vhs-card--tip .vhs-card__link { margin: 0 10px 10px; }
+
+/* Open: tap (.vhs-info--active) everywhere; hover only with a mouse. */
+.vhs-card--reveal.vhs-info--active .vhs-card__box { width: 190px; max-height: 360px; border-radius: 6px; }
+.vhs-card--reveal.vhs-info--active .vhs-card__body { opacity: 1; transition: opacity .3s ease-in-out .3s; }
+.vhs-card--reveal.vhs-info--active .vhs-card__img { width: 100%; opacity: 1; transition: width .3s ease-in-out .4s, opacity .3s ease-in-out .4s; }
+.vhs-card--reveal.vhs-info--active .vhs-card__title { margin-top: 10px; opacity: 1; transition: margin .3s ease-in-out .6s, opacity .3s ease-in-out .6s; }
+.vhs-card--bubble.vhs-info--active .vhs-card__box { width: 200px; height: 200px; background: #222; color: #fff; }
+.vhs-card--bubble.vhs-info--active .vhs-card__box::after { border-top-color: transparent; border-width: 0; }
+.vhs-card--bubble.vhs-info--active .vhs-card__glyph { width: 40px; height: 40px; margin: 8px 0; opacity: 1; }
+.vhs-card--bubble.vhs-info--active .vhs-card__text, .vhs-card--bubble.vhs-info--active .vhs-card__link { max-height: 80px; opacity: 1; transition: opacity .3s ease-in-out .3s; }
+.vhs-card--note.vhs-info--active .vhs-card__ring { border-color: #fff; transform: translate(-50%, -50%) scale(0.9); }
+.vhs-card--note.vhs-info--active .vhs-card__dot { background: #fff; transform: scale(0.8); }
+.vhs-card--note.vhs-info--active .vhs-card__ring::after { animation: vhs-card-sonar 1.2s ease-out; }
+.vhs-card--note.vhs-info--active .vhs-card__box { opacity: 1; pointer-events: auto; transform: none; }
+.vhs-card--flip.vhs-info--active .vhs-card__face { opacity: 0; transform: translate3d(0, 88px, 0) rotate3d(1, 0, 0, -90deg); }
+.vhs-card--flip.vhs-info--active .vhs-card__box { opacity: 1; pointer-events: auto; transform: rotate3d(1, 0, 0, 0deg); }
+.vhs-card--tip.vhs-info--active .vhs-card__ring { border-color: #fff; }
+.vhs-card--tip.vhs-info--active .vhs-card__dot { background: #fff; color: var(--vhs-acc); }
+.vhs-card--tip.vhs-info--active .vhs-card__box { opacity: 1; pointer-events: auto; transform: none; }
+@media (hover: hover) {
+  .vhs-card--reveal:hover .vhs-card__box { width: 190px; max-height: 360px; border-radius: 6px; }
+  .vhs-card--reveal:hover .vhs-card__body { opacity: 1; transition: opacity .3s ease-in-out .3s; }
+  .vhs-card--reveal:hover .vhs-card__img { width: 100%; opacity: 1; transition: width .3s ease-in-out .4s, opacity .3s ease-in-out .4s; }
+  .vhs-card--reveal:hover .vhs-card__title { margin-top: 10px; opacity: 1; transition: margin .3s ease-in-out .6s, opacity .3s ease-in-out .6s; }
+  .vhs-card--bubble:hover .vhs-card__box { width: 200px; height: 200px; background: #222; color: #fff; }
+  .vhs-card--bubble:hover .vhs-card__box::after { border-top-color: transparent; border-width: 0; }
+  .vhs-card--bubble:hover .vhs-card__glyph { width: 40px; height: 40px; margin: 8px 0; opacity: 1; }
+  .vhs-card--bubble:hover .vhs-card__text, .vhs-card--bubble:hover .vhs-card__link { max-height: 80px; opacity: 1; transition: opacity .3s ease-in-out .3s; }
+  .vhs-card--note:hover .vhs-card__ring { border-color: #fff; transform: translate(-50%, -50%) scale(0.9); }
+  .vhs-card--note:hover .vhs-card__dot { background: #fff; transform: scale(0.8); }
+  .vhs-card--note:hover .vhs-card__ring::after { animation: vhs-card-sonar 1.2s ease-out; }
+  .vhs-card--note:hover .vhs-card__box { opacity: 1; pointer-events: auto; transform: none; }
+  .vhs-card--flip:hover .vhs-card__face { opacity: 0; transform: translate3d(0, 88px, 0) rotate3d(1, 0, 0, -90deg); }
+  .vhs-card--flip:hover .vhs-card__box { opacity: 1; pointer-events: auto; transform: rotate3d(1, 0, 0, 0deg); }
+  .vhs-card--tip:hover .vhs-card__ring { border-color: #fff; }
+  .vhs-card--tip:hover .vhs-card__dot { background: #fff; color: var(--vhs-acc); }
+  .vhs-card--tip:hover .vhs-card__box { opacity: 1; pointer-events: auto; transform: none; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .vhs-card *, .vhs-card *::after { transition-duration: 0s !important; transition-delay: 0s !important; animation: none !important; }
+}

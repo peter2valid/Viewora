@@ -162,7 +162,7 @@ export function useHotspotEditor(
     return hotspots.map(h => {
       if (h.id !== editingId) return h
       const d = editDraft.value
-      return { ...h, label: d.label, description: d.description, url: d.url, targetSceneId: d.targetSceneId, type: d.type as any, icon: d.icon, navColor: d.navColor, floorLabel: d.floorLabel, labelColor: d.labelColor, labelBold: d.labelBold, scale: d.scale, hoverScale: d.hoverScale, strokeScale: d.strokeScale, corners: d.corners, imageUrl: d.imageUrl, kind: d.kind, points: d.points, plotStatus: d.plotStatus, plotPrice: d.plotPrice, plotSize: d.plotSize, arrowWidth: d.arrowWidth, linkStyle: d.type === 'scene_link' ? d.linkStyle : undefined }
+      return { ...h, label: d.label, description: d.description, url: d.url, targetSceneId: d.targetSceneId, type: d.type as any, icon: d.icon, navColor: d.navColor, floorLabel: d.floorLabel, labelColor: d.labelColor, labelBold: d.labelBold, scale: d.scale, hoverScale: d.hoverScale, strokeScale: d.strokeScale, corners: d.corners, imageUrl: d.imageUrl, kind: d.kind, points: d.points, plotStatus: d.plotStatus, plotPrice: d.plotPrice, plotSize: d.plotSize, arrowWidth: d.arrowWidth, linkStyle: d.type === 'scene_link' ? d.linkStyle : undefined, cardStyle: d.type === 'info' ? d.cardStyle || undefined : undefined, cardColor: d.type === 'info' ? d.cardColor || undefined : undefined }
     })
   })
 
@@ -446,7 +446,7 @@ export function useHotspotEditor(
       targetSceneId: d.targetSceneId, description: d.description, icon: d.icon, navColor: d.navColor, floorLabel: d.floorLabel, labelColor: d.labelColor,
       labelBold: d.labelBold, scale: d.scale, hoverScale: d.hoverScale, strokeScale: d.strokeScale,
       corners: d.corners, imageUrl: d.imageUrl, kind: d.kind, points: d.points, plotStatus: d.plotStatus,
-      plotPrice: d.plotPrice, plotSize: d.plotSize, linkStyle: d.type === 'scene_link' ? d.linkStyle : undefined, _pending: true,
+      plotPrice: d.plotPrice, plotSize: d.plotSize, linkStyle: d.type === 'scene_link' ? d.linkStyle : undefined, cardStyle: d.type === 'info' ? d.cardStyle || undefined : undefined, cardColor: d.type === 'info' ? d.cardColor || undefined : undefined, _pending: true,
     }
     const exists = (hotspotsByScene.value[sceneId] ?? []).some(h => h.id === id)
     if (exists) replaceHotspot(sceneId, id, entry)
@@ -752,6 +752,7 @@ export function useHotspotEditor(
       scale: Number(d.scale), hoverScale: Number(d.hoverScale), strokeScale: Number(d.strokeScale),
       corners: d.corners, imageUrl: d.imageUrl, kind: d.kind, points: d.points, plotStatus: d.plotStatus,
       plotPrice: d.plotPrice, plotSize: d.plotSize, linkStyle: d.type === 'scene_link' ? d.linkStyle : undefined,
+      cardStyle: d.type === 'info' ? d.cardStyle || undefined : undefined, cardColor: d.type === 'info' ? d.cardColor || undefined : undefined,
     })
 
     showToast('Hotspot updated')

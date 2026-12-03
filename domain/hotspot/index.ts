@@ -43,6 +43,10 @@ export interface Hotspot {
   arrowWidth?: number
   /** scene_link only: 'interior' draws a "See interior" badge on the object instead of a floor chevron. */
   linkStyle?: 'interior'
+  /** info only: one of the animated card looks (shared/utils/viewerAdapters/cardStyles.ts); missing = the standard pin. */
+  cardStyle?: string
+  /** info only, with cardStyle: the accent (NAV_COLORS key); missing = blue. */
+  cardColor?: string
 }
 
 export interface HotspotCreatePayload {

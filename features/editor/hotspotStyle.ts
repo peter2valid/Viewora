@@ -20,6 +20,8 @@ export interface HotspotStyle {
   hoverScale: number
   strokeScale: number
   arrowWidth?: number
+  cardStyle?: string
+  cardColor?: string
 }
 
 export function styleFamily(d: Pick<EditDraft, 'type' | 'kind'>): StyleFamily {
@@ -39,6 +41,8 @@ export function copyStyle(d: EditDraft): HotspotStyle {
     hoverScale: Number(d.hoverScale) || 1.3,
     strokeScale: Number(d.strokeScale) || 1,
     arrowWidth: d.kind === 'road' ? d.arrowWidth : undefined,
+    cardStyle: family === 'pin' ? (d.cardStyle || '') : undefined,
+    cardColor: family === 'pin' ? (d.cardColor || '') : undefined,
   }
 }
 
@@ -60,6 +64,7 @@ export function pasteStyle(d: EditDraft, style: HotspotStyle): EditDraft {
   if (sameFamily(style, d)) {
     next.icon = style.icon ?? ''
     if (style.family === 'nav') next.navColor = style.navColor ?? ''
+    if (style.family === 'pin' && d.type === 'info') { next.cardStyle = style.cardStyle ?? ''; next.cardColor = style.cardColor ?? '' }
     if (d.kind === 'road' && style.arrowWidth !== undefined) next.arrowWidth = style.arrowWidth
   }
   return next

@@ -10,6 +10,7 @@ import RoomPicker from '~/features/editor/components/RoomPicker.vue'
 import HotspotTypeSwitch from '~/features/editor/components/HotspotTypeSwitch.vue'
 import type { UserHotspotType } from '~/features/editor/hotspotTypeSwitch'
 import { sameFamily, type HotspotStyle } from '~/features/editor/hotspotStyle'
+import { CARD_STYLES } from '~/shared/utils/viewerAdapters/cardStyles'
 
 const props = defineProps<{
   visible: boolean
@@ -139,6 +140,13 @@ const iconGroups = computed(() => ICON_GROUPS.filter(g => g.key !== 'nav'))
 /** Style tab: opens on the set holding the hotspot's style. */
 const navSet = ref(navSetOf(props.draft.icon))
 watch(() => props.selectedId, () => { navSet.value = navSetOf(props.draft.icon) })
+/** What the chosen card look does, and what it uses. */
+const cardHint = computed(() => {
+  const cs = CARD_STYLES.find(c => c.key === props.draft?.cardStyle)
+  if (!cs) return ''
+  const usesImage = cs.key === 'reveal' || cs.key === 'tip' || cs.key === 'flip'
+  return usesImage && !props.draft?.imageUrl ? `${cs.hint} Add a cover image below for the picture.` : cs.hint
+})
 const currentNavSet = computed(() => NAV_SETS.find(s => s.key === navSet.value) ?? NAV_SETS[0]!)
 
 const isMediaType = computed(() => props.draft.type === 'video' || props.draft.type === 'youtube')
@@ -385,6 +393,36 @@ function setLinkStyle(style: 'interior' | undefined) {
                 rows="4"
                 @input="updateDraft({ description: ($event.target as HTMLTextAreaElement).value })"
               />
+            </div>
+
+            <!-- Info: the look (standard pin, or an animated card) -->
+            <div v-if="draft.type === 'info' && !isLand" class="hs-field">
+              <label class="hs-field-label" id="hs-card-look">Look</label>
+              <div class="hs-card-looks" role="radiogroup" aria-labelledby="hs-card-look">
+                <button
+                  type="button" role="radio" class="hs-card-look"
+                  :class="{ 'hs-card-look--on': !draft.cardStyle }" :aria-checked="!draft.cardStyle"
+                  @click="updateDraft({ cardStyle: '' })"
+                >Standard</button>
+                <button
+                  v-for="cs in CARD_STYLES" :key="cs.key"
+                  type="button" role="radio" class="hs-card-look"
+                  :class="{ 'hs-card-look--on': draft.cardStyle === cs.key }" :aria-checked="draft.cardStyle === cs.key"
+                  :title="cs.hint"
+                  @click="updateDraft({ cardStyle: cs.key })"
+                >{{ cs.label }}</button>
+              </div>
+              <p v-if="cardHint" class="hs-hint">{{ cardHint }}</p>
+              <div v-if="draft.cardStyle" class="hs-card-colors" role="radiogroup" aria-label="Card colour">
+                <button
+                  v-for="c in NAV_COLORS" :key="c.key"
+                  type="button" role="radio" class="hs-card-color"
+                  :class="{ 'hs-card-color--on': (draft.cardColor || 'blue') === c.key }"
+                  :aria-checked="(draft.cardColor || 'blue') === c.key"
+                  :aria-label="c.label" :title="c.label" :style="{ background: c.fill }"
+                  @click="updateDraft({ cardColor: c.key === 'blue' ? '' : c.key })"
+                />
+              </div>
             </div>
 
             <!-- Info: cover image -->
@@ -1424,4 +1462,17 @@ function setLinkStyle(style: 'interior' | undefined) {
   background: rgba(255,255,255,0.08);
   border-radius: 10px;
 }
+.hs-card-looks { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; }
+.hs-card-look {
+  min-height: 34px; padding: 0 6px; border-radius: 7px; border: 1px solid rgba(255,255,255,0.12);
+  background: rgba(255,255,255,0.04); color: rgba(255,255,255,0.7); font: inherit; font-size: 11px; font-weight: 600; cursor: pointer;
+  transition: background 130ms, border-color 130ms, color 130ms;
+}
+.hs-card-look:hover { border-color: rgba(255,255,255,0.24); }
+.hs-card-look--on { background: rgba(255,255,255,0.92); border-color: #fff; color: #0e0f12; }
+.hs-card-look:focus-visible, .hs-card-color:focus-visible { outline: 2px solid #fff; outline-offset: 2px; }
+.hs-card-colors { display: flex; gap: 6px; margin-top: 8px; }
+.hs-card-color { width: 26px; height: 26px; padding: 0; border-radius: 6px; border: 1px solid rgba(255,255,255,0.25); cursor: pointer; }
+.hs-card-color--on { outline: 2px solid #fff; outline-offset: 2px; }
+@media (prefers-reduced-motion: reduce) { .hs-card-look { transition: none; } }
 </style>

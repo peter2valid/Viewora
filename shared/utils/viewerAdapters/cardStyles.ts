@@ -1,0 +1,119 @@
+// Info hotspots drawn as one of five animated cards, adapted from the
+// Marzipano "Hotspot styles" demo (https://www.marzipano.net/demos/hotspot-styles/,
+// Copyright 2016 Google Inc., Apache License 2.0). The CSS is in
+// assets/css/main.css under "Hotspot card styles".
+//
+// Each opens on hover (mouse) and on tap (the viewer adds .vhs-info--active,
+// as for the standard info card), and closes the same way.
+
+import { navColor } from '../navGlyphs'
+
+export type CardStyle = 'reveal' | 'bubble' | 'note' | 'flip' | 'tip'
+
+export const CARD_STYLES: Array<{ key: CardStyle; label: string; hint: string }> = [
+  { key: 'reveal', label: 'Photo card', hint: 'A round button that grows into a card with the cover image and the name.' },
+  { key: 'bubble', label: 'Bubble', hint: 'A speech bubble with the name that opens into a dark circle with the text.' },
+  { key: 'note', label: 'Ring note', hint: 'A white ring that pulses, with the text in a box above it.' },
+  { key: 'flip', label: 'Flip disc', hint: 'A round picture that flips over to show the name and text.' },
+  { key: 'tip', label: 'Side tip', hint: 'A round "i" that slides a card out to the side, with the name and image.' },
+]
+
+export function isCardStyle(v: unknown): v is CardStyle {
+  return v === 'reveal' || v === 'bubble' || v === 'note' || v === 'flip' || v === 'tip'
+}
+
+export interface CardHotspot {
+  id: string
+  type: string
+  label?: string
+  description?: string
+  imageUrl?: string
+  url?: string
+  cardStyle?: string
+  cardColor?: string
+}
+
+const esc = (s: string) => s.replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]!))
+/** Only http(s) images, quoted for a CSS url(). */
+const safeImg = (u: string | undefined) => (u && /^https?:\/\//i.test(u) ? u.replace(/["'()\\\s]/g, encodeURIComponent) : '')
+
+const ICON_CAMERA = '<svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M9 3.5 7.6 5.5H4.5A2.5 2.5 0 0 0 2 8v10a2.5 2.5 0 0 0 2.5 2.5h15A2.5 2.5 0 0 0 22 18V8a2.5 2.5 0 0 0-2.5-2.5h-3.1L15 3.5H9Zm3 4.5a5 5 0 1 1 0 10 5 5 0 0 1 0-10Zm0 2a3 3 0 1 0 0 6 3 3 0 0 0 0-6Z"/></svg>'
+const ICON_INFO = '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="6.5" r="1.9" fill="currentColor"/><path d="M12 11v8" stroke="currentColor" stroke-width="3" stroke-linecap="round"/></svg>'
+
+/** The marker's element for an info hotspot with a card style. */
+export function buildCardStyleEl(h: CardHotspot): HTMLElement {
+  const style: CardStyle = isCardStyle(h.cardStyle) ? h.cardStyle : 'reveal'
+  const c = navColor(h.cardColor || 'blue')
+  const title = esc(h.label || 'Point of interest')
+  const text = esc(h.description || '')
+  const img = safeImg(h.imageUrl)
+  const link = h.url && /^https?:\/\//i.test(h.url) ? esc(h.url) : ''
+  const more = link ? `<a class="vhs-card__link" href="${link}" target="_blank" rel="noopener noreferrer">Open link</a>` : ''
+
+  const wrap = document.createElement('div')
+  wrap.className = `vhs-info vhs-card vhs-card--${style}`
+  wrap.setAttribute('data-vhs-type', h.type)
+  wrap.setAttribute('data-vhs-id', h.id)
+  if (link) wrap.setAttribute('data-vhs-url', link)
+  wrap.style.setProperty('--vhs-acc', c.fill)
+  wrap.style.setProperty('--vhs-acc-ink', c.ink)
+  wrap.setAttribute('role', 'button')
+  wrap.setAttribute('aria-label', h.label || 'Point of interest')
+
+  if (style === 'reveal') {
+    wrap.innerHTML = `
+      <div class="vhs-card__box">
+        <span class="vhs-card__glyph">${ICON_CAMERA}</span>
+        <div class="vhs-card__body">
+          ${img ? `<div class="vhs-card__img" style="background-image:url('${img}')"></div>` : ''}
+          <p class="vhs-card__title">${title}</p>
+          ${text && !img ? `<p class="vhs-card__text">${text}</p>` : ''}
+          ${more}
+        </div>
+      </div>`
+  } else if (style === 'bubble') {
+    wrap.innerHTML = `
+      <div class="vhs-card__box">
+        <p class="vhs-card__title">${title}</p>
+        <span class="vhs-card__glyph">${ICON_INFO}</span>
+        ${text ? `<p class="vhs-card__text">${text}</p>` : ''}
+        ${more}
+      </div>`
+  } else if (style === 'note') {
+    wrap.innerHTML = `
+      <div class="vhs-card__ring"><span class="vhs-card__dot"></span></div>
+      <div class="vhs-card__box">
+        <p class="vhs-card__title">${title}</p>
+        ${text ? `<p class="vhs-card__text">${text}</p>` : ''}
+        ${more}
+      </div>`
+  } else if (style === 'flip') {
+    wrap.innerHTML = `
+      <div class="vhs-card__face"${img ? ` style="background-image:url('${img}')"` : ''}>${img ? '' : `<span class="vhs-card__glyph">${ICON_INFO}</span>`}</div>
+      <div class="vhs-card__box">
+        <p class="vhs-card__title">${title}</p>
+        ${text ? `<p class="vhs-card__text">${text}</p>` : ''}
+        ${more}
+      </div>`
+  } else {
+    wrap.innerHTML = `
+      <div class="vhs-card__ring"><span class="vhs-card__dot">${ICON_INFO}</span></div>
+      <div class="vhs-card__box">
+        <p class="vhs-card__title">${title}</p>
+        ${img ? `<div class="vhs-card__img" style="background-image:url('${img}')"></div>` : ''}
+        ${text ? `<p class="vhs-card__text">${text}</p>` : ''}
+        ${more}
+      </div>`
+  }
+
+  // As the standard card: clicks inside stay inside, and presses on the open
+  // card don't start a drag of the panorama (or close it).
+  wrap.addEventListener('click', (e: Event) => e.stopPropagation())
+  const box = wrap.querySelector('.vhs-card__box') as HTMLElement | null
+  if (box) {
+    const stop = (e: Event) => { if (wrap.classList.contains('vhs-info--active') || wrap.matches(':hover')) e.stopPropagation() }
+    box.addEventListener('mousedown', stop)
+    box.addEventListener('touchstart', stop, { passive: true })
+  }
+  return wrap
+}

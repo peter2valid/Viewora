@@ -16,6 +16,7 @@ import {
 import { VirtualTourPlugin } from '@photo-sphere-viewer/virtual-tour-plugin'
 import { SceneSafeTilesAdapter } from './SceneSafeTilesAdapter'
 import { tileLevelSizeScale } from './tileLevel'
+import { buildCardStyleEl, isCardStyle } from './cardStyles'
 import { clampWide, routeZoom, wheelAmount, pinchAmount, WIDE_STEP } from './wideZoom'
 import {
   KtxEquirectangularTilesAdapter,
@@ -792,6 +793,7 @@ function infoBadgeInner(): string {
 
 /** Info hotspots shown with the badge (no custom icon, info or unknown type). */
 function usesInfoBadge(hotspot: Hotspot): boolean {
+  if (hotspot.type === 'info' && isCardStyle(hotspot.cardStyle)) return false // its own animated card
   const iconUrl = HOTSPOT_ICONS_BY_KEY[hotspot.icon || ''] || ''
   return !iconUrl && !['url', 'video', 'youtube', 'scene_link'].includes(hotspot.type)
 }
@@ -895,6 +897,7 @@ function infoSpriteMarkers(h: Hotspot, viewer?: any): any[] {
 }
 
 function buildInfoMarkerEl(hotspot: Hotspot): HTMLElement {
+  if (hotspot.type === 'info' && !hotspot.kind && isCardStyle(hotspot.cardStyle)) return buildCardStyleEl(hotspot)
   const iconUrl = HOTSPOT_ICONS_BY_KEY[hotspot.icon || ''] || ''
   const label = esc(hotspot.label || 'Point of Interest')
   const desc = esc(hotspot.description || '')
