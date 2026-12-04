@@ -341,7 +341,7 @@
                   :aria-label="`Answer ${n + 1}`" @input="saveSoon"
                 >
                 <select
-                  class="jy-select" :value="o.step_id ? `s:${o.step_id}` : o.journey_id ? `j:${o.journey_id}` : ''"
+                  class="jy-select" :value="answerTarget(o)"
                   :aria-label="`Where answer ${n + 1} goes`" @change="setOptionTarget(n, ($event.target as HTMLSelectElement).value)"
                 >
                   <option value="" disabled>Goes to…</option>
@@ -666,7 +666,23 @@ function normalise(r: any): JourneyRow {
           ...(typeof x.pin.yaw === 'number' && typeof x.pin.pitch === 'number' ? { yaw: x.pin.yaw, pitch: x.pin.pitch } : {}),
         } } : {}),
         ...(x.audio ? { audio: x.audio } : {}),
+        ...(x.video?.url ? { video: {
+          url: String(x.video.url),
+          title: String(x.video.title ?? ''),
+          ...(typeof x.video.duration_ms === 'number' ? { duration_ms: x.video.duration_ms } : {}),
+          ...(typeof x.video.yaw_offset === 'number' ? { yaw_offset: x.video.yaw_offset } : {}),
+        } } : {}),
       })),
+      // Kept as saved (answers to deleted steps too): the checks list says what's wrong.
+      ...(s.choice && Array.isArray(s.choice.options) ? { choice: {
+        prompt: String(s.choice.prompt ?? ''),
+        options: s.choice.options.slice(0, 4).map((o: any) => ({
+          id: o?.id || newLocalId(),
+          label: String(o?.label ?? ''),
+          step_id: o?.step_id ?? null,
+          journey_id: o?.journey_id ?? null,
+        })),
+      } } : {}),
     })),
   }
 }
@@ -1302,6 +1318,12 @@ function removeOption(n: number) {
   if (!c || c.options.length <= 1) return
   c.options.splice(n, 1)
   saveNow()
+}
+/** Where an answer goes, for its menu; '' (Goes to…) when that step or visit is gone. */
+function answerTarget(o: { step_id?: string | null; journey_id?: string | null }) {
+  if (o.step_id) return journey.value?.steps.some(st => st.id === o.step_id && st.scene_id) ? `s:${o.step_id}` : ''
+  if (o.journey_id) return otherJourneys.value.some(j => j.id === o.journey_id) ? `j:${o.journey_id}` : ''
+  return ''
 }
 /** 's:<step id>' or 'j:<journey id>'. */
 function setOptionTarget(n: number, v: string) {

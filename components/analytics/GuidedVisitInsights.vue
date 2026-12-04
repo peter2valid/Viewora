@@ -47,6 +47,28 @@
               </span>
             </li>
           </ol>
+          <!-- Videos in the visit: how much people watch, so long clips can be cut. -->
+          <ul v-if="v.videos?.length" class="mt-3 space-y-1 text-xs">
+            <li v-for="x in v.videos" :key="`v${x.step}`" class="flex justify-between gap-3">
+              <span class="truncate text-main"><span class="font-semibold">Video</span> at {{ x.step + 1 }}. {{ x.title }}</span>
+              <span class="tabular-nums text-dim shrink-0">
+                {{ x.plays }} played<span v-if="x.medianWatched !== null"> · typically watched {{ pct(x.medianWatched) }}</span>
+              </span>
+            </li>
+          </ul>
+          <!-- Questions: what people chose, to see which parts they care about. -->
+          <div v-for="c in (v.choices ?? [])" :key="`c${c.step}`" class="mt-3 text-xs">
+            <p class="text-main"><span class="font-semibold">Asked at {{ c.step + 1 }}:</span> {{ c.prompt }}</p>
+            <ul class="mt-1 space-y-1">
+              <li v-for="(o, k) in c.options" :key="k" class="grid grid-cols-[minmax(0,10rem)_1fr_auto] items-center gap-3">
+                <span class="truncate text-dim" :title="o.label">{{ o.label }}</span>
+                <span class="h-1.5 rounded-full bg-surface-alt overflow-hidden" aria-hidden="true">
+                  <span class="block h-full rounded-full bg-main/70" :style="{ width: bar(o.picks, Math.max(...c.options.map(x => x.picks))) }" />
+                </span>
+                <span class="tabular-nums text-dim w-10 text-right">{{ o.picks }}</span>
+              </li>
+            </ul>
+          </div>
         </div>
       </div>
 
@@ -104,7 +126,11 @@ interface Insights {
   devices: { phone: number; tablet: number; desktop: number }
   guidedShare: number
   daily: { date: string; sessions: number }[]
-  visits: { journey_id: string; title: string; starts: number; completes: number; completionRate: number; medianMs: number | null; steps: { title: string; reached: number }[]; topExitStep: number | null }[]
+  visits: { journey_id: string; title: string; starts: number; completes: number; completionRate: number; medianMs: number | null; steps: { title: string; reached: number }[]; topExitStep: number | null
+    /** Older API answers lack these two. */
+    videos?: { step: number; title: string; plays: number; medianWatched: number | null }[]
+    choices?: { step: number; prompt: string; options: { label: string; picks: number }[] }[]
+  }[]
   areas: { scene_id: string; title: string; opens: number; completes: number }[]
   scenes: { scene_id: string; title: string; views: number }[]
   routes: { from: string | null; to: string; fromTitle: string; toTitle: string; asks: number; arrived: number }[]
