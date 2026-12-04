@@ -267,6 +267,8 @@ export interface JourneyApi {
     onTime?: (t: number, duration: number) => void
     onBuffering?: (waiting: boolean) => void
     onSoundBlocked?: () => void
+    /** It is on screen (faded in over the photo). */
+    onShown?: () => void
   }): Promise<'ended' | 'stopped' | 'error'>
   pauseVideo?(): void
   seekVideo?(seconds: number): void
@@ -321,13 +323,13 @@ const stepLabel = computed(() => {
   if (kind.value === 'route') return finished ? 'Arrived' : `Directions · ${chapter.value + 1} of ${journey.value.chapters.length}`
   return finished ? 'Visit complete' : `Step ${chapter.value + 1} of ${journey.value.chapters.length}`
 })
+/** Set when only one step is being played (editor "Play this step"). */
+const stopAfter = ref<number | null>(null)
 /** The list of every step (opened from "Step 2 of 5"): visits with 2+ steps, while one is under way. */
 const stepsOpen = ref(false)
 const canListSteps = computed(() => kind.value === 'visit' && stopAfter.value === null
   && journey.value.chapters.length > 1 && (state.value === 'playing' || state.value === 'paused'))
 watch(canListSteps, (v) => { if (!v) stepsOpen.value = false })
-/** Set when only one step is being played (editor "Play this step"). */
-const stopAfter = ref<number | null>(null)
 const chapter = ref(0)
 const action = ref(0)
 const caption = ref('')
@@ -733,9 +735,9 @@ async function playVideo(a: Extract<JourneyAction, { video: string }>, stopped: 
     from,
     muted: muted.value,
     stopped,
+    onShown: () => { if (!stopped()) videoLoading.value = false },
     onTime: (t, d) => {
       if (stopped()) return
-      videoLoading.value = false
       videoTime.value = t
       if (d > 0) { videoDur.value = d; lineFrac.value = Math.min(1, t / d); videoBest = Math.max(videoBest, t / d) }
     },
@@ -1344,6 +1346,8 @@ onBeforeUnmount(() => {
   .jp-story--done .jp-story__ctl { flex: 1; }
   .jp-story--done .jp-story__ctl .jp-pill { flex: 1 1 calc(50% - 8px); justify-content: center; padding: 0 10px; overflow: hidden; text-overflow: ellipsis; }
   .jp-ask__q { font-size: 16px; }
+  /* Clear of the tour's own round buttons down the right edge. */
+  .jp-ask, .jp-steps { max-width: calc(100% - 52px); }
 }
 .jp-edge-flash { position: absolute; top: 50%; display: grid; place-items: center; width: 56px; height: 56px; margin-top: -28px; border-radius: 50%;
   background: rgba(6, 8, 12, 0.55); color: #fff; pointer-events: none; animation: jp-edge 450ms ease-out forwards; }

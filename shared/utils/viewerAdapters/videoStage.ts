@@ -58,7 +58,17 @@ export function prefersReducedMotion(): boolean {
 }
 
 /** Opens a video stage over `host` (the tour viewer's container). */
+/** PSV's own loader ("Loading…") would sit in the middle of the video: the visit's bar says it instead. */
+function ensureStyle() {
+  if (document.getElementById('vw-video-stage-style')) return
+  const st = document.createElement('style')
+  st.id = 'vw-video-stage-style'
+  st.textContent = '.vw-video-stage .psv-loader-container{display:none!important}'
+  document.head.appendChild(st)
+}
+
 export function openVideoStage(host: HTMLElement, url: string, opts: VideoStageOptions): VideoStage {
+  ensureStyle()
   const layer = document.createElement('div')
   layer.className = 'vw-video-stage'
   layer.setAttribute('aria-hidden', 'true') // the visit's bar describes it
@@ -112,6 +122,8 @@ export function openVideoStage(host: HTMLElement, url: string, opts: VideoStageO
       import('@photo-sphere-viewer/core'),
       import('@photo-sphere-viewer/equirectangular-video-adapter'),
       import('@photo-sphere-viewer/video-plugin'),
+      // PSV checks its plugins' stylesheets are loaded (the plugin's own UI is off).
+      import('@photo-sphere-viewer/video-plugin/index.css').catch(() => null),
     ])
     if (dead) throw new Error('closed')
     await new Promise<void>((resolve, reject) => {
@@ -136,7 +148,12 @@ export function openVideoStage(host: HTMLElement, url: string, opts: VideoStageO
           maxFov: opts.maxFov,
         } as any)
       } catch (e) { clearTimeout(timer); reject(e); return }
+      // PSV sends every keydown on the page to its plugins, whatever `keyboard`
+      // says: the video plugin would toggle play on Space, right after the
+      // visit's own Space paused it. The visit's bar owns play / pause.
+      try { const vp = viewer.getPlugin('video'); if (vp) viewer.removeEventListener('key-press', vp) } catch { /* noop */ }
       viewer.addEventListener('ready', async () => {
+        try { const vp = viewer.getPlugin('video'); if (vp) viewer.removeEventListener('key-press', vp) } catch { /* noop */ }
         try {
           if (opts.from && Number.isFinite(opts.from)) video.currentTime = opts.from
           await play()

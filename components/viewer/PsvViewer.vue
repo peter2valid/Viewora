@@ -2277,19 +2277,26 @@ const journeyApi: JourneyApi = {
     if (!v) return
     const rest = restZoomHere()
     if (Math.abs((v.getZoomLevel?.() ?? rest) - rest) < 1) return
+    if (calmMotion()) { try { v.zoom(rest) } catch { /* noop */ } return }
     try { await v.animate({ zoom: rest, speed: ms }) } catch { /* stopped */ }
   },
   async look(view, ms) {
     const v = vtHandle.value?.viewer
     if (!v) return
     const to = frameJourney(view)
+    // Reduced motion: the view cuts to what the line is about instead of turning there.
+    if (calmMotion()) {
+      try { v.rotate({ yaw: to.yaw, pitch: to.pitch }); if (to.zoom != null) v.zoom(to.zoom) } catch { /* noop */ }
+      return
+    }
     try { await v.animate({ yaw: to.yaw, pitch: to.pitch, ...(to.zoom != null ? { zoom: to.zoom } : {}), speed: ms }) } catch { /* stopped */ }
   },
   lookAround(ms, stopped) {
     // One continuous eased turn (a chain of animate() calls would stop and
     // start at every leg), level-ish, back where it began.
     const v = vtHandle.value?.viewer
-    if (!v) return Promise.resolve()
+    // Reduced motion: no spin (the line still plays).
+    if (!v || calmMotion()) return Promise.resolve()
     const me = ++journeySpin
     const from = v.getPosition()
     const pitch0 = from.pitch
@@ -2378,10 +2385,12 @@ const journeyApi: JourneyApi = {
         onBuffering: w => videoHooks?.onBuffering?.(w),
         onSoundBlocked: () => videoHooks?.onSoundBlocked?.(),
       })
-      try { await st.ready } catch {
+      try { await st.ready } catch (e) {
         if (videoStage === st) { videoStage = null; await st.destroy(0) }
+        if (!o.stopped()) console.warn('[visit video] could not play', url, e)
         return o.stopped() ? 'stopped' : 'error'
       }
+      o.onShown?.()
     } else {
       // Resume after Pause: the same video, from where it stopped.
       if (o.from != null) st.seek(o.from)
@@ -2403,6 +2412,11 @@ const journeyApi: JourneyApi = {
   closeVideo: () => closeVideo(),
   container: () => vtContainerEl.value,
   setCover(fn) { journeyCover = fn ?? (() => 0) },
+}
+
+/** The visitor asked for less motion (OS setting): visits cut instead of turning. */
+function calmMotion(): boolean {
+  try { return window.matchMedia('(prefers-reduced-motion: reduce)').matches } catch { return false }
 }
 
 // ── A visit's 360° video (shared/utils/viewerAdapters/videoStage) ──
