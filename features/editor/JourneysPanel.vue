@@ -94,9 +94,17 @@
           </ol>
           <button class="jy-btn jy-btn--wide" @click="addStep()">+ Add a step</button>
 
-          <ul v-if="checks.length" class="jy-checks">
-            <li v-for="c in checks" :key="c">{{ c }}</li>
-          </ul>
+          <div v-if="checks.length" class="jy-checks" role="status">
+            <p class="jy-checks__head">
+              {{ errorCount ? `${errorCount} to fix before visitors see it` : 'Worth a look' }}
+            </p>
+            <ul>
+              <li v-for="(c, n) in checks" :key="n" :class="`jy-check--${c.level}`">
+                <button v-if="c.stepNo" type="button" class="jy-check__step" @click="selectStep(c.stepNo - 1)">Step {{ c.stepNo }}</button>
+                <span>{{ c.message }}</span>
+              </li>
+            </ul>
+          </div>
 
           <!-- Voice: one recording per line, made in one go when you're done writing. -->
           <div class="jy-voice">
@@ -286,6 +294,26 @@
                 </optgroup>
               </select>
               <p v-if="t.spotlight" class="jy-spotnote">Opens after this line, reads its own text, then the visit carries on.</p>
+              <!-- A 360° video after the line: the photo gives way to it, facing the same way, then comes back. -->
+              <div v-if="t.video" class="jy-video">
+                <span class="jy-video__icon" aria-hidden="true">
+                  <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="6" width="14" height="12" rx="2"/><path d="M16 10l6-3v10l-6-3z"/></svg>
+                </span>
+                <input
+                  v-model="t.video.title" class="jy-input jy-video__title" maxlength="80"
+                  placeholder="Name it, e.g. The consultation" :aria-label="`Name of the video after line ${k + 1}`" @input="saveSoon"
+                >
+                <span class="jy-video__len">{{ clock(t.video.duration_ms) }}</span>
+                <button class="jy-linkbtn jy-linkbtn--muted" @click="removeVideo(k)">Remove</button>
+              </div>
+              <div v-else-if="videoUp?.id === t.id" class="jy-video jy-video--busy" role="status">
+                <span class="jy-video__bar"><i :style="{ width: `${videoUp.pct}%` }" /></span>
+                <span class="jy-muted">Uploading {{ videoUp.pct }}%</span>
+              </div>
+              <label v-else-if="step.scene_id" class="jy-linkbtn jy-videoadd" title="After this line, play a 360° video in place of the photo, then come back to it">
+                <input type="file" accept="video/mp4,video/webm" class="jy-sr" @change="pickVideo(k, $event)">
+                + 360° video after this line
+              </label>
             </div>
             <button class="jy-btn jy-btn--icon" title="Remove this line" @click="removeSentence(k)">✕</button>
           </div>
@@ -294,6 +322,45 @@
             <button class="jy-linkbtn" @click="addSpotLine(o.key)">Add it to this step</button>
           </div>
           <button class="jy-btn" @click="addSentence(step.sentences.length)">+ Add a line</button>
+
+          <!-- A question once the step's lines are done: where the visitor goes next. -->
+          <div class="jy-ask">
+            <template v-if="step.choice">
+              <div class="jy-ask__head">
+                <p class="jy-label">Then ask</p>
+                <button class="jy-linkbtn jy-linkbtn--muted" @click="removeChoice">Remove the question</button>
+              </div>
+              <input
+                v-model="step.choice.prompt" class="jy-input" maxlength="120"
+                placeholder="e.g. Which part of your stay would you like to see?" aria-label="The question" @input="saveSoon"
+              >
+              <div v-for="(o, n) in step.choice.options" :key="o.id" class="jy-ask__opt">
+                <span class="jy-ask__n">{{ n + 1 }}</span>
+                <input
+                  v-model="o.label" class="jy-input" maxlength="48" :placeholder="n === 0 ? 'e.g. Surgery' : 'Answer'"
+                  :aria-label="`Answer ${n + 1}`" @input="saveSoon"
+                >
+                <select
+                  class="jy-select" :value="o.step_id ? `s:${o.step_id}` : o.journey_id ? `j:${o.journey_id}` : ''"
+                  :aria-label="`Where answer ${n + 1} goes`" @change="setOptionTarget(n, ($event.target as HTMLSelectElement).value)"
+                >
+                  <option value="" disabled>Goes to…</option>
+                  <optgroup label="A step of this visit">
+                    <option v-for="(st, si) in journey!.steps" :key="st.id" :value="`s:${st.id}`" :disabled="!st.scene_id">
+                      Step {{ si + 1 }}: {{ st.title || 'Untitled' }}
+                    </option>
+                  </optgroup>
+                  <optgroup v-if="otherJourneys.length" label="Another visit">
+                    <option v-for="oj in otherJourneys" :key="oj.id" :value="`j:${oj.id}`">{{ oj.title }}</option>
+                  </optgroup>
+                </select>
+                <button class="jy-btn jy-btn--icon" title="Remove this answer" :disabled="step.choice.options.length <= 1" @click="removeOption(n)">✕</button>
+              </div>
+              <button v-if="step.choice.options.length < 4" class="jy-linkbtn" @click="addOption">+ Add an answer</button>
+              <p class="jy-muted jy-hint">The visit waits here until the visitor picks an answer.</p>
+            </template>
+            <button v-else class="jy-linkbtn" title="Let visitors choose where to go after this step" @click="addChoice">+ Ask where to go next</button>
+          </div>
 
           <div class="jy-card__foot">
             <button class="jy-btn" :disabled="!step.scene_id" @click="playStep(true)">▶ Play this step</button>
@@ -370,6 +437,7 @@ import { createSerialWrites } from '~/shared/utils/editorWrites'
 import { useEditorSpotlights } from '~/features/editor/composables/useEditorSpotlights'
 import { phoneWindow } from '~/shared/utils/phoneFrame'
 import { journeyVocab, journeyPrompt } from '~/shared/utils/journeyVocab'
+import { canPublish, checkJourney, type JourneyIssue } from '~/shared/utils/journeyCheck'
 
 const props = defineProps<{ spaceId: string; spaceType?: string | null }>()
 // Words, starting templates and prompts for this kind of place (journeyVocab.ts).
@@ -417,7 +485,10 @@ const nameIdeas = computed(() => vocab.value.nameIdeas.filter(n => !usedNames.va
 /** The tour as the viewer gets it, carrying the journey being edited. */
 const previewTour = computed(() => {
   if (!tour.value) return null
-  return { ...tour.value, journey: undefined, journeys: journey.value ? [{ title: journey.value.title, steps: journey.value.steps }] : [] }
+  // This visit first (the preview plays visit 0), then the others, so an
+  // answer that starts another visit can be tried here too.
+  const others = journeys.value.filter(j => j !== journey.value).map(j => ({ id: j.id, title: j.title, steps: j.steps }))
+  return { ...tour.value, journey: undefined, journeys: journey.value ? [{ id: journey.value.id, title: journey.value.title, steps: journey.value.steps }, ...others] : [] }
 })
 const compiled = computed(() => journey.value ? compileJourney(journey.value, sceneIds.value) : null)
 const playable = computed(() => !!compiled.value)
@@ -464,19 +535,25 @@ const links = computed(() => {
   })
 })
 
-/** What still needs doing before visitors see it, in plain words. */
-const checks = computed(() => {
-  const steps = journey.value?.steps ?? []
-  const out: string[] = []
-  const noPhoto = steps.filter(s => !s.scene_id || !sceneIds.value.has(s.scene_id)).length
-  const quiet = steps.filter(s => !s.sentences.some(x => x.text.trim())).length
+/** What still needs doing before visitors see it, in plain words (shared/utils/journeyCheck). */
+const checks = computed<JourneyIssue[]>(() => {
+  const j = journey.value
+  if (!j) return []
+  const hotspotsByScene = new Map<string, Set<string>>(scenes.value.map(sc => [
+    sc.id, new Set<string>((sc.hotspots ?? []).filter((h: any) => h?.type === 'info' && h.id).map((h: any) => h.id)),
+  ]))
+  const out = checkJourney(j, {
+    sceneIds: sceneIds.value,
+    hotspotsByScene,
+    journeys: new Map(journeys.value.map(x => [x.id, x.title])),
+  })
   const gaps = links.value.filter(l => l.kind === 'gap').length
-  if (!steps.length) out.push('Add the first step of the visit.')
-  if (noPhoto) out.push(`${noPhoto} ${noPhoto === 1 ? 'step has' : 'steps have'} no photo yet (left out of the visit).`)
-  if (quiet) out.push(`${quiet} ${quiet === 1 ? 'step has' : 'steps have'} nothing to say yet.`)
-  if (gaps) out.push(`${gaps} ${gaps === 1 ? 'step can’t' : 'steps can’t'} be walked to. Use “Fix the link”.`)
-  return out
+  if (gaps) out.push({ level: 'warning', message: `${gaps} ${gaps === 1 ? 'step can’t' : 'steps can’t'} be walked to. Use “Fix the link”.` })
+  // Errors first: they are what stops it going live.
+  return out.sort((a, b) => (a.level === b.level ? 0 : a.level === 'error' ? -1 : 1))
 })
+const errorCount = computed(() => checks.value.filter(c => c.level === 'error').length)
+const otherJourneys = computed(() => journeys.value.filter(j => j !== journey.value).map(j => ({ id: j.id, title: j.title || 'Untitled visit' })))
 
 function stepMeta(s: JourneyDocStep) {
   if (!s.scene_id) return 'Choose a photo'
@@ -954,6 +1031,10 @@ function togglePublished() {
     toast.error('Give at least one step a photo first.')
     return
   }
+  if (!journey.value.is_published && !canPublish(checks.value)) {
+    toast.error(`Fix ${errorCount.value === 1 ? 'one thing' : `${errorCount.value} things`} first: see the list under the steps.`)
+    return
+  }
   journey.value.is_published = !journey.value.is_published
   saveNow()
   // Going live: record whatever still needs a voice, in the same one batch.
@@ -1126,6 +1207,111 @@ function removeSentence(k: number) {
   saveNow()
 }
 
+// ── 360° video after a line ────────────────────────────────────────────────
+// Uploaded straight to storage (a presigned PUT for exactly this file's size),
+// then confirmed, which counts it toward the plan's storage. Its length is read
+// here so the running time is right.
+const videoUp = ref<{ id: string; pct: number } | null>(null)
+const VIDEO_TYPES = ['video/mp4', 'video/webm']
+function clock(ms?: number) {
+  if (!ms) return ''
+  const t = Math.round(ms / 1000)
+  return `${Math.floor(t / 60)}:${String(t % 60).padStart(2, '0')}`
+}
+/** Length and shape of a video file, read locally before uploading. */
+function probeVideo(file: File): Promise<{ ms: number; w: number; h: number } | null> {
+  return new Promise((resolve) => {
+    const el = document.createElement('video')
+    const url = URL.createObjectURL(file)
+    const done = (v: { ms: number; w: number; h: number } | null) => { URL.revokeObjectURL(url); el.removeAttribute('src'); resolve(v) }
+    el.preload = 'metadata'
+    el.muted = true
+    el.onloadedmetadata = () => done({ ms: Math.round((el.duration || 0) * 1000), w: el.videoWidth, h: el.videoHeight })
+    el.onerror = () => done(null)
+    el.src = url
+  })
+}
+function putFile(url: string, file: File, onPct: (n: number) => void): Promise<void> {
+  return new Promise((resolve, reject) => {
+    const xhr = new XMLHttpRequest()
+    xhr.open('PUT', url)
+    xhr.setRequestHeader('Content-Type', file.type)
+    xhr.upload.onprogress = (e) => { if (e.lengthComputable) onPct(Math.round((e.loaded / e.total) * 100)) }
+    xhr.onload = () => (xhr.status >= 200 && xhr.status < 300 ? resolve() : reject(new Error(`Upload failed (${xhr.status})`)))
+    xhr.onerror = () => reject(new Error('Upload failed. Check your connection.'))
+    xhr.send(file)
+  })
+}
+async function pickVideo(k: number, e: Event) {
+  const input = e.target as HTMLInputElement
+  const file = input.files?.[0]
+  input.value = ''
+  const line = step.value?.sentences[k]
+  if (!file || !line || videoUp.value) return
+  if (!VIDEO_TYPES.includes(file.type)) { toast.error('Use an MP4 or WebM video.'); return }
+  const meta = await probeVideo(file)
+  if (!meta) { toast.error('That video can’t be played in a browser. Export it as MP4 (H.264) and try again.'); return }
+  // A 360° video is twice as wide as it is tall; anything else would look stretched.
+  if (meta.h > 0 && Math.abs(meta.w / meta.h - 2) > 0.05) {
+    toast.error(`That video is ${meta.w}×${meta.h}. A 360° video is twice as wide as it is tall (e.g. 3840×1920).`)
+    return
+  }
+  videoUp.value = { id: line.id, pct: 0 }
+  try {
+    const { uploadUrl, key } = await apiFetch<any>(`/spaces/${props.spaceId}/journey-videos/upload-url`, {
+      method: 'POST', body: { contentType: file.type, fileSize: file.size },
+    })
+    await putFile(uploadUrl, file, (n) => { if (videoUp.value) videoUp.value.pct = n })
+    const { url } = await apiFetch<any>(`/spaces/${props.spaceId}/journey-videos/confirm`, { method: 'POST', body: { key } })
+    line.video = { url, title: '', duration_ms: meta.ms }
+    saveNow()
+  } catch (err: any) {
+    toast.error(err?.data?.statusMessage || err?.message || 'Could not upload the video.')
+  } finally {
+    videoUp.value = null
+  }
+}
+function removeVideo(k: number) {
+  const line = step.value?.sentences[k]
+  if (!line) return
+  line.video = null
+  saveNow()
+}
+
+// ── A question at the end of a step ────────────────────────────────────────
+function addChoice() {
+  const s = step.value
+  if (!s) return
+  const next = journey.value?.steps[selected.value + 1]
+  s.choice = { prompt: '', options: [{ id: newLocalId(), label: '', step_id: next?.id ?? null }] }
+  saveNow()
+}
+function removeChoice() {
+  if (!step.value) return
+  step.value.choice = null
+  saveNow()
+}
+function addOption() {
+  const c = step.value?.choice
+  if (!c || c.options.length >= 4) return
+  c.options.push({ id: newLocalId(), label: '', step_id: null, journey_id: null })
+  saveNow()
+}
+function removeOption(n: number) {
+  const c = step.value?.choice
+  if (!c || c.options.length <= 1) return
+  c.options.splice(n, 1)
+  saveNow()
+}
+/** 's:<step id>' or 'j:<journey id>'. */
+function setOptionTarget(n: number, v: string) {
+  const o = step.value?.choice?.options[n]
+  if (!o) return
+  o.step_id = v.startsWith('s:') ? v.slice(2) : null
+  o.journey_id = v.startsWith('j:') ? v.slice(2) : null
+  saveNow()
+}
+
 // ── Preview ────────────────────────────────────────────────────────────────
 /** Position of a step among the ones that play (steps without a photo are skipped). */
 function chapterOf(i: number) {
@@ -1223,7 +1409,27 @@ watch(viewerRef, (v) => {
 .jy-step__meta { font-size: 11.5px; color: rgba(255,255,255,0.5); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .jy-link { display: flex; align-items: center; gap: 8px; padding: 4px 0 4px 40px; font-size: 11.5px; color: rgba(255,255,255,0.45); }
 .jy-link--gap { color: #fca5a5; flex-wrap: wrap; }
-.jy-checks { margin: 12px 0 0; padding: 10px 12px 10px 28px; border-radius: 10px; background: rgba(250,204,21,0.08); color: #fde68a; font-size: 12px; line-height: 1.6; }
+.jy-checks { margin: 12px 0 0; padding: 10px 12px; border-radius: 10px; border: 1px solid rgba(255,255,255,0.08); background: rgba(255,255,255,0.03); font-size: 12px; line-height: 1.5; }
+.jy-checks__head { margin: 0 0 6px; font-weight: 600; color: #e5e7eb; }
+.jy-checks ul { margin: 0; padding: 0; list-style: none; display: grid; gap: 6px; }
+.jy-checks li { display: flex; gap: 8px; align-items: baseline; padding-left: 10px; border-left: 2px solid rgba(250,204,21,0.6); color: #d1d5db; }
+.jy-checks li.jy-check--error { border-left-color: #f87171; color: #fecaca; }
+.jy-check__step { flex: none; padding: 0; border: 0; background: none; color: inherit; font: inherit; font-weight: 600; text-decoration: underline; text-underline-offset: 2px; cursor: pointer; }
+.jy-sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+.jy-videoadd { position: relative; display: inline-block; margin-top: 6px; cursor: pointer; }
+.jy-videoadd:focus-within { outline: 2px solid #fff; outline-offset: 2px; border-radius: 4px; }
+.jy-video { display: flex; align-items: center; gap: 8px; margin-top: 6px; }
+.jy-video__icon { flex: none; display: grid; place-items: center; width: 26px; height: 26px; border-radius: 6px; background: rgba(255,255,255,0.08); color: #e5e7eb; }
+.jy-video__title { flex: 1; min-width: 0; padding: 5px 8px; font-size: 12px; }
+.jy-video__len { flex: none; font-size: 12px; color: #9ca3af; font-variant-numeric: tabular-nums; }
+.jy-video__bar { flex: 1; height: 4px; border-radius: 2px; background: rgba(255,255,255,0.1); overflow: hidden; }
+.jy-video__bar i { display: block; height: 100%; background: #fff; transition: width 0.15s linear; }
+.jy-ask { margin-top: 14px; padding-top: 12px; border-top: 1px solid rgba(255,255,255,0.08); display: grid; gap: 8px; }
+.jy-ask__head { display: flex; align-items: center; justify-content: space-between; }
+.jy-ask__head .jy-label { margin: 0; }
+.jy-ask__opt { display: grid; grid-template-columns: 20px minmax(0, 1fr) minmax(0, 1fr) auto; gap: 8px; align-items: center; }
+.jy-ask__n { font-size: 12px; color: #9ca3af; text-align: center; font-variant-numeric: tabular-nums; }
+@media (max-width: 640px) { .jy-ask__opt { grid-template-columns: 20px minmax(0, 1fr) auto; } .jy-ask__opt .jy-select { grid-column: 2 / 3; } }
 
 .jy-main { min-height: 0; display: flex; flex-direction: column; gap: 12px; overflow: hidden; }
 .jy-preview { position: relative; flex: none; height: min(46vh, 440px); min-height: 240px; border-radius: 16px; overflow: hidden; background: #000; }

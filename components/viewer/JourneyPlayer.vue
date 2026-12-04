@@ -61,6 +61,32 @@
          Phone: title, caption, then the controls. Bars along the top, one per step. -->
     <div v-else class="jp-story" :class="{ 'jp-story--spot': spotOn && !spotHanded, 'jp-story--done': state === 'done' }">
       <div ref="barEl" class="jp-story__body">
+        <!-- A step's question: the visit waits for an answer (1–4 on a keyboard). -->
+        <div v-if="asking && state === 'playing'" class="jp-ask" role="group" :aria-label="asking.prompt">
+          <p class="jp-ask__q">{{ asking.prompt }}</p>
+          <div class="jp-ask__opts">
+            <button v-for="(o, i) in asking.options" :key="i" type="button" class="jp-ask__opt" @click="answer(i)">
+              <span class="jp-ask__key" aria-hidden="true">{{ i + 1 }}</span>{{ o.label }}
+            </button>
+          </div>
+        </div>
+        <!-- Every step by name: where you are, what's done, what's next. -->
+        <ol v-if="stepsOpen && canListSteps" id="jp-steps" class="jp-steps">
+          <li v-for="(c, i) in journey.chapters" :key="i">
+            <button
+              type="button" class="jp-steps__row" :class="{ 'is-now': i === chapter, 'is-done': i < chapter }"
+              :aria-current="i === chapter ? 'step' : undefined" @click="stepsOpen = false; goChapter(i)"
+            >
+              <span class="jp-steps__n" aria-hidden="true">
+                <svg v-if="i < chapter" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>
+                <template v-else>{{ i + 1 }}</template>
+              </span>
+              <span class="jp-steps__title">{{ c.title }}</span>
+              <span v-if="i === chapter" class="jp-steps__now">Now</span>
+              <span v-else-if="i < chapter" class="jp-sr">done</span>
+            </button>
+          </li>
+        </ol>
         <div class="jp-bars" role="group" aria-label="Steps">
           <button
             v-for="(f, i) in stepFills"
@@ -78,14 +104,42 @@
         <div class="jp-story__grid">
           <div class="jp-story__text">
             <p class="jp-story__head">
-              <span class="jp-story__eyebrow">{{ stepLabel }}</span>
-              <span class="jp-story__title">{{ spotTitle || (kind === 'area' || (state === 'done' && stopAfter === null) ? journey.title : journey.chapters[chapter]?.title) }}</span>
+              <button
+                v-if="canListSteps" type="button" class="jp-story__eyebrow jp-stepsbtn" :aria-expanded="stepsOpen"
+                aria-controls="jp-steps" title="All steps" @click="stepsOpen = !stepsOpen"
+              >{{ stepLabel }}<svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path :d="stepsOpen ? 'M6 15l6-6 6 6' : 'M6 9l6 6 6-6'"/></svg></button>
+              <span v-else class="jp-story__eyebrow">{{ stepLabel }}</span>
+              <span class="jp-story__title">{{ videoOn ? (videoTitle || '360° video') : spotTitle || (kind === 'area' || (state === 'done' && stopAfter === null) ? journey.title : journey.chapters[chapter]?.title) }}</span>
             </p>
             <!-- Two lines at a time, like turning a page: both stay up while the
                  voice reads them (what's been said bright, what's still to come
                  dim), and once both are said the next two slide in. Two lines
                  tall, however long the script. Screen readers get the whole line once. -->
-            <div ref="captionBox" class="jp-caption" :class="{ 'jp-caption--off': !captionsOn && state === 'playing', 'jp-caption--lyrics': lyrics }">
+            <div v-if="videoOn || videoNote" class="jp-vid" role="group" aria-label="360° video">
+              <template v-if="videoNote">
+                <p class="jp-caption__inner">{{ videoNote }}</p>
+              </template>
+              <template v-else-if="videoLoading">
+                <p class="jp-caption__inner jp-vid__wait"><span class="jp-vid__spin" aria-hidden="true" />Loading the video…</p>
+              </template>
+              <template v-else>
+                <div class="jp-vid__row">
+                  <input
+                    class="jp-vid__seek" type="range" min="0" :max="Math.max(1, videoDur)" step="0.1" :value="videoTime"
+                    :style="{ '--p': `${videoDur ? (videoTime / videoDur) * 100 : 0}%` }"
+                    aria-label="Seek" :aria-valuetext="`${clock(videoTime)} of ${clock(videoDur)}`"
+                    @input="seekVideo(($event.target as HTMLInputElement).valueAsNumber)"
+                  >
+                  <span class="jp-vid__time">{{ clock(videoTime) }} / {{ clock(videoDur) }}</span>
+                </div>
+                <p class="jp-vid__hint">
+                  <template v-if="videoBuffering">Buffering…</template>
+                  <template v-else>Drag to look around. The visit carries on when it ends.</template>
+                  <button v-if="videoSilent && !muted" type="button" class="jp-vid__sound" @click="unblockSound">Turn sound on</button>
+                </p>
+              </template>
+            </div>
+            <div v-else ref="captionBox" class="jp-caption" :class="{ 'jp-caption--off': !captionsOn && state === 'playing', 'jp-caption--lyrics': lyrics }">
               <template v-if="lyrics">
                 <div class="jp-lyrics" :style="{ transform: `translateY(${-lyricPage * 1.4}em)` }" aria-hidden="true">
                   <span
@@ -111,6 +165,10 @@
               <button v-if="kind !== 'route'" type="button" class="jp-pill jp-pill--light" @click="goChapter(stopAfter ?? 0, stopAfter !== null)">
                 <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5"/></svg>
                 Watch again
+              </button>
+              <button v-for="n in nextVisits" :key="n.i" type="button" class="jp-pill" @click="start(n.i)">
+                <svg width="13" height="13" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M8 5v14l11-7z"/></svg>
+                {{ n.title }}
               </button>
               <button type="button" class="jp-pill" @click="explore">Explore on my own</button>
             </template>
@@ -161,7 +219,7 @@
 // starts it over, except a line of narration, which carries on mid-sentence.
 // Dragging the view pauses; Resume carries on from there.
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
-import { deg, journeyMinutes, speakMs, type Journey, type JourneyAction, type JourneyView } from '~/shared/utils/journey'
+import { deg, journeyMinutes, speakMs, type Journey, type JourneyAction, type JourneyChoice, type JourneyView } from '~/shared/utils/journey'
 import { runLine } from '~/shared/utils/lineClock'
 import { captionChunks, chunkAt } from '~/shared/utils/captionChunks'
 import { screenWake, type ScreenWake } from '~/shared/utils/screenWake'
@@ -197,6 +255,25 @@ export interface JourneyApi {
   /** The element the visitor drags; pressing on it pauses the visit. */
   container(): HTMLElement | null
   /**
+   * Plays a 360° video over the photo, facing where the visitor is looking,
+   * from `from` seconds. Resolves 'ended' (it closed itself, back on the
+   * photo), 'stopped' (stopped() turned true: it stays up, paused, until
+   * playVideo again or closeVideo) or 'error' (nothing is left showing).
+   */
+  playVideo?(url: string, o: {
+    from?: number
+    muted: boolean
+    stopped: () => boolean
+    onTime?: (t: number, duration: number) => void
+    onBuffering?: (waiting: boolean) => void
+    onSoundBlocked?: () => void
+  }): Promise<'ended' | 'stopped' | 'error'>
+  pauseVideo?(): void
+  seekVideo?(seconds: number): void
+  muteVideo?(muted: boolean): void
+  /** Back to the photo (where the visitor was looking in the video). */
+  closeVideo?(): Promise<void>
+  /**
    * How many px at the bottom of the view the visit's box covers, asked when
    * the camera turns (views are framed in the part above it). null: none.
    */
@@ -221,7 +298,7 @@ export interface SpotlightTextHooks {
 export interface JourneyCommand { journey: number; chapter: number; only?: boolean; nonce: number; adhoc?: Journey | null }
 
 /** What visitors do, for the owner's dashboard (visit_events). Never sent from the editor's preview. */
-export interface JourneyTrack { event: 'visit_start' | 'step_reached' | 'visit_complete' | 'visit_exit' | 'area_complete' | 'route_arrive'; journeyId?: string; sceneId?: string; step?: number; value?: number }
+export interface JourneyTrack { event: 'visit_start' | 'step_reached' | 'visit_complete' | 'visit_exit' | 'area_complete' | 'route_arrive' | 'video_watch' | 'choice_made'; journeyId?: string; sceneId?: string; step?: number; value?: number }
 
 const props = defineProps<{
   journeys: Journey[]
@@ -244,6 +321,11 @@ const stepLabel = computed(() => {
   if (kind.value === 'route') return finished ? 'Arrived' : `Directions · ${chapter.value + 1} of ${journey.value.chapters.length}`
   return finished ? 'Visit complete' : `Step ${chapter.value + 1} of ${journey.value.chapters.length}`
 })
+/** The list of every step (opened from "Step 2 of 5"): visits with 2+ steps, while one is under way. */
+const stepsOpen = ref(false)
+const canListSteps = computed(() => kind.value === 'visit' && stopAfter.value === null
+  && journey.value.chapters.length > 1 && (state.value === 'playing' || state.value === 'paused'))
+watch(canListSteps, (v) => { if (!v) stepsOpen.value = false })
 /** Set when only one step is being played (editor "Play this step"). */
 const stopAfter = ref<number | null>(null)
 const chapter = ref(0)
@@ -275,7 +357,8 @@ const minutesOf = (j: Journey) => journeyMinutes(j)
 /** How far the line being said has got (0–1). */
 const lineFrac = ref(0)
 // A spotlight counts as a line too: it gets its own segment, filled as it reads.
-const speaks = (a: JourneyAction | undefined) => !!a && (('say' in a && !!a.say) || 'spot' in a)
+// So does a video: its segment fills as it plays.
+const speaks = (a: JourneyAction | undefined) => !!a && (('say' in a && !!a.say) || 'spot' in a || 'video' in a)
 /** Where each segment's line sits in this step's actions. */
 const segAt = computed<number[]>(() => {
   const acts = journey.value.chapters[chapter.value]?.actions ?? []
@@ -338,6 +421,13 @@ function onKey(e: KeyboardEvent) {
   if (state.value !== 'playing' && state.value !== 'paused') return
   const t = e.target as HTMLElement | null
   if (t && (t.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName))) return
+  if (e.key === 'Escape' && stepsOpen.value) { stepsOpen.value = false; return }
+  // A question is up: 1–4 pick an answer.
+  if (asking.value && /^[1-4]$/.test(e.key)) {
+    const i = Number(e.key) - 1
+    if (asking.value.options[i]) { e.preventDefault(); answer(i) }
+    return
+  }
   if (e.code === 'Space' && !(t && t.tagName === 'BUTTON')) {
     e.preventDefault()
     if (state.value === 'paused') resume()
@@ -562,6 +652,8 @@ async function exec(a: JourneyAction, stopped: () => boolean) {
     // (the spotlight plays again on Resume).
     if (why === 'moved' && !stopped()) { pause(true); return }
     if (!stopped()) await sleep(500, stopped) // a breath before the visit carries on
+  } else if ('video' in a) {
+    await playVideo(a, stopped)
   } else if ('say' in a) {
     if (a.pin) props.api.showPin?.({ yaw: deg(a.pin.yaw), pitch: deg(a.pin.pitch), label: a.pin.label })
     await say(a.say, stopped, a.audio, a.ms)
@@ -582,6 +674,8 @@ async function play() {
     trackStep(chapter.value)
     const a = c.actions[action.value]
     if (!a) {
+      // The step asks where to go next: wait for an answer (it moves the visit itself).
+      if (c.choice && stopAfter.value === null && !adhoc.value) { await ask(c.choice, stopped); return }
       if (stopAfter.value === chapter.value) break
       if (chapter.value >= journey.value.chapters.length - 1) break
       chapter.value++
@@ -599,8 +693,145 @@ async function play() {
   setState('done')
 }
 
+// ── 360° video (photo → video → photo) ──────────────────────────────────────
+// The photo gives way to the video facing the same way (the tour's
+// playVideo), the bar turns into its controls, and the visit carries on when
+// it ends. Pause pauses it (it stays up); Resume plays on from that moment.
+// Anything that moves the visit elsewhere closes it (leaveVideo).
+const videoOn = ref(false)
+const videoLoading = ref(false)
+const videoBuffering = ref(false)
+/** Playing without sound because the browser wanted a tap first. */
+const videoSilent = ref(false)
+const videoTitle = ref('')
+const videoTime = ref(0)
+const videoDur = ref(0)
+/** A short honest note in place of the controls (it didn't load). */
+const videoNote = ref('')
+/** Furthest point reached in the video on screen (0–1), for the owner's dashboard. */
+let videoBest = 0
+function clock(sec: number) {
+  const t = Math.max(0, Math.floor(sec || 0))
+  return `${Math.floor(t / 60)}:${String(t % 60).padStart(2, '0')}`
+}
+async function playVideo(a: Extract<JourneyAction, { video: string }>, stopped: () => boolean) {
+  if (!props.api.playVideo) return
+  props.api.closeCard()
+  caption.value = ''
+  const key = lineKey()
+  const from = resumeAt?.key === key ? resumeAt.at : undefined
+  resumeAt = null
+  if (from === undefined) videoBest = 0
+  videoTitle.value = a.title ?? ''
+  videoOn.value = true
+  videoNote.value = ''
+  videoLoading.value = from === undefined
+  videoBuffering.value = false
+  if (from === undefined) { videoTime.value = 0; videoDur.value = (a.ms ?? 0) / 1000 }
+  lineFrac.value = videoDur.value ? videoTime.value / videoDur.value : 0
+  const why = await props.api.playVideo(a.video, {
+    from,
+    muted: muted.value,
+    stopped,
+    onTime: (t, d) => {
+      if (stopped()) return
+      videoLoading.value = false
+      videoTime.value = t
+      if (d > 0) { videoDur.value = d; lineFrac.value = Math.min(1, t / d); videoBest = Math.max(videoBest, t / d) }
+    },
+    onBuffering: (w) => { if (!stopped()) videoBuffering.value = w },
+    onSoundBlocked: () => { videoSilent.value = true },
+  })
+  videoLoading.value = false
+  if (why === 'stopped') {
+    // Paused (or left): Resume plays on from here.
+    resumeAt = { key, at: videoTime.value }
+    return
+  }
+  trackVideo(why === 'ended' ? 1 : videoBest)
+  videoOn.value = false
+  videoSilent.value = false
+  if (why === 'error' && !stopped()) {
+    videoNote.value = 'The video didn’t load, so the visit carries on.'
+    await sleep(2600, stopped)
+    videoNote.value = ''
+  }
+}
+/** Closes the video wherever the visit goes next. */
+async function leaveVideo() {
+  if (videoOn.value) trackVideo(videoBest)
+  videoOn.value = false
+  videoLoading.value = false
+  videoSilent.value = false
+  videoNote.value = ''
+  await props.api.closeVideo?.()
+}
+function seekVideo(t: number) {
+  if (!Number.isFinite(t)) return
+  videoTime.value = t
+  if (videoDur.value) lineFrac.value = Math.min(1, t / videoDur.value)
+  props.api.seekVideo?.(t)
+  // Paused: Resume plays on from the new moment.
+  if (state.value === 'paused' && resumeAt) resumeAt = { ...resumeAt, at: t }
+}
+/** The browser allowed the video only silently: a tap is what it was waiting for. */
+function unblockSound() {
+  videoSilent.value = false
+  props.api.muteVideo?.(false)
+}
+let videoTracked = ''
+function trackVideo(share: number) {
+  const t = tracked
+  if (!t || t.journey !== journey.value || kind.value !== 'visit' || !t.journey.id) return
+  const k = `${chapter.value}:${action.value}:${t.at}`
+  if (videoTracked === k) return // once per video per run
+  videoTracked = k
+  track({ event: 'video_watch', journeyId: t.journey.id, step: chapter.value, value: Math.round(Math.min(1, Math.max(0, share)) * 100) })
+}
+
+// ── A step's question ──────────────────────────────────────────────────────
+// Asked once the step's lines are done. The visit waits (no timer): an answer
+// goes to a step of this visit or starts another visit. Pause hides it and
+// Resume asks again. Only a tap moves on, so answers can't loop by themselves.
+const asking = ref<JourneyChoice | null>(null)
+function ask(c: JourneyChoice, stopped: () => boolean): Promise<void> {
+  caption.value = ''
+  lineFrac.value = 0
+  asking.value = c
+  return new Promise((resolve) => {
+    const t = setInterval(() => { if (stopped() || !asking.value) { clearInterval(t); resolve() } }, 100)
+  })
+}
+function answer(i: number) {
+  const c = asking.value
+  const o = c?.options[i]
+  if (!c || !o) return
+  asking.value = null
+  const j = journey.value
+  if (j.id && kind.value === 'visit') track({ event: 'choice_made', journeyId: j.id, step: chapter.value, value: i })
+  if (o.journey) {
+    const at = props.journeys.findIndex(x => x.id === o.journey)
+    if (at >= 0) {
+      // Chosen at the visit's last step: it was seen to the end.
+      if (chapter.value >= j.chapters.length - 1) trackEnd(true)
+      start(at)
+      return
+    }
+  }
+  if (o.chapter != null && j.chapters[o.chapter]) void goChapter(o.chapter)
+}
+/** Visits to offer once this one is over: the tour's others, at most two. */
+const nextVisits = computed(() => {
+  if (kind.value !== 'visit' || adhoc.value || stopAfter.value !== null) return []
+  return props.journeys.map((j, i) => ({ i, title: j.title, id: j.id }))
+    .filter(n => n.i !== ji.value && (n.id ? n.id !== journey.value.id : true))
+    .slice(0, 2)
+})
+
 function halt() {
   run++
+  asking.value = null
+  props.api.pauseVideo?.()
   clip?.pause()
   props.api.stopSpotlight?.()
   props.api.stopCamera()
@@ -671,6 +902,7 @@ async function continueVisit(i: number) {
   resumeAt = null
   props.api.closeCard()
   props.api.hidePin?.()
+  void leaveVideo()
   chapter.value = v.chapter
   action.value = 0
   lineFrac.value = 0
@@ -705,6 +937,7 @@ async function goChapter(i: number, only = false) {
   stopAfter.value = only ? i : null
   props.api.closeCard()
   props.api.hidePin?.()
+  void leaveVideo()
   lineFrac.value = 0
   chapter.value = i
   action.value = 0
@@ -731,6 +964,7 @@ async function goLine(n: number) {
   resumeAt = null
   props.api.closeCard()
   props.api.hidePin?.()
+  void leaveVideo()
   const start = idx[n - 1]! + 1 // right after the line before: includes this line's own turn
   action.value = start
   lineFrac.value = 0
@@ -754,6 +988,8 @@ async function goLine(n: number) {
 function toggleMute() {
   muted.value = !muted.value
   if (clip) clip.muted = muted.value // the line keeps its timing, just silent
+  props.api.muteVideo?.(muted.value)
+  if (!muted.value) videoSilent.value = false
 }
 
 /**
@@ -777,6 +1013,7 @@ async function playSpot(key: string): Promise<boolean> {
     resumeAt = null
     props.api.closeCard()
     props.api.hidePin?.()
+    void leaveVideo()
     stopAfter.value = null
     chapter.value = ci
     action.value = at
@@ -807,6 +1044,7 @@ function end() {
   halt()
   props.api.closeCard()
   props.api.hidePin?.()
+  void leaveVideo()
   caption.value = ''
   if (props.preview) setState('idle')
   emit('end')
@@ -843,7 +1081,8 @@ watch(() => props.command?.nonce, () => {
 // Dragging, scrolling or tapping the view takes the camera back: pause.
 // While a spotlight plays, a tap is the spotlight's (on a phone it folds the
 // panel to show the object); a drag closes it and the visit pauses then.
-function onUserMove() { if (!spotOn.value) pause(true) }
+// A 360° video is there to be looked around in: dragging it doesn't pause.
+function onUserMove() { if (!spotOn.value && !videoOn.value) pause(true) }
 
 // ── Tap the left / right edge to go back / forward a step (like a story) ──
 // A press on an edge strip waits to see what it is: a quick tap skips, a
@@ -932,6 +1171,7 @@ onBeforeUnmount(() => {
   if (state.value === 'playing' || state.value === 'paused') trackEnd(false)
   halt()
   props.api.hidePin?.()
+  void leaveVideo()
   clip?.removeAttribute('src')
   clip = null
   for (const el of preloaded.values()) el.removeAttribute('src')
@@ -1041,6 +1281,48 @@ onBeforeUnmount(() => {
 .jp-pill--light:hover { background: #e9eaec; }
 .jp-round:focus-visible, .jp-play:focus-visible, .jp-pill:focus-visible, .jp-btn:focus-visible, .jp-choice:focus-visible { outline: 2px solid #fff; outline-offset: 2px; }
 
+/* ── 360° video: a seek line and the time, in place of the caption ── */
+.jp-vid { margin: 6px 0 0; min-height: 2.8em; }
+.jp-vid__row { display: flex; align-items: center; gap: 12px; }
+.jp-vid__seek { --p: 0%; flex: 1; min-width: 0; height: 24px; margin: 0; background: none; cursor: pointer; -webkit-appearance: none; appearance: none; }
+.jp-vid__seek::-webkit-slider-runnable-track { height: 4px; border-radius: 2px; background: linear-gradient(to right, #fff var(--p), rgba(255,255,255,0.28) var(--p)); }
+.jp-vid__seek::-moz-range-track { height: 4px; border-radius: 2px; background: rgba(255,255,255,0.28); }
+.jp-vid__seek::-moz-range-progress { height: 4px; border-radius: 2px; background: #fff; }
+.jp-vid__seek::-webkit-slider-thumb { -webkit-appearance: none; width: 14px; height: 14px; margin-top: -5px; border: 0; border-radius: 50%; background: #fff; box-shadow: 0 1px 3px rgba(0,0,0,0.4); }
+.jp-vid__seek::-moz-range-thumb { width: 14px; height: 14px; border: 0; border-radius: 50%; background: #fff; }
+.jp-vid__seek:focus-visible { outline: 2px solid #fff; outline-offset: 4px; border-radius: 4px; }
+.jp-vid__time { flex: none; font-size: 13px; font-weight: 600; color: rgba(255,255,255,0.8); font-variant-numeric: tabular-nums; }
+.jp-vid__hint { display: flex; align-items: center; flex-wrap: wrap; gap: 4px 12px; margin: 4px 0 0; font-size: 13px; color: rgba(255,255,255,0.66); }
+.jp-vid__sound { height: 30px; padding: 0 12px; border: 0; border-radius: 999px; background: #fff; color: #0f1115; font: inherit; font-size: 13px; font-weight: 600; cursor: pointer; }
+.jp-vid__sound:focus-visible { outline: 2px solid #fff; outline-offset: 2px; }
+.jp-vid__wait { display: flex; align-items: center; gap: 10px; }
+.jp-vid__spin { width: 14px; height: 14px; border-radius: 50%; border: 2px solid rgba(255,255,255,0.3); border-top-color: #fff; animation: jp-spin 0.9s linear infinite; }
+@keyframes jp-spin { to { transform: rotate(360deg); } }
+
+/* ── A step's question: answers as plain rows, numbered for the keyboard ── */
+.jp-ask { margin: 0 0 14px; max-width: 520px; }
+.jp-ask__q { margin: 0 0 10px; font-size: 17px; font-weight: 650; line-height: 1.3; text-shadow: 0 1px 2px rgba(0,0,0,0.4); }
+.jp-ask__opts { display: grid; gap: 6px; }
+.jp-ask__opt { display: flex; align-items: center; gap: 12px; min-height: 48px; padding: 0 16px 0 8px; border: 0; border-radius: 12px; background: rgba(16, 18, 24, 0.72); box-shadow: inset 0 0 0 1px rgba(255,255,255,0.14); color: #fff; font: inherit; font-size: 15px; font-weight: 600; text-align: left; cursor: pointer; transition: background 140ms ease; }
+.jp-ask__opt:hover { background: rgba(40, 43, 52, 0.85); }
+.jp-ask__opt:focus-visible { outline: 2px solid #fff; outline-offset: 2px; }
+.jp-ask__key { flex: none; display: grid; place-items: center; width: 28px; height: 28px; border-radius: 8px; background: rgba(255,255,255,0.12); font-size: 13px; font-variant-numeric: tabular-nums; }
+.jp-story--done .jp-story__ctl { flex-wrap: wrap; }
+.jp-stepsbtn { display: inline-flex; align-items: center; gap: 4px; padding: 4px 6px; margin: -4px -6px; border: 0; border-radius: 6px; background: none; color: rgba(255,255,255,0.6); font: inherit; cursor: pointer; }
+.jp-stepsbtn:hover { color: #fff; background: rgba(255,255,255,0.08); }
+.jp-stepsbtn:focus-visible { outline: 2px solid #fff; outline-offset: 1px; }
+.jp-steps { margin: 0 0 12px; padding: 4px; list-style: none; max-width: 420px; max-height: min(46vh, 340px); overflow-y: auto; border-radius: 12px; background: rgba(16, 18, 24, 0.86); box-shadow: inset 0 0 0 1px rgba(255,255,255,0.12); }
+.jp-steps__row { display: flex; align-items: center; gap: 12px; width: 100%; min-height: 44px; padding: 0 12px 0 8px; border: 0; border-radius: 8px; background: none; color: rgba(255,255,255,0.86); font: inherit; font-size: 15px; text-align: left; cursor: pointer; }
+.jp-steps__row:hover { background: rgba(255,255,255,0.08); }
+.jp-steps__row:focus-visible { outline: 2px solid #fff; outline-offset: -2px; }
+.jp-steps__row.is-done { color: rgba(255,255,255,0.6); }
+.jp-steps__row.is-now { color: #fff; font-weight: 650; background: rgba(255,255,255,0.1); }
+.jp-steps__n { flex: none; display: grid; place-items: center; width: 24px; height: 24px; border-radius: 50%; box-shadow: inset 0 0 0 1.5px rgba(255,255,255,0.35); font-size: 12px; font-weight: 700; font-variant-numeric: tabular-nums; }
+.jp-steps__row.is-done .jp-steps__n { background: rgba(255,255,255,0.18); box-shadow: none; }
+.jp-steps__row.is-now .jp-steps__n { background: #fff; color: #0f1115; box-shadow: none; }
+.jp-steps__title { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.jp-steps__now { flex: none; font-size: 12px; font-weight: 600; color: rgba(255,255,255,0.6); }
+
 /* Laptop: one row, edge to edge. */
 @media (min-width: 760px) {
   .jp-story { padding-top: 72px; padding-bottom: calc(22px + env(safe-area-inset-bottom, 0px)); }
@@ -1060,7 +1342,8 @@ onBeforeUnmount(() => {
 @media (max-width: 480px) {
   .jp-story__body { padding: 0 14px; }
   .jp-story--done .jp-story__ctl { flex: 1; }
-  .jp-story--done .jp-story__ctl .jp-pill { flex: 1; justify-content: center; padding: 0 10px; }
+  .jp-story--done .jp-story__ctl .jp-pill { flex: 1 1 calc(50% - 8px); justify-content: center; padding: 0 10px; overflow: hidden; text-overflow: ellipsis; }
+  .jp-ask__q { font-size: 16px; }
 }
 .jp-edge-flash { position: absolute; top: 50%; display: grid; place-items: center; width: 56px; height: 56px; margin-top: -28px; border-radius: 50%;
   background: rgba(6, 8, 12, 0.55); color: #fff; pointer-events: none; animation: jp-edge 450ms ease-out forwards; }
@@ -1071,5 +1354,6 @@ onBeforeUnmount(() => {
   .jp-edge-flash { animation: none; opacity: 0.9; }
   .jp-bars__seg b, .jp-round, .jp-play, .jp-pill, .jp-btn, .jp-choice, .jp-lyrics, .jp-lyric { transition: none; }
   .jp-round:active, .jp-play:active, .jp-btn:active, .jp-choice:active { transform: none; }
+  .jp-vid__spin { animation-duration: 2.4s; }
 }
 </style>

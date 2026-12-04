@@ -12,6 +12,7 @@ export type VisitEvent =
   | 'tour_open' | 'session_end' | 'scene_view'
   | 'visit_start' | 'step_reached' | 'visit_complete' | 'visit_exit'
   | 'area_open' | 'area_complete' | 'route_start' | 'route_arrive'
+  | 'video_watch' | 'choice_made'
 
 export interface VisitEventData {
   journeyId?: string

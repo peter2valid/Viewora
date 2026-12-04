@@ -47,12 +47,31 @@ export type JourneyAction =
    * visit carries on.
    */
   | { spot: string; say?: string; audio?: string; ms?: number }
+  /**
+   * Watch a 360° video in place of the photo, facing the same way, then back
+   * to the photo (photo → video → photo). The visitor can look around while
+   * it plays; the visit carries on when it ends. ms: its length (running time).
+   * yawOffset: degrees to turn the video so its front matches the photo's.
+   */
+  | { video: string; title?: string; ms?: number; yawOffset?: number }
   | { wait: number }
 
 /** A pulsing marker shown while a line is read ("Parking"). Degrees, like views. */
 export interface JourneyPin { yaw: number; pitch: number; label?: string }
 
+/**
+ * A question at the end of a chapter ("Where would you like to go next?").
+ * The visit waits for an answer: a chapter of this visit, or another visit
+ * of the tour (by its id).
+ */
+export interface JourneyChoice {
+  prompt: string
+  options: Array<{ label: string; chapter?: number; journey?: string }>
+}
+
 export interface JourneyChapter {
+  /** Asked once the chapter's actions are done. */
+  choice?: JourneyChoice
   title: string
   /** Where this chapter starts, for Next / Back (the player jumps there). */
   scene: string
@@ -96,6 +115,8 @@ export function speakMs(text: string): number {
 
 /** A spotlight's usual length (camera, outline, its lines read, a moment to look), for the running time. */
 const SPOT_MS = 16000
+/** A video whose length the editor didn't record. */
+const VIDEO_MS = 45000
 
 /** Rough running time, for "about 3 min" on the start card. */
 export function journeyMinutes(j: Journey): number {
@@ -109,6 +130,7 @@ export function journeyMinutes(j: Journey): number {
       if ('look' in a) ms += a.ms ?? 1500
       if ('card' in a && !a.say) ms += a.hold ?? 4000
       if ('spot' in a) ms += SPOT_MS
+      if ('video' in a) ms += a.ms ?? VIDEO_MS
       if ('wait' in a) ms += a.wait
     }
   }
@@ -142,6 +164,22 @@ export interface JourneyDocSentence {
   /** An Object Spotlight in this step's photo (its key), played right after the line. */
   spotlight?: string | null
   audio?: JourneyDocAudio | null
+  /** A 360° video played right after the line (photo → video → photo). */
+  video?: JourneyDocVideo | null
+}
+
+export interface JourneyDocVideo {
+  url: string
+  title?: string
+  duration_ms?: number
+  /** Radians: turns the video so its front matches the photo's. */
+  yaw_offset?: number
+}
+
+/** A question asked once a step's lines are done; each answer goes to a step (same visit) or another visit. */
+export interface JourneyDocChoice {
+  prompt: string
+  options: Array<{ id: string; label: string; step_id?: string | null; journey_id?: string | null }>
 }
 
 /** What is actually said: trimmed, runs of whitespace as one space (as the API hashes it). */
@@ -164,6 +202,7 @@ export interface JourneyDocStep {
    */
   view?: JourneyDocView | null
   sentences: JourneyDocSentence[]
+  choice?: JourneyDocChoice | null
 }
 export interface JourneyDoc {
   id?: string
@@ -184,7 +223,7 @@ const QUIET_STEP_MS = 3000
  * starts (the player goes straight there); every later one is walked to
  * through the tour's arrows.
  */
-export function compileJourney(doc: JourneyDoc, sceneIds: Set<string>): Journey | null {
+export function compileJourney(doc: JourneyDoc, sceneIds: Set<string>, opts: { journeyIds?: Set<string> } = {}): Journey | null {
   const steps = (doc.steps ?? []).filter(s => s.scene_id && sceneIds.has(s.scene_id))
   if (!steps.length) return null
   const chapters: JourneyChapter[] = steps.map((s, i) => {
@@ -197,6 +236,18 @@ export function compileJourney(doc: JourneyDoc, sceneIds: Set<string>): Journey 
     // Where the camera points while each line is read: a marked spot sits there.
     let facing: JourneyDocView | null = s.view ?? null
     ;(s.sentences ?? []).forEach((x, k) => {
+      line(x, k)
+      if (x.video?.url) {
+        actions.push({
+          video: x.video.url,
+          ...(x.video.title?.trim() ? { title: x.video.title.trim() } : {}),
+          ...(x.video.duration_ms ? { ms: x.video.duration_ms } : {}),
+          ...(x.video.yaw_offset ? { yawOffset: toDeg(x.video.yaw_offset) } : {}),
+        })
+        said++
+      }
+    })
+    function line(x: JourneyDocSentence, k: number) {
       const text = normalizeLine(x.text ?? '')
       const a = freshAudio(x)
       const voice = a ? { audio: a.url, ms: a.duration_ms } : {}
@@ -218,18 +269,44 @@ export function compileJourney(doc: JourneyDoc, sceneIds: Set<string>): Journey 
       const at = x.pin && typeof x.pin.yaw === 'number' && typeof x.pin.pitch === 'number' ? { yaw: x.pin.yaw, pitch: x.pin.pitch } : facing
       const pin = x.pin && at ? { pin: { yaw: toDeg(at.yaw), pitch: toDeg(at.pitch), ...(x.pin.label?.trim() ? { label: x.pin.label.trim() } : {}) } } : {}
       if (text) { actions.push({ say: text, ...voice, ...pin }); said++ }
-    })
+    }
     if (!said) actions.push({ wait: QUIET_STEP_MS })
-    return { title: s.title.trim() || `Step ${i + 1}`, scene: s.scene_id!, ...(view ? { view } : {}), actions }
+    const choice = compileChoice(s.choice, steps, opts.journeyIds)
+    return { title: s.title.trim() || `Step ${i + 1}`, scene: s.scene_id!, ...(view ? { view } : {}), actions, ...(choice ? { choice } : {}) }
   })
   return { title: doc.title.trim() || 'Guided visit', chapters, kind: 'visit', ...(doc.id ? { id: doc.id } : {}) }
+}
+
+/**
+ * A step's question, with answers that lead somewhere: a step still in the
+ * visit (by position among the kept steps) or another visit of the tour.
+ * Answers that lead nowhere are dropped; no answers left = no question.
+ */
+function compileChoice(c: JourneyDocChoice | null | undefined, steps: JourneyDocStep[], journeyIds?: Set<string>): JourneyChoice | null {
+  const prompt = normalizeLine(c?.prompt ?? '')
+  if (!c || !prompt || !Array.isArray(c.options)) return null
+  const options: JourneyChoice['options'] = []
+  for (const o of c.options.slice(0, 4)) {
+    const label = normalizeLine(o?.label ?? '')
+    if (!label) continue
+    if (o.step_id) {
+      const at = steps.findIndex(st => st.id === o.step_id)
+      if (at >= 0) options.push({ label, chapter: at })
+    } else if (o.journey_id && (!journeyIds || journeyIds.has(o.journey_id))) {
+      options.push({ label, journey: o.journey_id })
+    }
+  }
+  return options.length ? { prompt, options } : null
 }
 
 /** Every journey a tour carries: the saved ones, plus a hand-written prototype one. */
 export function tourJourneys(tour: any, sceneIds: Set<string>): Journey[] {
   const out: Journey[] = []
-  for (const doc of Array.isArray(tour?.journeys) ? tour.journeys : []) {
-    const j = doc && Array.isArray(doc.steps) ? compileJourney(doc, sceneIds) : null
+  const docs: any[] = Array.isArray(tour?.journeys) ? tour.journeys : []
+  // Answers may start another visit: only visits this tour actually has.
+  const journeyIds = new Set<string>(docs.map(d => d?.id).filter((id: unknown): id is string => typeof id === 'string'))
+  for (const doc of docs) {
+    const j = doc && Array.isArray(doc.steps) ? compileJourney(doc, sceneIds, { journeyIds }) : null
     if (j) out.push(j)
   }
   const proto = parseJourney(tour?.journey, sceneIds)
@@ -257,7 +334,7 @@ export interface TourArea {
 function linesKey(x: JourneyDocSentence): string {
   const t = normalizeLine(x.text ?? '').toLowerCase()
   if (x.spotlight) return `s:${x.spotlight}:${t}`
-  return t ? `t:${t}` : x.hotspot_id ? `h:${x.hotspot_id}` : ''
+  return t ? `t:${t}` : x.hotspot_id ? `h:${x.hotspot_id}` : x.video?.url ? `v:${x.video.url}` : ''
 }
 
 /** One area's guide: the first step on that photo sets the arrival view; lines from all its steps, each once. */

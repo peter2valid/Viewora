@@ -920,6 +920,7 @@ import {
 import { keyWalkDirection, pickKeyWalkLink } from '~/shared/utils/keyWalk'
 import { isCardStyle } from '~/shared/utils/viewerAdapters/cardStyles'
 import { openMediaLightbox, isMediaLightboxOpen } from '~/shared/utils/viewerAdapters/mediaLightbox'
+import { openVideoStage, type VideoStage } from '~/shared/utils/viewerAdapters/videoStage'
 
 const props = defineProps<{
   tour?: any
@@ -2356,9 +2357,72 @@ const journeyApi: JourneyApi = {
   preloadSpotlight(key) {
     spotlightCtl?.preload(key)
   },
+  async playVideo(url, o) {
+    const h = vtHandle.value
+    const v = h?.viewer
+    const host = v?.container as HTMLElement | undefined
+    if (!h || !v || !host) return 'error'
+    await waitFor(() => !vtTransitioning.value, 4000, o.stopped)
+    if (o.stopped()) return 'stopped'
+    if (vtFocusing.value) dismissInfoCard(h)
+    videoHooks = o
+    let st = videoStage
+    if (st && st.url !== url) { await closeVideo(0); st = null }
+    if (!st) {
+      const p = v.getPosition()
+      st = videoStage = openVideoStage(host, url, {
+        view: { yaw: p.yaw, pitch: p.pitch, zoom: v.getZoomLevel() },
+        minFov: v.config.minFov, maxFov: v.config.maxFov,
+        muted: o.muted, from: o.from,
+        onTime: (t, d) => videoHooks?.onTime?.(t, d),
+        onBuffering: w => videoHooks?.onBuffering?.(w),
+        onSoundBlocked: () => videoHooks?.onSoundBlocked?.(),
+      })
+      try { await st.ready } catch {
+        if (videoStage === st) { videoStage = null; await st.destroy(0) }
+        return o.stopped() ? 'stopped' : 'error'
+      }
+    } else {
+      // Resume after Pause: the same video, from where it stopped.
+      if (o.from != null) st.seek(o.from)
+      st.setMuted(o.muted)
+      try { await st.play() } catch { await closeVideo(0); return 'error' }
+    }
+    if (o.stopped()) return 'stopped'
+    const me = st
+    const why = await new Promise<'ended' | 'stopped'>((resolve) => {
+      const t = setInterval(() => { if (o.stopped() || videoStage !== me) { clearInterval(t); resolve('stopped') } }, 100)
+      void me.ended.then(() => { clearInterval(t); resolve('ended') })
+    })
+    if (why === 'ended') await closeVideo()
+    return why
+  },
+  pauseVideo() { videoStage?.pause() },
+  seekVideo(t) { videoStage?.seek(t) },
+  muteVideo(m) { videoStage?.setMuted(m) },
+  closeVideo: () => closeVideo(),
   container: () => vtContainerEl.value,
   setCover(fn) { journeyCover = fn ?? (() => 0) },
 }
+
+// ── A visit's 360° video (shared/utils/viewerAdapters/videoStage) ──
+// One at a time, laid over the photo. Closing it turns the photo to where
+// the visitor was looking in the video, so coming back is seamless.
+let videoStage: VideoStage | null = null
+let videoHooks: Parameters<NonNullable<JourneyApi['playVideo']>>[1] | null = null
+async function closeVideo(fadeMs?: number) {
+  const st = videoStage
+  if (!st) return
+  videoStage = null
+  videoHooks = null
+  const at = st.view()
+  const v = vtHandle.value?.viewer
+  if (at && v) {
+    try { v.rotate({ yaw: at.yaw, pitch: at.pitch }); v.zoom(at.zoom) } catch { /* scene changing */ }
+  }
+  await st.destroy(fadeMs)
+}
+onUnmounted(() => { void closeVideo(0) })
 /** The one "mark the spot" marker a journey line can show (JourneyPlayer showPin). */
 const JOURNEY_PIN_ID = 'journey-spot'
 
@@ -2990,6 +3054,8 @@ async function initVT() {
     handle.viewer?.addEventListener('key-press', (e: any) => {
       // Already cancelled: the visitor is typing in a field, or a dialog is up.
       if (e?.defaultPrevented) return
+      // A visit's 360° video covers the photo: keys mustn't turn or walk it underneath.
+      if (videoStage) { e.preventDefault?.(); return }
       const dir = keyWalkDirection(String(e?.key ?? ''))
       if (!dir) return
       e.preventDefault?.()
