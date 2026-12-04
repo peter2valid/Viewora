@@ -14,6 +14,9 @@ export const youtubeThumb = (id: string) => `https://i.ytimg.com/vi/${id}/hqdefa
 
 let openBox: HTMLElement | null = null
 
+/** A picture or video is showing full screen. */
+export function isMediaLightboxOpen(): boolean { return !!openBox }
+
 export function closeMediaLightbox(): void {
   if (!openBox) return
   const box = openBox

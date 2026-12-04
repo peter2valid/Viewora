@@ -3,12 +3,14 @@
    spotlights (the tour, the editor) has it. The effect's own styles load
    with its lazy chunk (spotlight.css).
 
-   A red dot sits on the object (the hotspots' red, the floor pin's #e53935)
-   with the object's name in a dark tag beside it, so a visitor knows what a
-   tap opens. The marker is the dot's 34 px box; the name hangs out to the
-   right. Only the dot's halo animates (transform and opacity). */
+   A white target ring sits on the object: white with a thin dark edge, so it
+   reads on any photo without a colour of its own (red means fire equipment
+   and "stop" on the sites we tour, and is the hotspots' colour). The name is
+   a separate dark plate a short line away, like a label on a drawing. Names
+   show only near the middle of the view (index.ts sets .is-far on the rest);
+   hover or focus always shows it. The marker is the ring's 34 px box.
+   Only transform and opacity animate; one ripple on arrival, then it rests. */
 .vw-spot-hint {
-  --vw-spot-red: #e53935;
   position: relative;
   width: 100%;
   height: 100%;
@@ -19,74 +21,130 @@
   cursor: pointer;
   font: inherit;
   color: #fff;
+  -webkit-tap-highlight-color: transparent;
 }
-/* Larger tap area than the dot (48 px tall), covering the tag as well. */
+/* 48 px tap area round the ring. */
 .vw-spot-hint::before {
   content: '';
   position: absolute;
-  left: -7px;
-  top: -7px;
-  bottom: -7px;
-  right: auto;
-  width: calc(100% + 14px);
+  inset: -7px;
+  border-radius: 50%;
 }
+
 .vw-spot-hint__dot {
   position: absolute;
   left: 50%;
   top: 50%;
-  width: 14px;
-  height: 14px;
-  margin: -7px 0 0 -7px;
+  width: 22px;
+  height: 22px;
+  margin: -11px 0 0 -11px;
   border-radius: 50%;
-  background: var(--vw-spot-red);
-  box-shadow: 0 0 0 2px #fff, 0 1px 4px rgba(0, 0, 0, 0.45);
+  border: 2px solid #fff;
+  background: rgba(10, 12, 16, 0.32);
+  box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.4), inset 0 0 0 1px rgba(0, 0, 0, 0.25), 0 2px 6px rgba(0, 0, 0, 0.35);
+  box-sizing: border-box;
+  transition: transform 160ms cubic-bezier(0.2, 0, 0, 1);
 }
-/* One soft halo from the dot, every few seconds: enough to be noticed. */
-.vw-spot-hint__dot::after {
+/* The core. */
+.vw-spot-hint__dot::before {
   content: '';
-  position: absolute;
-  inset: -2px;
-  border-radius: 50%;
-  border: 2px solid var(--vw-spot-red);
-  opacity: 0;
-  animation: vw-spot-halo 2.8s ease-out infinite;
-  pointer-events: none;
-}
-.vw-spot-hint__name {
   position: absolute;
   left: 50%;
   top: 50%;
-  height: 28px;
-  margin-top: -14px;
-  display: flex;
-  align-items: center;
-  max-width: 180px;
-  padding: 0 11px 0 17px;
-  border-radius: 0 999px 999px 0;
-  background: rgba(5, 11, 19, 0.8);
+  width: 6px;
+  height: 6px;
+  margin: -3px 0 0 -3px;
+  border-radius: 50%;
+  background: #fff;
+  transition: transform 160ms cubic-bezier(0.2, 0, 0, 1);
+}
+/* Arrival: two soft ripples, then still. */
+.vw-spot-hint__dot::after {
+  content: '';
+  position: absolute;
+  inset: -3px;
+  border-radius: 50%;
+  border: 2px solid rgba(255, 255, 255, 0.9);
+  opacity: 0;
+  animation: vw-spot-ripple 1.6s cubic-bezier(0.2, 0, 0, 1) 400ms 2;
+  pointer-events: none;
+}
+
+.vw-spot-hint__name {
+  position: absolute;
+  left: calc(50% + 20px);
+  top: 50%;
+  transform: translateY(-50%);
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  width: max-content;
+  max-width: 200px;
+  padding: 6px 10px 7px;
+  border-radius: 8px;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  background: rgba(17, 18, 22, 0.8);
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.25);
   font-size: 13px;
   font-weight: 600;
-  line-height: 1;
+  line-height: 1.25;
   letter-spacing: 0.005em;
-  white-space: nowrap;
+  text-align: left;
+  text-wrap: balance;
   overflow: hidden;
-  text-overflow: ellipsis;
   box-sizing: border-box;
+  transition: opacity 160ms ease, transform 160ms cubic-bezier(0.2, 0, 0, 1), background-color 120ms ease, color 120ms ease;
 }
-.vw-spot-hint:hover .vw-spot-hint__name { background: rgba(5, 11, 19, 0.92); }
+/* The leader line from the ring to the plate (on the button: the plate clips its own overflow). */
+.vw-spot-hint::after {
+  content: '';
+  position: absolute;
+  left: calc(50% + 12px);
+  top: 50%;
+  width: 8px;
+  height: 1.5px;
+  margin-top: -0.75px;
+  background: rgba(255, 255, 255, 0.85);
+  box-shadow: 0 0 2px rgba(0, 0, 0, 0.5);
+  transition: opacity 160ms ease;
+  pointer-events: none;
+}
+
+/* Away from the middle of the view: the ring only. */
+.vw-spot-hint.is-far .vw-spot-hint__name,
+.vw-spot-hint.is-far::after {
+  opacity: 0;
+  pointer-events: none;
+}
+.vw-spot-hint.is-far .vw-spot-hint__name { transform: translate(-4px, -50%); }
+
+/* Hover and keyboard focus: the plate turns white, the core grows. */
+.vw-spot-hint:hover .vw-spot-hint__name,
+.vw-spot-hint:focus-visible .vw-spot-hint__name {
+  opacity: 1;
+  transform: translateY(-50%);
+  background: #fff;
+  color: #111216;
+  border-color: #fff;
+}
+.vw-spot-hint:hover::after,
+.vw-spot-hint:focus-visible::after { opacity: 1; }
+.vw-spot-hint:hover .vw-spot-hint__dot::before,
+.vw-spot-hint:focus-visible .vw-spot-hint__dot::before { transform: scale(1.5); }
 .vw-spot-hint:active .vw-spot-hint__dot { transform: scale(0.9); }
 .vw-spot-hint:focus-visible { outline: none; }
-.vw-spot-hint:focus-visible .vw-spot-hint__name { outline: 2px solid #fff; outline-offset: 2px; }
+.vw-spot-hint:focus-visible .vw-spot-hint__dot { box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.4), 0 0 0 4px rgba(255, 255, 255, 0.55); }
+
 @media (max-width: 480px) {
-  .vw-spot-hint__name { max-width: 172px; font-size: 12px; }
+  .vw-spot-hint__name { max-width: 170px; font-size: 12px; }
 }
-@keyframes vw-spot-halo {
-  0%   { transform: scale(1);   opacity: 0.8; }
-  45%  { transform: scale(2.4); opacity: 0; }
-  100% { transform: scale(2.4); opacity: 0; }
+@keyframes vw-spot-ripple {
+  0%   { transform: scale(1);   opacity: 0.7; }
+  100% { transform: scale(2.1); opacity: 0; }
 }
 @media (prefers-reduced-motion: reduce) {
   .vw-spot-hint__dot::after { animation: none; }
+  .vw-spot-hint__name, .vw-spot-hint__dot, .vw-spot-hint__dot::before { transition: opacity 100ms ease; }
 }
 .device-tier-low .vw-spot-hint__dot::after { animation: none; }
 /* Editor: grab it and drag it somewhere clearer. */

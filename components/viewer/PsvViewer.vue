@@ -917,6 +917,9 @@ import {
   loadScene,
   type PsvViewerHandle,
 } from '~/shared/utils/viewerAdapters/psvAdapter'
+import { keyWalkDirection, pickKeyWalkLink } from '~/shared/utils/keyWalk'
+import { isCardStyle } from '~/shared/utils/viewerAdapters/cardStyles'
+import { openMediaLightbox, isMediaLightboxOpen } from '~/shared/utils/viewerAdapters/mediaLightbox'
 
 const props = defineProps<{
   tour?: any
@@ -1147,7 +1150,7 @@ let walkedInto: string | null = null
  * `face`: a guided visit's step view in that room: arrive already facing it, so
  * the turn happens during the walk instead of after landing.
  */
-function walkTo(targetId: string, clickedYaw?: number | null, afterId?: string | null, face?: { yaw: number; pitch: number } | null) {
+function walkTo(targetId: string, clickedYaw?: number | null, afterId?: string | null, face?: { yaw: number; pitch: number } | null, reverse = false) {
   const route = planWalk({
     scenes: tourScenes.value as any[],
     plans: ((props.tour as any)?.floor_plans ?? []) as any[],
@@ -1164,6 +1167,11 @@ function walkTo(targetId: string, clickedYaw?: number | null, afterId?: string |
     : route.arriveYaw !== null && (journeyRunning.value || !hasOwnStartView(raw))
       ? { yaw: route.arriveYaw, pitch: route.arrivePitch }
       : startViewFor(raw)
+  // Stepping back (the ↓ key): no turn round and no step, just the crossfade,
+  // still facing the way the visitor was looking (as Street View does).
+  if (reverse && route.arriveYaw !== null) {
+    return { towardYaw: null, arrive: { yaw: route.arriveYaw + Math.PI, pitch: 0 }, stepScale: route.stepScale, step: false, previewUrl: previewFor(targetId) }
+  }
   return { towardYaw: route.travelYaw, arrive, stepScale: route.stepScale, step: route.step, previewUrl: previewFor(targetId) }
 }
 
@@ -2912,7 +2920,7 @@ async function initVT() {
         },
         onBackgroundClick: () => {
           if (version !== vtInitVersion) return
-          if (!vtFocusing.value) return
+          if (!vtFocusing.value && !activeInfoMarkerId) return
           dismissInfoCard(handle)
         },
         onAutorotateChange: (enabled) => {
@@ -2977,9 +2985,29 @@ async function initVT() {
         }
       }
     }
+    // ↑ walks to the link ahead and ↓ steps back to the one behind (Street View);
+    // ← → still turn. Up/down never tilt the view.
+    handle.viewer?.addEventListener('key-press', (e: any) => {
+      // Already cancelled: the visitor is typing in a field, or a dialog is up.
+      if (e?.defaultPrevented) return
+      const dir = keyWalkDirection(String(e?.key ?? ''))
+      if (!dir) return
+      e.preventDefault?.()
+      if (version !== vtInitVersion || vtTransitioning.value || vtFocusing.value || stereoActive.value || chromeHidden.value
+        || (journeyRunning.value && journeyState.value === 'playing') || !!routeGuide.value || showVenue.value || showPhotos.value) return
+      const pos = handle.viewer?.getPosition?.()
+      if (!pos) return
+      const links = (explorerHotspots()[vtActiveNodeId.value] ?? [])
+        .filter(h => h.type === 'scene_link' && !!h.targetSceneId)
+        .map(h => ({ yaw: h.yaw, targetSceneId: h.targetSceneId!, hotspotId: h.id }))
+      const link = pickKeyWalkLink(links, pos.yaw, dir)
+      if (link) void walkThroughFloorCursor(handle, link.targetSceneId, link.yaw, dir === 'forward' ? 'key-forward' : 'key-back', null, null, dir === 'back')
+    })
     try {
       spotlightCtl = attachSpotlights(handle, {
         isBlocked: () => vtTransitioning.value || vtFocusing.value || stereoActive.value || gyroscopeActive.value
+          // An open card, or the tap that just closed one, isn't a tap on the object behind it.
+          || !!activeInfoMarkerId || performance.now() - cardClosedAt < 400
           // A visit that's playing owns the view; paused or finished, a tap on an object opens it.
           || chromeHidden.value || spotPlacing.value || (journeyRunning.value && journeyState.value === 'playing') || !!routeGuide.value || showVenue.value || autoplaying.value,
         // Autorotate would swing the camera off the object (and close it).
@@ -3034,6 +3062,8 @@ function loadFullQuality() {
 }
 
 let activeInfoMarkerId = ''
+/** When an open card was last closed (a tap that closes one opens nothing else). */
+let cardClosedAt = 0
 let preFocusPosition: { yaw: number; pitch: number; zoom: number } | null = null
 /** Focus mode on an open land card (plot, zone, road): shared/focus/focusMode.ts. */
 let landFocus: FocusSession | null = null
@@ -3047,6 +3077,7 @@ function findHotspot(id: string): Hotspot | null {
 }
 
 function dismissInfoCard(handle: PsvViewerHandle) {
+  if (activeInfoMarkerId) cardClosedAt = performance.now()
   // Free the camera before turning it back.
   landFocus?.release(); landFocus = null
   vtFocusing.value = false
@@ -3072,6 +3103,23 @@ async function handleMarkerClick(handle: PsvViewerHandle, markerId: string, type
   if (vtTransitioning.value) return
 
   if (type === 'info') {
+    // Card looks (Photo card, Bubble, Ring note...) open where they stand: no
+    // camera move, no zoom, no blur. First tap opens the card with its picture;
+    // a tap on the open card shows the picture (or video) full screen.
+    const card = findHotspot(markerId)
+    if (card && isCardStyle(card.cardStyle)) {
+      const open = activeInfoMarkerId === markerId
+      if (open) {
+        const media = card.videoUrl ? { youtube: card.videoUrl } : card.imageUrl ? { image: card.imageUrl } : null
+        if (media) { if (!isMediaLightboxOpen()) openMediaLightbox(media, card.label || 'Point of interest') }
+        else dismissInfoCard(handle)
+        return
+      }
+      if (vtFocusing.value || activeInfoMarkerId) dismissInfoCard(handle)
+      activeInfoMarkerId = markerId
+      vtToggleMarkerActive(handle, markerId, true)
+      return
+    }
     // Toggle: clicking the already-active info hotspot closes the card
     if (vtFocusing.value && activeInfoMarkerId === markerId) {
       dismissInfoCard(handle)
@@ -3175,14 +3223,14 @@ async function handleMarkerClick(handle: PsvViewerHandle, markerId: string, type
 }
 
 // Same walk as clicking the floor arrow of that link.
-async function walkThroughFloorCursor(handle: PsvViewerHandle, targetSceneId: string, yaw: number | null, via: string, afterId: string | null = null, face: { yaw: number; pitch: number } | null = null) {
+async function walkThroughFloorCursor(handle: PsvViewerHandle, targetSceneId: string, yaw: number | null, via: string, afterId: string | null = null, face: { yaw: number; pitch: number } | null = null, reverse = false) {
   if (vtTransitioning.value || vtActiveNodeId.value === targetSceneId) return
   vtTransitioning.value = true
   navVia = via
   pendingEntry = null
   walkedInto = targetSceneId
   try {
-    const success = await vtWalkToNode(handle, targetSceneId, walkTo(targetSceneId, yaw, afterId, face))
+    const success = await vtWalkToNode(handle, targetSceneId, walkTo(targetSceneId, yaw, afterId, face, reverse))
     if (!success) { vtTransitioning.value = false; walkedInto = null; navVia = null }
   } catch {
     vtTransitioning.value = false

@@ -8,7 +8,7 @@
 // over a closed one only lifts it a little, so it reads as clickable.
 
 import { NAV_COLORS, navColor } from '../navGlyphs'
-import { openMediaLightbox, youtubeId, youtubeThumb } from './mediaLightbox'
+import { isMediaLightboxOpen, openMediaLightbox, youtubeId, youtubeThumb } from './mediaLightbox'
 import { HOTSPOT_ICONS_BY_KEY } from '../hotspotIcons'
 
 export type CardStyle = 'reveal' | 'bubble' | 'note' | 'flip' | 'tip'
@@ -187,17 +187,24 @@ export function buildCardStyleEl(h: CardHotspot): HTMLElement {
   }
   // The picture (or video still) opens full screen. In the photo card the
   // camera does too, once the card is open.
+  // The picture opens full screen on the second tap only: the first opens the
+  // card (in the viewer, on select-marker, which lands before this click), so
+  // what counts is whether the card was open when the press began.
+  let openAtPress = false
+  const notePress = () => { openAtPress = wrap.classList.contains('vhs-info--active') || !!h.previewOpen }
+  wrap.addEventListener('pointerdown', notePress, true)
   const openMedia = (e: Event) => {
     e.stopPropagation()
     e.preventDefault()
+    if (!openAtPress) return
+    // The viewer's own tap on the open card may have opened it already.
+    if (isMediaLightboxOpen()) return
     openMediaLightbox(yt ? { youtube: h.videoUrl } : { image: h.imageUrl }, h.label || 'Point of interest')
   }
   if (shot) {
     wrap.querySelectorAll('.vhs-card__media').forEach(b => b.addEventListener('click', openMedia))
     const cam = style === 'reveal' ? wrap.querySelector('.vhs-card__glyph') : null
-    cam?.addEventListener('click', (e) => {
-      if (wrap.classList.contains('vhs-info--active')) openMedia(e)
-    })
+    cam?.addEventListener('click', openMedia)
   }
   return wrap
 }

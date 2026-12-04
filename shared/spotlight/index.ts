@@ -90,6 +90,10 @@ const HINT_PREFIX = 'vw-spot-'
 const ZOOM_SLACK = 15
 /** Wait for the zoom to stop before deciding. */
 const ZOOM_SETTLE_MS = 320
+/** A zoom opens an object only if the visitor zoomed (wheel, pinch, keys) this recently. */
+const USER_ZOOM_MS = 1500
+/** Tags show their name within this share of the view's width from its centre. */
+const LABEL_FOV_SHARE = 0.42
 
 /** Parsed scene files by URL, kept for the visit (a revisit costs nothing). */
 const sceneCache = new Map<string, Promise<SpotlightScene | null>>()
@@ -257,6 +261,12 @@ export function attachSpotlights(handle: PsvViewerHandle, host: SpotlightHost): 
   let zoomTimer = 0
   let pointer: { x: number; y: number } | null = null
   let destroyed = false
+  /** When the visitor last zoomed by hand. The tour's own camera moves
+   *  (a card flying in, a visit's step) must not open objects. */
+  let userZoomAt = -Infinity
+  /** The tags on screen, for showing names near the centre only. */
+  let hintEls: Array<{ el: HTMLElement; o: Prepared }> = []
+  let labelFrame = 0
 
   const blocked = () => destroyed || !!opening || host.isBlocked()
   /** Recordings being fetched ahead of a visit's spotlight (kept so they aren't collected). */
@@ -268,6 +278,7 @@ export function attachSpotlights(handle: PsvViewerHandle, host: SpotlightHost): 
     for (const c of hintCleanups.splice(0)) c()
     for (const id of hintIds) { try { markers.removeMarker(id) } catch { /* scene already cleared it */ } }
     hintIds = []
+    hintEls = []
   }
 
   function addHints() {
@@ -348,6 +359,7 @@ export function attachSpotlights(handle: PsvViewerHandle, host: SpotlightHost): 
       try {
         markers.addMarker({ id, position: { yaw: at.yaw, pitch: at.pitch }, element: el, size: { width: 34, height: 34 }, anchor: 'center center', hoverScale: 1 })
         hintIds.push(id)
+        hintEls.push({ el, o })
       } catch { /* a marker with this id is already there */ }
     }
   }
@@ -436,7 +448,9 @@ export function attachSpotlights(handle: PsvViewerHandle, host: SpotlightHost): 
     }
   }
   const onZoom = () => {
+    queueLabels()
     if (run || opening || !objects.length) return
+    if (performance.now() - userZoomAt > USER_ZOOM_MS) return
     if (zoomTimer) clearTimeout(zoomTimer)
     zoomTimer = window.setTimeout(checkZoom, ZOOM_SETTLE_MS)
   }
@@ -448,8 +462,35 @@ export function attachSpotlights(handle: PsvViewerHandle, host: SpotlightHost): 
   }
   const onPointerLeave = () => { pointer = null }
 
+  // Names only on the tags near the middle of the view: a wall of labels
+  // reads as clutter, and the far ones are a turn of the head away.
+  function updateLabels() {
+    labelFrame = 0
+    if (!hintEls.length) return
+    const pos = viewer.getPosition?.()
+    if (!pos) return
+    const hFov = Number(viewer.state?.hFov) || 90
+    const limit = Math.max(18, hFov * LABEL_FOV_SHARE) * Math.PI / 180
+    const cosLimit = Math.cos(limit)
+    for (const { el, o } of hintEls) {
+      const at = o.obj.ring ?? { yaw: o.obj.yaw, pitch: o.obj.pitch }
+      const cos = Math.sin(pos.pitch) * Math.sin(at.pitch) + Math.cos(pos.pitch) * Math.cos(at.pitch) * Math.cos(at.yaw - pos.yaw)
+      el.classList.toggle('is-far', !host.editRings && cos < cosLimit)
+    }
+  }
+  function queueLabels() {
+    if (!labelFrame && hintEls.length) labelFrame = requestAnimationFrame(updateLabels)
+  }
+  const onUserZoom = () => { userZoomAt = performance.now() }
+  const onZoomKey = (e: KeyboardEvent) => { if (/^(\+|-|=|PageUp|PageDown)$/.test(e.key)) onUserZoom() }
+  const onTouchMove = (e: TouchEvent) => { if (e.touches.length > 1) onUserZoom() }
+
   viewer.addEventListener('click', onClick)
   viewer.addEventListener('zoom-updated', onZoom)
+  viewer.addEventListener('position-updated', queueLabels)
+  container.addEventListener('wheel', onUserZoom, { passive: true, capture: true })
+  container.addEventListener('touchmove', onTouchMove, { passive: true, capture: true })
+  window.addEventListener('keydown', onZoomKey, true)
   container.addEventListener('pointermove', onPointerMove, { passive: true })
   container.addEventListener('pointerleave', onPointerLeave)
 
@@ -474,6 +515,7 @@ export function attachSpotlights(handle: PsvViewerHandle, host: SpotlightHost): 
       const z = viewer.getZoomLevel?.() ?? 0
       for (const o of objects) if (z < o.obj.zoom - ZOOM_SLACK) armed.add(o.obj.id)
       addHints()
+      updateLabels()
     })
   }
 
@@ -536,6 +578,11 @@ export function attachSpotlights(handle: PsvViewerHandle, host: SpotlightHost): 
       if (zoomTimer) clearTimeout(zoomTimer)
       try { viewer.removeEventListener('click', onClick) } catch { /* viewer gone */ }
       try { viewer.removeEventListener('zoom-updated', onZoom) } catch { /* viewer gone */ }
+      try { viewer.removeEventListener('position-updated', queueLabels) } catch { /* viewer gone */ }
+      if (labelFrame) cancelAnimationFrame(labelFrame)
+      container.removeEventListener('wheel', onUserZoom, true)
+      container.removeEventListener('touchmove', onTouchMove, true)
+      window.removeEventListener('keydown', onZoomKey, true)
       container.removeEventListener('pointermove', onPointerMove)
       container.removeEventListener('pointerleave', onPointerLeave)
     },

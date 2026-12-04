@@ -1,3 +1,4 @@
+import { fitStartFov, widestFov } from './startFov'
 import * as THREE from 'three'
 import { isInteriorLink } from '~/shared/utils/interiorLinks'
 import { Viewer, Cache } from '@photo-sphere-viewer/core'
@@ -1431,6 +1432,8 @@ export async function initViewer(
     defaultYaw: scene.settings.yaw_default,
     defaultPitch: scene.settings.pitch_default,
     defaultZoomLvl: 0,
+    // Opens a little wider on narrow screens (startFov.ts).
+    maxFov: widestFov(container.clientWidth, container.clientHeight),
     loadingTxt: 'Loading...',
     loadingImg,
     navbar: false,
@@ -1464,6 +1467,7 @@ export async function initViewer(
   installPerfRecorder(viewer)
   useDevicePixelsForTileLevels(viewer)
   installWideZoom(viewer)
+  fitStartFov(viewer)
 
   // Warn if device MAX_TEXTURE_SIZE < 4096 — medium tiles would render black.
   // 99% of devices support 4096 but rare low-end Android GPUs may not.
@@ -2190,6 +2194,8 @@ export async function initVirtualTourViewer(
     defaultYaw: startScene.settings.yaw_default,
     defaultPitch: startScene.settings.pitch_default,
     defaultZoomLvl: 0,
+    // Opens a little wider on narrow screens (startFov.ts).
+    maxFov: widestFov(container.clientWidth, container.clientHeight),
     loadingTxt: 'Loading...',
     loadingImg,
     navbar: false,
@@ -2225,6 +2231,7 @@ export async function initVirtualTourViewer(
   installPerfRecorder(viewer)
   useDevicePixelsForTileLevels(viewer)
   installWideZoom(viewer)
+  fitStartFov(viewer)
 
   // Warn if device MAX_TEXTURE_SIZE < 4096 — medium tiles would render black.
   const gl = viewer.renderer.renderer.getContext()
