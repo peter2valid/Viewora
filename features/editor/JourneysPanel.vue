@@ -220,7 +220,8 @@
             One idea per line, read out and shown as a caption. Beside each line, choose what the {{ vocab.person }} looks at:
             turn the preview (scroll or pinch to zoom in), then press <b>Use this view</b>.
           </p>
-          <div v-for="(t, k) in step.sentences" :key="t.id" class="jy-sentence" :class="{ 'jy-sentence--on': activeLineId === t.id }">
+          <template v-for="(t, k) in step.sentences" :key="t.id">
+          <div class="jy-sentence" :class="{ 'jy-sentence--on': activeLineId === t.id }">
             <div class="jy-sentence__side">
               <button
                 type="button" class="jy-sentence__n" :aria-pressed="activeLineId === t.id"
@@ -294,29 +295,32 @@
                 </optgroup>
               </select>
               <p v-if="t.spotlight" class="jy-spotnote">Opens after this line, reads its own text, then the visit carries on.</p>
-              <!-- A 360° video after the line: the photo gives way to it, facing the same way, then comes back. -->
-              <div v-if="t.video" class="jy-video">
-                <span class="jy-video__icon" aria-hidden="true">
-                  <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="6" width="14" height="12" rx="2"/><path d="M16 10l6-3v10l-6-3z"/></svg>
-                </span>
-                <input
-                  v-model="t.video.title" class="jy-input jy-video__title" maxlength="80"
-                  placeholder="Name it, e.g. The consultation" :aria-label="`Name of the video after line ${k + 1}`" @input="saveSoon"
-                >
-                <span class="jy-video__len">{{ clock(t.video.duration_ms) }}</span>
-                <button class="jy-linkbtn jy-linkbtn--muted" @click="removeVideo(k)">Remove</button>
-              </div>
-              <div v-else-if="videoUp?.id === t.id" class="jy-video jy-video--busy" role="status">
-                <span class="jy-video__bar"><i :style="{ width: `${videoUp.pct}%` }" /></span>
-                <span class="jy-muted">Uploading {{ videoUp.pct }}%</span>
-              </div>
-              <label v-else-if="step.scene_id" class="jy-linkbtn jy-videoadd" title="After this line, play a 360° video in place of the photo, then come back to it">
-                <input type="file" accept="video/mp4,video/webm" class="jy-sr" @change="pickVideo(k, $event)">
-                + 360° video after this line
-              </label>
             </div>
             <button class="jy-btn jy-btn--icon" title="Remove this line" @click="removeSentence(k)">✕</button>
           </div>
+          <div class="jy-videoline">
+              <!-- A 360° video after the line: the photo gives way to it, facing the same way, then comes back. -->
+            <div v-if="t.video" class="jy-video">
+              <span class="jy-video__icon" aria-hidden="true">
+                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="6" width="14" height="12" rx="2"/><path d="M16 10l6-3v10l-6-3z"/></svg>
+              </span>
+              <input
+                v-model="t.video.title" class="jy-input jy-video__title" maxlength="80"
+                placeholder="Name it, e.g. The consultation" :aria-label="`Name of the video after line ${k + 1}`" @input="saveSoon"
+              >
+              <span class="jy-video__len">{{ clock(t.video.duration_ms) }}</span>
+              <button class="jy-linkbtn jy-linkbtn--muted" @click="removeVideo(k)">Remove</button>
+            </div>
+            <div v-else-if="videoUp?.id === t.id" class="jy-video jy-video--busy" role="status">
+              <span class="jy-video__bar"><i :style="{ width: `${videoUp.pct}%` }" /></span>
+              <span class="jy-muted">Uploading {{ videoUp.pct }}%</span>
+            </div>
+            <label v-else-if="step.scene_id" class="jy-linkbtn jy-videoadd" title="After this line, play a 360° video in place of the photo, then come back to it">
+              <input type="file" accept="video/mp4,video/webm" class="jy-sr" @change="pickVideo(k, $event)">
+              + 360° video after this line
+            </label>
+          </div>
+          </template>
           <div v-for="o in unusedSpots" :key="o.key" class="jy-spotsuggest">
             <span>✦ This photo has a spotlight: <b>{{ o.title }}</b></span>
             <button class="jy-linkbtn" @click="addSpotLine(o.key)">Add it to this step</button>
@@ -1438,9 +1442,11 @@ watch(viewerRef, (v) => {
 .jy-checks li.jy-check--error { border-left-color: #f87171; color: #fecaca; }
 .jy-check__step { flex: none; padding: 0; border: 0; background: none; color: inherit; font: inherit; font-weight: 600; text-decoration: underline; text-underline-offset: 2px; cursor: pointer; }
 .jy-sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
-.jy-videoadd { position: relative; display: inline-block; margin-top: 6px; cursor: pointer; }
+.jy-videoline { margin: -4px 0 12px 40px; }
+.jy-videoline:empty { display: none; }
+.jy-videoadd { position: relative; display: inline-block; cursor: pointer; }
 .jy-videoadd:focus-within { outline: 2px solid #fff; outline-offset: 2px; border-radius: 4px; }
-.jy-video { display: flex; align-items: center; gap: 8px; margin-top: 6px; }
+.jy-video { display: flex; align-items: center; gap: 8px; max-width: 520px; }
 .jy-video__icon { flex: none; display: grid; place-items: center; width: 26px; height: 26px; border-radius: 6px; background: rgba(255,255,255,0.08); color: #e5e7eb; }
 .jy-video__title { flex: 1; min-width: 0; padding: 5px 8px; font-size: 12px; }
 .jy-video__len { flex: none; font-size: 12px; color: #9ca3af; font-variant-numeric: tabular-nums; }

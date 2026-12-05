@@ -49,9 +49,9 @@
           </ol>
           <!-- Videos in the visit: how much people watch, so long clips can be cut. -->
           <ul v-if="v.videos?.length" class="mt-3 space-y-1 text-xs">
-            <li v-for="x in v.videos" :key="`v${x.step}`" class="flex justify-between gap-3">
-              <span class="truncate text-main"><span class="font-semibold">Video</span> at {{ x.step + 1 }}. {{ x.title }}</span>
-              <span class="tabular-nums text-dim shrink-0">
+            <li v-for="x in v.videos" :key="`v${x.step}`" class="flex flex-wrap justify-between gap-x-3">
+              <span class="min-w-0 text-main"><span class="font-semibold">Video</span> at {{ x.step + 1 }}. {{ x.title }}</span>
+              <span class="tabular-nums text-dim">
                 {{ x.plays }} played<span v-if="x.medianWatched !== null"> · typically watched {{ pct(x.medianWatched) }}</span>
               </span>
             </li>
