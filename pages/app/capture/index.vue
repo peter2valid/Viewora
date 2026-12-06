@@ -38,7 +38,10 @@
           <h2 id="order-title" class="text-base font-black text-main">Get your price in about a minute</h2>
           <p class="text-sm text-dim mt-1">Pick what we're shooting and answer a few short questions. We use the details on your account, and you see the price before you book.</p>
         </div>
-        <NuxtLink to="/quote?from=app" class="btn btn-primary order-card__btn">Order a capture</NuxtLink>
+        <div class="order-card__actions">
+          <NuxtLink to="/quote?from=app" class="btn btn-primary order-card__btn">Order a capture</NuxtLink>
+          <NuxtLink to="/quote/mine" class="order-card__mine">See my quotes</NuxtLink>
+        </div>
       </section>
 
       <!-- Free Shoot Banner -->
@@ -961,6 +964,8 @@ function formatDate(iso: string) {
 <style scoped>
 .order-card { display: flex; flex-direction: column; gap: 14px; padding: 18px; border: 1px solid var(--border); border-radius: 16px; background: var(--surface); }
 .order-card__btn { min-height: 48px; justify-content: center; }
+.order-card__actions { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 16px; flex-shrink: 0; }
+.order-card__mine { min-height: 48px; display: inline-flex; align-items: center; font-size: 14px; font-weight: 600; color: var(--text-main); text-decoration: underline; text-underline-offset: 3px; }
 @media (min-width: 768px) { .order-card { flex-direction: row; align-items: center; justify-content: space-between; } .order-card__btn { flex-shrink: 0; } }
 
 .capture-page { padding-bottom: 3rem; }
