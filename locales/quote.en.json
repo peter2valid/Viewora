@@ -348,5 +348,27 @@
     "gone": "This link has expired or was already used. Ask us on WhatsApp for a new one.",
     "loadFailed": "We couldn't reach Viewora. Check your connection and try again.",
     "askNew": "Hi Viewora, my tour link isn't working. Please send a new one."
+  },
+  "items": {
+    "add": "Add another property",
+    "addHelp": "Pricing several places? Add each one to this quote, up to {max}.",
+    "full": "That's {max} properties, the most for one quote. Message us on WhatsApp for more.",
+    "listTitle": "Properties in this quote",
+    "propertyOf": "Property {n} of {total}",
+    "industryTitle": "What's property {n}?",
+    "change": "Change",
+    "changeLabel": "Change property {n}",
+    "remove": "Remove",
+    "removeLabel": "Remove property {n}",
+    "whereEach": "Where is property {n}?",
+    "same": "Same place as property {prev}",
+    "elsewhere": "Somewhere else",
+    "town": "Area or town",
+    "runningAll": "{count} properties, before travel",
+    "someByHand": "Our team prices part of this by hand; it isn't in the total yet.",
+    "byHand": "Priced by our team",
+    "echo": "Property {n}",
+    "eachTitle": "Each property",
+    "removed": "Property {n} removed."
   }
 }

@@ -61,7 +61,7 @@
       <template v-if="!job">
       <QuoteOptions
         v-model="tier" :options="optionViews" :currency="quote.currency" :deposit-bp="quote.depositBp"
-        :notes="tierNotes" :label="t('result.titleNoName')"
+        :notes="tierNotes" :label="t('result.titleNoName')" :titles="itemTitles"
       />
 
       <!-- Paystack needs an email; only asked when the form didn't get one -->
@@ -131,13 +131,14 @@ useSeoMeta({ title: 'Your quote | Viewora Capture', robots: 'noindex, nofollow' 
 const runtime = useRuntimeConfig().public
 if (!runtime.quoteEngine) throw createError({ statusCode: 404, statusMessage: 'Not found' })
 
-interface PublicLine { kind: string; label: string; qty: number; unit: number; amount: number }
+interface PublicLine { kind: string; label: string; qty: number; unit: number; amount: number; item?: number | null }
 interface PublicOption { tier: string; recommended: boolean; lines: PublicLine[]; subtotal: number; discount: number; net: number; vat: number; total: number; deposit: number }
 interface PublicQuote {
   state: 'open' | 'expired' | 'accepted' | 'replaced' | 'closed' | 'gone'
   replacedAt?: string | null; ref?: string; version?: number; firstName?: string | null; industry?: string
   sentAt?: string | null; validUntil?: string | null; currency?: 'KES' | 'USD'; vatCharged?: boolean
   vatRateBp?: number; depositBp?: number; clientNote?: string | null; options?: PublicOption[]
+  items?: Array<{ item: number; title: string }>   // several properties: their names
 }
 
 const { t } = useQuoteStrings()
@@ -165,9 +166,10 @@ const longDate = (iso: string) =>
   new Date(iso.length === 10 ? `${iso}T12:00:00Z` : iso).toLocaleDateString('en-KE', { day: 'numeric', month: 'long', year: 'numeric', timeZone: 'Africa/Nairobi' })
 
 const tier = ref(quote.value?.options?.find(o => o.recommended)?.tier ?? quote.value?.options?.[0]?.tier ?? 'standard')
+const itemTitles = computed(() => quote.value?.items?.length ? Object.fromEntries(quote.value.items.map(i => [i.item, i.title])) : undefined)
 const optionViews = computed<QuoteOptionView[]>(() => (quote.value?.options ?? []).map(o => ({
   tier: o.tier, total: o.total, deposit: o.deposit,
-  lines: o.lines.map(l => ({ kind: l.kind, label: l.qty > 1 ? `${l.label} × ${l.qty}` : l.label, amount: l.amount })),
+  lines: o.lines.map(l => ({ kind: l.kind, label: l.qty > 1 ? `${l.label} × ${l.qty}` : l.label, amount: l.amount, item: l.item ?? null })),
 })))
 const tierNotes = computed(() => Object.fromEntries((quote.value?.options ?? []).map(o => [o.tier, o.recommended ? t('view.recommended') : t(`tiers.${o.tier}Note`)])))
 const picked = computed(() => quote.value?.options?.find(o => o.tier === tier.value))
