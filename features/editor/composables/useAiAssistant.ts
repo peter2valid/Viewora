@@ -7,6 +7,7 @@ import { computed, reactive, ref } from 'vue'
 // model as auto-link. Photo edits are a separate, billed step per proposal.
 
 export type AiScope = 'tour' | 'scene' | 'region'
+export type PanoramaQualityLook = 'balanced' | 'bright' | 'original'
 export type SphericalPoint = { yaw: number; pitch: number }
 
 export type AiProposal = {
@@ -35,6 +36,12 @@ export type PhotoEditState = {
 
 export type AiMessage = { role: 'user' | 'ai'; text: string; scope?: AiScope }
 
+export type PanoramaQualityState = {
+  status: 'idle' | 'working' | 'done' | 'error'
+  look?: PanoramaQualityLook
+  message?: string
+}
+
 export type AiApplyCallbacks = {
   createHotspot: (sceneId: string, payload: object) => Promise<void>
   updateHotspot: (hotspotId: string, sceneId: string, body: object) => Promise<void>
@@ -49,6 +56,7 @@ function errMessage(err: any, fallback: string): string {
 
 export function useAiAssistant(spaceId: string) {
   const { apiFetch } = useApiFetch()
+  const { $posthog } = useNuxtApp() as any
 
   const isOpen     = ref(false)
   const scope      = ref<AiScope>('scene')
@@ -66,6 +74,7 @@ export function useAiAssistant(spaceId: string) {
   const region     = ref<SphericalPoint[] | null>(null)
 
   const photoEdits = reactive<Record<string, PhotoEditState>>({})
+  const quality = reactive<PanoramaQualityState>({ status: 'idle' })
 
   const canEditPhotos = computed(() => {
     const u = usage.value?.imageEdits
@@ -114,6 +123,8 @@ export function useAiAssistant(spaceId: string) {
 
   function setScope(next: AiScope) {
     scope.value = next
+    quality.status = 'idle'
+    quality.message = undefined
     if (next === 'region' && !region.value) startDrawing()
     if (next !== 'region') isDrawing.value = false
   }
@@ -245,6 +256,46 @@ export function useAiAssistant(spaceId: string) {
     return waitForScene(sceneId, res.variant)
   }
 
+  /**
+   * Deterministic 360 finish. It uses no generative model and no paid AI edit;
+   * the worker rebuilds immutable tiles from the current full panorama.
+   */
+  async function applyQuality(
+    look: PanoramaQualityLook,
+    sceneId: string | null,
+    waitForScene: (sceneId: string, variant: string) => Promise<boolean>,
+  ): Promise<boolean> {
+    if (quality.status === 'working') return false
+    if (scope.value !== 'tour' && !sceneId) {
+      quality.status = 'error'
+      quality.message = 'Open a scene first.'
+      return false
+    }
+    quality.status = 'working'
+    quality.look = look
+    quality.message = scope.value === 'tour' ? 'Adding every scene to the finish queue…' : 'Rebuilding this panorama…'
+    try {
+      if (scope.value === 'tour') {
+        const res = await apiFetch(`/spaces/${spaceId}/ai/quality`, { method: 'POST', body: { look } }) as { queued: number }
+        quality.status = 'done'
+        quality.message = `${res.queued} scene${res.queued === 1 ? '' : 's'} queued. They will update one by one.`
+        $posthog?.capture('panorama_quality_requested', { scope: 'tour', look, scene_count: res.queued })
+        return true
+      }
+
+      const res = await apiFetch(`/scenes/${sceneId}/ai/quality`, { method: 'POST', body: { look } }) as { variant: string }
+      const ok = await waitForScene(sceneId!, res.variant)
+      quality.status = ok ? 'done' : 'error'
+      quality.message = ok ? 'The finished panorama is live.' : 'This is taking longer than expected. It will finish in the background.'
+      $posthog?.capture('panorama_quality_requested', { scope: 'scene', look, completed_in_editor: ok })
+      return ok
+    } catch (err: any) {
+      quality.status = 'error'
+      quality.message = errMessage(err, 'Could not finish the panorama right now.')
+      return false
+    }
+  }
+
   function clearConversation() {
     messages.value  = []
     proposals.value = []
@@ -254,11 +305,12 @@ export function useAiAssistant(spaceId: string) {
 
   return {
     isOpen, scope, prompt, isSending, isApplying, error, messages, proposals, selected, usage,
-    isDrawing, region, photoEdits,
+    isDrawing, region, photoEdits, quality,
     canEditPhotos, promptsLeft, editsLeft, applicable, photoProposals,
     open, close, setScope, startDrawing, setRegion, fetchUsage,
     send, toggle, applySelected,
     previewPhotoEdit, editDrawnArea, applyPhotoEdit, discardPhotoEdit, revertPhoto,
+    applyQuality,
     clearConversation,
   }
 }

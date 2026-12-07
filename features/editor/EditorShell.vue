@@ -147,6 +147,7 @@
       :restoring="aiRestoring"
       @close="aiAssistant.close()"
       @apply="handleAiApply"
+      @quality="handleAiQuality"
       @apply-photo="handleAiApplyPhoto"
       @revert-photo="handleAiRevertPhoto"
     />
@@ -799,7 +800,7 @@ import { useEditorUpload, isLocalSceneId, type SceneUploadState } from '~/featur
 import { useHotspotEditor } from '~/features/editor/composables/useHotspotEditor'
 import { useEditorPublish } from '~/features/editor/composables/useEditorPublish'
 import { useAutoLink } from '~/features/editor/composables/useAutoLink'
-import { useAiAssistant, type AiProposal } from '~/features/editor/composables/useAiAssistant'
+import { useAiAssistant, type AiProposal, type PanoramaQualityLook } from '~/features/editor/composables/useAiAssistant'
 import AiAssistantPanel from '~/features/editor/components/AiAssistantPanel.vue'
 import AreaSelectOverlay from '~/features/editor/components/AreaSelectOverlay.vue'
 import HotspotPanel from '~/features/editor/components/HotspotPanel.vue'
@@ -1616,6 +1617,18 @@ async function handleAiApply() {
     updateListing: aiUpdateListing,
   })
   if (applied) showToast(`${applied} AI change${applied === 1 ? '' : 's'} applied`)
+}
+
+async function handleAiQuality(look: PanoramaQualityLook) {
+  const applied = await aiAssistant.applyQuality(
+    look,
+    activeScene.value?.id ?? null,
+    waitForSceneVariant,
+  )
+  if (!applied) return
+  showToast(aiAssistant.scope.value === 'tour'
+    ? 'Panorama finish queued for the whole tour'
+    : 'Panorama finish applied')
 }
 
 /**

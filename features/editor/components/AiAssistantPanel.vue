@@ -52,6 +52,29 @@
 
       <!-- Body -->
       <div ref="bodyEl" class="ai-body">
+        <section v-if="scope !== 'region'" class="ai-quality" aria-labelledby="ai-quality-title">
+          <p id="ai-quality-title" class="ai-section ai-quality__title">Panorama finish</p>
+          <p class="ai-quality__copy">
+            {{ scope === 'tour' ? 'Give every scene consistent lighting and clean mobile detail.' : 'Balance lighting and rebuild this 360° photo at full quality.' }} No paid photo edit is used.
+          </p>
+          <div class="ai-quality__options">
+            <button
+              v-for="opt in qualityOptions"
+              :key="opt.value"
+              class="ai-quality__btn"
+              :disabled="quality.status === 'working'"
+              :aria-pressed="quality.look === opt.value && quality.status !== 'idle'"
+              @click="requestQuality(opt.value)"
+            >
+              <strong>{{ qualityButtonLabel(opt.value, opt.label) }}</strong>
+              <span>{{ opt.detail }}</span>
+            </button>
+          </div>
+          <p v-if="quality.status !== 'idle'" class="ai-status" :class="{ 'ai-status--ok': quality.status === 'done', 'ai-error': quality.status === 'error' }">
+            <span v-if="quality.status === 'working'" class="ai-spinner" />{{ quality.message }}
+          </p>
+        </section>
+
         <div v-if="!messages.length" class="ai-empty">
           <p class="ai-empty__title">What would you like to change?</p>
           <div class="ai-chips">
@@ -165,8 +188,8 @@
 </template>
 
 <script setup lang="ts">
-import { computed, nextTick, reactive, ref, watch } from 'vue'
-import type { AiAllowance, AiProposal, AiScope, useAiAssistant } from '~/features/editor/composables/useAiAssistant'
+import { computed, nextTick, onBeforeUnmount, reactive, ref, watch } from 'vue'
+import type { AiAllowance, AiProposal, AiScope, PanoramaQualityLook, useAiAssistant } from '~/features/editor/composables/useAiAssistant'
 
 const props = defineProps<{
   ai: ReturnType<typeof useAiAssistant>
@@ -182,12 +205,13 @@ const emit = defineEmits<{
   (e: 'apply'): void
   (e: 'apply-photo', p: AiProposal): void
   (e: 'revert-photo'): void
+  (e: 'quality', look: PanoramaQualityLook): void
 }>()
 
 // Top-level bindings so the template unwraps the composable's refs
 const {
   isOpen, scope, prompt, isSending, isApplying, error, messages, selected, usage,
-  isDrawing, region, photoEdits, canEditPhotos, promptsLeft, editsLeft, applicable, photoProposals,
+  isDrawing, region, photoEdits, quality, canEditPhotos, promptsLeft, editsLeft, applicable, photoProposals,
   setScope, startDrawing, send, toggle, previewPhotoEdit, editDrawnArea, discardPhotoEdit, clearConversation,
 } = props.ai
 
@@ -201,6 +225,35 @@ const scopeOptions: Array<{ value: AiScope; label: string }> = [
 ]
 
 const selectedCount = computed(() => applicable.value.filter(p => selected.value.has(p.id)).length)
+
+const qualityOptions: Array<{ value: PanoramaQualityLook; label: string; detail: string }> = [
+  { value: 'balanced', label: 'Balanced', detail: 'Recommended' },
+  { value: 'bright', label: 'Brighter', detail: 'For dark captures' },
+  { value: 'original', label: 'Camera colour', detail: 'No adaptive grade' },
+]
+const confirmQuality = ref<PanoramaQualityLook | null>(null)
+let confirmTimer: ReturnType<typeof setTimeout> | undefined
+
+function requestQuality(look: PanoramaQualityLook) {
+  if (scope.value === 'tour' && confirmQuality.value !== look) {
+    confirmQuality.value = look
+    if (confirmTimer) clearTimeout(confirmTimer)
+    confirmTimer = setTimeout(() => { confirmQuality.value = null }, 4000)
+    return
+  }
+  confirmQuality.value = null
+  emit('quality', look)
+}
+
+function clearQualityConfirmation() {
+  confirmQuality.value = null
+  if (confirmTimer) clearTimeout(confirmTimer)
+  confirmTimer = undefined
+}
+
+function qualityButtonLabel(look: PanoramaQualityLook, label: string) {
+  return scope.value === 'tour' && confirmQuality.value === look ? 'Click again: all scenes' : label
+}
 
 function meter(a: AiAllowance): string {
   return a.limit === null ? `${a.used} used` : `${a.used}/${a.limit}`
@@ -235,6 +288,9 @@ watch(() => [messages.value.length, isSending.value], async () => {
   await nextTick()
   bodyEl.value?.scrollTo({ top: bodyEl.value.scrollHeight, behavior: 'smooth' })
 })
+
+watch(scope, clearQualityConfirmation)
+onBeforeUnmount(clearQualityConfirmation)
 </script>
 
 <style scoped>
@@ -275,6 +331,20 @@ watch(() => [messages.value.length, isSending.value], async () => {
 
 .ai-body { flex: 1; min-height: 120px; overflow-y: auto; padding: 12px 18px; display: flex; flex-direction: column; gap: 8px; }
 .ai-empty__title { font-size: 12px; font-weight: 700; color: rgba(255,255,255,0.6); margin-bottom: 8px; }
+.ai-quality { padding-bottom: 12px; border-bottom: 1px solid rgba(255,255,255,0.08); }
+.ai-quality__title { margin-top: 0; }
+.ai-quality__copy { margin: 5px 0 9px; font-size: 11.5px; line-height: 1.45; color: rgba(255,255,255,0.65); }
+.ai-quality__options { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; }
+.ai-quality__btn {
+  min-height: 48px; padding: 7px 6px; border: 1px solid rgba(255,255,255,0.1); border-radius: 9px;
+  color: rgba(255,255,255,0.82); background: rgba(255,255,255,0.05); text-align: left;
+}
+.ai-quality__btn:hover:not(:disabled), .ai-quality__btn[aria-pressed="true"] { background: rgba(255,255,255,0.12); border-color: rgba(255,255,255,0.2); }
+.ai-quality__btn:focus-visible { outline: 2px solid #93c5fd; outline-offset: 2px; }
+.ai-quality__btn:disabled { opacity: 0.45; cursor: not-allowed; }
+.ai-quality__btn strong, .ai-quality__btn span { display: block; }
+.ai-quality__btn strong { font-size: 11px; line-height: 1.25; }
+.ai-quality__btn span { margin-top: 2px; font-size: 9.5px; line-height: 1.2; color: rgba(255,255,255,0.48); }
 .ai-chips { display: flex; flex-wrap: wrap; gap: 6px; }
 .ai-chip {
   padding: 6px 10px; border-radius: 999px; font-size: 11.5px; text-align: left;
