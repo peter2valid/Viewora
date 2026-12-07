@@ -485,17 +485,6 @@
       </div>
     </Transition>
 
-    <!-- Viewora's own lightweight sales guide. `poweredBy` is false for
-         white-label tours, and hideOwnChrome keeps it out of host-owned UIs. -->
-    <TourAssistant
-      v-if="props.poweredBy && !props.hideOwnChrome && !chromeHidden"
-      :quote-href="props.quoteHref"
-      :tour-title="(props.tour?.space as any)?.title || ''"
-      :tour-url="props.shareUrl"
-      :space-type="(props.tour?.space as any)?.space_type || ''"
-      :source="props.isEmbed ? 'embed' : 'direct'"
-    />
-
     <!-- Floating CTA button (bottom-left, always above dock) -->
     <!-- "Powered by Viewora": the lowest item of the bottom-right column (see
          measureDockLift). No background: white type with a soft shadow and the
@@ -893,7 +882,6 @@ import { useBesideBrandHeading } from '~/composables/useBesideBrandHeading'
 import { copyText, warmSharePreview } from '~/shared/utils/copyText'
 import { buildEmbedCode } from '~/shared/utils/embedCode'
 import LeadForm from '~/components/viewer/LeadForm.vue'
-import TourAssistant from '~/components/viewer/TourAssistant.vue'
 import { buildSceneGraph, buildVenueFloors, scenePath, venueKindOf, venueWords } from '~/shared/utils/venue'
 import {
   BACK_ITEM_ID, GROUP_ITEM_PREFIX, buildDockEntries, groupOf, positionLabel, scenesInGroup,
