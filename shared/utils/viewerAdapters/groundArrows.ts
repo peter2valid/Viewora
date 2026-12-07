@@ -17,7 +17,7 @@
 import type { PsvViewerHandle } from './psvAdapter'
 import {
   angleDiff, arrowOnScreen, arrowRing, groundArrowMetrics, groundArrows, HOVER_GROW, MERGE_ANGLE,
-  RING_GAP, ringReachPx, smallestGap, spreadYaws, THICKNESS_SHARE, type ArrowLink,
+  RING_GAP, ringOpacity, ringReachPx, smallestGap, spreadYaws, THICKNESS_SHARE, type ArrowLink,
 } from './groundArrowLayout'
 export { GROUND_ARROW_CHEVRON } from './groundArrowLayout'
 
@@ -36,7 +36,7 @@ const CSS = `
 .vo-ground-arrows-active .psv-virtual-tour-arrows,
 .vo-ground-arrows-active .psv-virtual-tour-arrow { display: none !important; }
 .vo-ga { position: absolute; inset: 0; z-index: 30; pointer-events: none; overflow: hidden; }
-.vo-ga--hidden .vo-ga__svg { opacity: 0; }
+.vo-ga--hidden .vo-ga__svg { opacity: 0 !important; }
 .vo-ga--hidden .vo-ga__btn { pointer-events: none; visibility: hidden; }
 .vo-ga__svg { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; transition: opacity 160ms ease; }
 .vo-ga__shadow { fill: #000; opacity: 0.4; filter: blur(3px); }
@@ -199,8 +199,12 @@ export function attachGroundArrows(
   function place() {
     frame = 0
     if (destroyed) return
-    // Only the heading matters: pitch, zoom and field of view never move the ring.
-    const yaw = Number(viewer.getPosition?.()?.yaw) || 0
+    // Only the heading moves the ring: pitch, zoom and field of view never
+    // move or resize it. Looking up at the ceiling or sky only fades it out.
+    const pos = viewer.getPosition?.() ?? { yaw: 0, pitch: 0 }
+    const yaw = Number(pos.yaw) || 0
+    const opacity = ringOpacity(Number(pos.pitch) || 0)
+    svg.style.opacity = opacity < 1 ? opacity.toFixed(3) : ''
     const height = container!.clientHeight
     const width = container!.clientWidth
     // Things under the ring (dock, badge), across its width.
@@ -255,7 +259,8 @@ export function attachGroundArrows(
       a.anchor = { x: mx, y: y0 }
     }
     showLabel()
-    const blocked = opts.isBlocked() || arrows.length === 0
+    // Faded out (looking up): no taps either, and hidden from keyboard and screen readers.
+    const blocked = opts.isBlocked() || arrows.length === 0 || opacity < 0.35
     root.classList.toggle('vo-ga--hidden', blocked)
   }
 

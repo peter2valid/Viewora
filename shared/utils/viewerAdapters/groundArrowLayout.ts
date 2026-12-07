@@ -189,6 +189,22 @@ export function arrowOnScreen(ring: ArrowRing, theta: number, raise = 0, grow = 
   })
 }
 
+/** Looking up past FADE_FROM the arrows fade out, gone by FADE_TO (radians, 10° → 25°): they belong to the ground, not the sky. */
+export const FADE_FROM = (10 * Math.PI) / 180
+export const FADE_TO = (25 * Math.PI) / 180
+
+/**
+ * The ring's opacity for a camera pitch (up positive): 1 looking level or
+ * down, easing to 0 as the visitor looks up at the ceiling or sky. Position
+ * and size never change with pitch; only this.
+ */
+export function ringOpacity(pitch: number): number {
+  if (!Number.isFinite(pitch) || pitch <= FADE_FROM) return 1
+  if (pitch >= FADE_TO) return 0
+  const t = (pitch - FADE_FROM) / (FADE_TO - FADE_FROM)
+  return 1 - t * t * (3 - 2 * t)
+}
+
 /** How far below the ring centre any arrow can reach on screen (the one behind, grown by hover), px. */
 export function ringReachPx(ring: ArrowRing): number {
   return Math.max(...arrowOnScreen(ring, Math.PI, 0, HOVER_GROW).map(p => p.y))

@@ -3,7 +3,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import {
   groundArrowMetrics, groundArrows, angleDiff, RING_GAP, spreadYaws, smallestGap, SPREAD_ANGLE,
-  arrowOnFloor, arrowOnScreen, arrowRing, ringReachPx, projectFloorPoint, EYE, VIRTUAL_PITCH, THICKNESS_SHARE, HOVER_GROW,
+  arrowOnFloor, arrowOnScreen, arrowRing, ringReachPx, ringOpacity, projectFloorPoint, EYE, VIRTUAL_PITCH, THICKNESS_SHARE, HOVER_GROW,
 } from '../shared/utils/viewerAdapters/groundArrowLayout.ts'
 import { GROUND_ARROW_CHEVRON } from '../shared/utils/viewerAdapters/groundArrows.ts'
 
@@ -186,4 +186,12 @@ test('one arrow, one slab: the top face a hair above its footprint', () => {
 test('the virtual camera looks down on the ring at its centre', () => {
   const c = projectFloorPoint({ x: 0, y: -EYE, z: R.ahead }, -VIRTUAL_PITCH, R.focal)
   assert.ok(Math.abs(c.x) < 1e-9 && Math.abs(c.y) < 1e-9)
+})
+
+test('looking up at the ceiling or sky the arrows fade out; level or down they are fully there', () => {
+  for (const p of [-90, -40, 0, 5, 10]) assert.equal(ringOpacity(deg(p)), 1, `pitch ${p}`)
+  for (const p of [25, 40, 90]) assert.equal(ringOpacity(deg(p)), 0, `pitch ${p}`)
+  let prev = 1
+  for (let p = 10; p <= 25; p += 1) { const o = ringOpacity(deg(p)); assert.ok(o <= prev + 1e-12 && o >= 0 && o <= 1); prev = o }
+  assert.equal(ringOpacity(Number.NaN), 1)
 })
