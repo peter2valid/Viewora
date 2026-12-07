@@ -1,19 +1,24 @@
-// Ground arrows: a ring of thick white chevrons lying on the floor near the
-// bottom of the view, one per direction you can walk, like the arrows in a
-// street-level map viewer. The ring turns as the camera turns (each arrow keeps
-// pointing at its room) and tilts with the camera's pitch. Tap or click one to
-// walk there; keyboard users can Tab to them.
+// Ground arrows: thick white chevrons lying on the floor, one per direction
+// you can walk, like the arrows in a street-level map viewer.
 //
-// Drawn with CSS 3D transforms on real <button>s over the panorama, not in the
-// WebGL scene: crisp at any size, cheap on low-end phones, and accessible.
-// Each chevron has three layers (shadow, grey side, white top) a few pixels
-// apart in depth, so it reads as a solid piece seen from above.
+// They are real flat shapes on the floor plane (groundArrowLayout.ts),
+// projected through the same camera as the photo every frame. So they behave
+// like part of the room: each arrow always points along the floor towards its
+// room, turning as you turn; look up and they slide down out of view with the
+// floor; look down and you see them from above. They never stand up and face
+// the screen.
+//
+// Drawn as SVG polygons over the panorama (crisp, cheap on low-end phones),
+// with an invisible real <button> over each one for taps, keyboard and screen
+// readers. Each chevron has a soft shadow, a grey edge on the floor and a
+// white top a little above it, so it reads as a solid piece.
 
 import type { PsvViewerHandle } from './psvAdapter'
 import {
-  angleDiff, CHEVRON_ASPECT, groundArrowMetrics, groundArrowPose, groundArrows, MERGE_ANGLE,
-  ringReach, RING_EYE_RAISE, RING_GAP, RING_PERSPECTIVE, smallestGap, spreadYaws, type ArrowLink,
+  angleDiff, arrowOnFloor, fitFloorRing, focalPx, groundArrowMetrics, groundArrows, HOVER_GROW,
+  inFrontOfCamera, MERGE_ANGLE, projectFloorPoint, smallestGap, spreadYaws, underDock, type ArrowLink,
 } from './groundArrowLayout'
+export { GROUND_ARROW_CHEVRON } from './groundArrowLayout'
 
 export interface GroundArrowsController {
   /** Brighten the arrow pointing this way (the mouse cursor's target), or none. */
@@ -22,54 +27,32 @@ export interface GroundArrowsController {
 }
 
 const STYLE_ID = 'vo-ground-arrows-style'
-// One permanent Street View-style silhouette. Direction is communicated only
-// by rotating this chevron around the ring; the SVG path never changes.
-// Two identical arms, mirror images, mitred on the centre line: the outer
-// point sits straight above the inner notch, each arm is the same thickness
-// all along, and its far end is cut upright, parallel to that joint. (The old
-// arms had slanted, uneven end cuts, so the joint looked lopsided close up.)
-// Pointier (arms open ~100°, was ~120°) so a diagonal arrow still reads as an
-// arrow, not a corner bracket, and arms 22 units thick (were 20) so they hold up
-// when the ring is seen edge-on. 100 × 64 (CHEVRON_ASPECT).
-export const GROUND_ARROW_CHEVRON = 'M50 4 L92 40 L92 62 L50 26 L8 62 L8 40 Z'
-const DEPTH_PX = 5
+const SVG_NS = 'http://www.w3.org/2000/svg'
+/** Smallest tap target (px), even for a far, flattened arrow. */
+const MIN_HIT = 48
 
 const CSS = `
 .vo-ground-arrows-active .psv-virtual-tour-arrows,
 .vo-ground-arrows-active .psv-virtual-tour-arrow { display: none !important; }
-.vo-ga { --vo-ga-icon: 72px; --vo-ga-height: 40px; --vo-ga-hit-w: 76px; --vo-ga-hit-h: 64px; position: absolute; left: 50%; bottom: 196px;
-  width: 0; height: 0; z-index: 30; pointer-events: none; perspective: ${RING_PERSPECTIVE}px; perspective-origin: 50% -${RING_EYE_RAISE}px; }
-.vo-ga--hidden .vo-ga__plane { opacity: 0; }
-.vo-ga--hidden .vo-ga__btn { pointer-events: none; }
-.vo-ga__plane { position: absolute; left: 0; top: 0; width: 0; height: 0;
-  transform-style: preserve-3d; transition: opacity 160ms ease; }
-.vo-ga__arm { position: absolute; left: 0; top: 0; width: 0; height: 0; transform-style: preserve-3d; }
-/* The tap area is the chevron's own footprint plus a margin front and back
-   (the floor is seen edge-on, so depth is what gets thin), never wider than
-   the chevron: two neighbours on the ring can't steal each other's taps. */
-.vo-ga__btn { position: absolute; left: calc(var(--vo-ga-hit-w) / -2); top: calc(var(--vo-ga-hit-h) / -2);
-  width: var(--vo-ga-hit-w); height: var(--vo-ga-hit-h);
-  padding: 0; border: 0; background: transparent; cursor: pointer; pointer-events: auto;
-  transform-style: preserve-3d; transform-origin: center; -webkit-tap-highlight-color: transparent; outline: none; }
-.vo-ga__chev { position: absolute; left: calc((var(--vo-ga-hit-w) - var(--vo-ga-icon)) / 2);
-  top: calc((var(--vo-ga-hit-h) - var(--vo-ga-height)) / 2); width: var(--vo-ga-icon); height: var(--vo-ga-height);
-  transform-style: preserve-3d; transition: transform 150ms ease; }
-.vo-ga__chev svg { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; }
-.vo-ga__shadow { transform: translateZ(0); filter: blur(3px); opacity: 0.45; }
-.vo-ga__side { transform: translateZ(${DEPTH_PX / 2}px); }
-.vo-ga__top { transform: translateZ(${DEPTH_PX}px); }
-.vo-ga__top path { fill: #f3f4f6; transition: fill 150ms ease; }
-.vo-ga__btn:hover .vo-ga__chev, .vo-ga__btn--on .vo-ga__chev { transform: scale(1.12); }
-.vo-ga__btn:hover .vo-ga__top path, .vo-ga__btn--on .vo-ga__top path { fill: #fff; }
-.vo-ga__btn:active .vo-ga__chev { transform: scale(0.96); }
-.vo-ga__btn:focus-visible .vo-ga__top path { fill: #fff; stroke: #2563eb; stroke-width: 5; }
-.vo-ga__label { position: absolute; left: 0; bottom: calc(var(--vo-ga-icon) * .78); transform: translateX(-50%);
+.vo-ga { position: absolute; inset: 0; z-index: 30; pointer-events: none; overflow: hidden; }
+.vo-ga--hidden .vo-ga__svg { opacity: 0; }
+.vo-ga--hidden .vo-ga__btn { pointer-events: none; visibility: hidden; }
+.vo-ga__svg { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; transition: opacity 160ms ease; }
+.vo-ga__shadow { fill: #000; opacity: 0.4; filter: blur(3px); }
+.vo-ga__side { fill: #9aa1ab; stroke: #9aa1ab; stroke-width: 1; stroke-linejoin: round; }
+.vo-ga__top { fill: #f3f4f6; stroke: #f3f4f6; stroke-width: 1; stroke-linejoin: round; transition: fill 120ms ease; }
+.vo-ga__top--on { fill: #fff; stroke: #fff; }
+.vo-ga__top--focus { stroke: #2563eb; stroke-width: 4; }
+.vo-ga__btn { position: absolute; padding: 0; border: 0; background: transparent; cursor: pointer; pointer-events: auto;
+  -webkit-tap-highlight-color: transparent; outline: none; }
+.vo-ga__btn--off { pointer-events: none; visibility: hidden; }
+.vo-ga__label { position: absolute; left: 0; top: 0; transform: translate(-50%, -100%);
   padding: 4px 10px; border-radius: 999px; white-space: nowrap; pointer-events: none;
   background: rgba(17, 24, 39, 0.82); color: #fff; font: 600 12px/1.4 system-ui, -apple-system, sans-serif;
   opacity: 0; transition: opacity 120ms ease; }
 .vo-ga__label--on { opacity: 1; }
 @media (prefers-reduced-motion: reduce) {
-  .vo-ga__plane, .vo-ga__chev, .vo-ga__top path, .vo-ga__label { transition: none; }
+  .vo-ga__svg, .vo-ga__top, .vo-ga__label { transition: none; }
 }
 `
 
@@ -81,8 +64,10 @@ function ensureStyle() {
   document.head.appendChild(s)
 }
 
-function layer(cls: string, fill: string): string {
-  return `<svg class="${cls}" viewBox="0 0 100 64" aria-hidden="true"><path d="${GROUND_ARROW_CHEVRON}" fill="${fill}" stroke-linejoin="round"/></svg>`
+function svgEl<K extends keyof SVGElementTagNameMap>(tag: K, cls: string): SVGElementTagNameMap[K] {
+  const el = document.createElementNS(SVG_NS, tag)
+  el.setAttribute('class', cls)
+  return el
 }
 
 export function attachGroundArrows(
@@ -106,18 +91,28 @@ export function attachGroundArrows(
   root.className = 'vo-ga vo-ga--hidden psv--capture-event'
   root.setAttribute('role', 'group')
   root.setAttribute('aria-label', 'Walk to a nearby spot')
-  const plane = document.createElement('div')
-  plane.className = 'vo-ga__plane'
+  const svg = svgEl('svg', 'vo-ga__svg')
+  svg.setAttribute('aria-hidden', 'true')
+  const buttons = document.createElement('div')
   const label = document.createElement('div')
   label.className = 'vo-ga__label'
   label.setAttribute('aria-hidden', 'true')
-  root.append(plane, label)
+  root.append(svg, buttons, label)
   container.appendChild(root)
-  // Our arrow ring replaces PSV's own circular arrows. Keeping both was the
+  // Our floor arrows replace PSV's own circular arrows. Keeping both was the
   // source of the doubled controls whenever the scene dock was collapsed.
   container.classList.add('vo-ground-arrows-active')
 
-  let arrows: { link: ArrowLink; btn: HTMLButtonElement; arm: HTMLElement; drawYaw: number }[] = []
+  type Drawn = {
+    link: ArrowLink; drawYaw: number; btn: HTMLButtonElement
+    shadow: SVGPolygonElement; side: SVGPolygonElement; top: SVGPolygonElement
+    /** Where its label goes (top centre of the drawn arrow), or null when off screen. */
+    anchor: { x: number; y: number } | null
+  }
+  let arrows: Drawn[] = []
+  let focused: ArrowLink | null = null
+  // Camera pitch when the visitor arrived in this room: the ring is fitted for it, then stays put on the floor.
+  let fitPitch = 0
   let gap = Math.PI
   let hovered: ArrowLink | null = null
   let highlighted: ArrowLink | null = null
@@ -127,30 +122,31 @@ export function attachGroundArrows(
   function showLabel() {
     // Only for the arrow under the mouse or keyboard focus: the floor cursor
     // already names its own target next to the mouse.
-    const l = hovered
-    label.textContent = l?.name ?? ''
-    label.classList.toggle('vo-ga__label--on', !!l)
+    const a = hovered ? arrows.find(x => x.link === hovered) : undefined
+    label.textContent = a?.link.name ?? ''
+    const on = !!a?.anchor
+    label.classList.toggle('vo-ga__label--on', on)
+    if (a?.anchor) label.style.transform = `translate(${Math.round(a.anchor.x)}px, ${Math.round(a.anchor.y - 8)}px) translate(-50%, -100%)`
   }
 
   function build(sceneId: string | null | undefined) {
-    plane.textContent = ''
-    hovered = highlighted = null
-    showLabel()
+    svg.textContent = ''
+    buttons.textContent = ''
+    hovered = highlighted = focused = null
+    fitPitch = Number(viewer.getPosition?.()?.pitch) || 0
     const links = sceneId ? groundArrows(opts.getLinks(sceneId)) : []
     // Rooms in nearly the same direction: fan their arrows apart.
     const drawn = spreadYaws(links.map(l => l.yaw))
     gap = smallestGap(drawn)
     arrows = links.map((link, i) => {
-      const arm = document.createElement('div')
-      arm.className = 'vo-ga__arm'
+      const shadow = svgEl('polygon', 'vo-ga__shadow')
+      const side = svgEl('polygon', 'vo-ga__side')
+      const top = svgEl('polygon', 'vo-ga__top')
+      svg.append(shadow, side, top)
       const btn = document.createElement('button')
       btn.type = 'button'
       btn.className = 'vo-ga__btn'
       btn.setAttribute('aria-label', `Walk to ${link.name}`)
-      const chev = document.createElement('span')
-      chev.className = 'vo-ga__chev'
-      chev.innerHTML = layer('vo-ga__shadow', '#000') + layer('vo-ga__side', '#9aa1ab') + layer('vo-ga__top', '#f3f4f6')
-      btn.appendChild(chev)
       btn.addEventListener('click', (e) => {
         e.stopPropagation()
         if (!opts.isBlocked()) opts.onWalk(link.targetSceneId, link.yaw)
@@ -160,13 +156,20 @@ export function attachGroundArrows(
       btn.addEventListener('pointerdown', stop)
       btn.addEventListener('mousedown', stop)
       btn.addEventListener('touchstart', stop, { passive: true })
-      btn.addEventListener('mouseenter', () => { hovered = link; showLabel() })
-      btn.addEventListener('mouseleave', () => { if (hovered === link) hovered = null; showLabel() })
-      btn.addEventListener('focus', () => { hovered = link; showLabel() })
-      btn.addEventListener('blur', () => { if (hovered === link) hovered = null; showLabel() })
-      arm.appendChild(btn)
-      plane.appendChild(arm)
-      return { link, btn, arm, drawYaw: drawn[i] }
+      btn.addEventListener('mouseenter', () => { hovered = link; schedule() })
+      btn.addEventListener('mouseleave', () => { if (hovered === link) hovered = null; schedule() })
+      btn.addEventListener('focus', () => {
+        hovered = link
+        focused = btn.matches(':focus-visible') ? link : null
+        schedule()
+      })
+      btn.addEventListener('blur', () => {
+        if (hovered === link) hovered = null
+        if (focused === link) focused = null
+        schedule()
+      })
+      buttons.appendChild(btn)
+      return { link, drawYaw: drawn[i], btn, shadow, side, top, anchor: null }
     })
     place()
   }
@@ -193,37 +196,73 @@ export function attachGroundArrows(
     return clear
   }
 
-  /** Turn and tilt the ring to match the camera. */
+  /** Lay the arrows on the floor for the camera as it is now. */
   function place() {
     frame = 0
     if (destroyed) return
     const pos = viewer.getPosition?.() ?? { yaw: 0, pitch: 0 }
     const height = container!.clientHeight
     const width = container!.clientWidth
-    // The ring's widest reach sideways (a bigger ring for fanned arrows included).
+    const vFov = Number(viewer.state?.vFov) || 60
+    // Things under the ring (dock, badge) across its widest reach sideways.
     const clearance = measuredClearance(Math.min(width / 2, 160))
     const metrics = groundArrowMetrics(width, height, arrows.length, clearance, gap)
-    // Lowest the ring may go as the camera tilts: its lowest arrow just clears
-    // what's under it (worked out for this tilt, so it holds while turning).
-    const tilt = groundArrowPose(pos.pitch, height, metrics.bottom).tilt
-    const floor = clearance > 0
-      ? clearance + ringReach(metrics.radius, metrics.icon, tilt) + RING_GAP
-      : Math.max(56, height * 0.1)
-    const pose = groundArrowPose(pos.pitch, height, metrics.bottom, floor)
-    const depth = Math.round(metrics.icon * CHEVRON_ASPECT)
-    root.style.bottom = `${pose.bottom}px`
-    root.style.setProperty('--vo-ga-icon', `${metrics.icon}px`)
-    root.style.setProperty('--vo-ga-height', `${depth}px`)
-    root.style.setProperty('--vo-ga-hit-w', `${metrics.icon}px`)
-    root.style.setProperty('--vo-ga-hit-h', `${Math.max(48, depth + 28)}px`)
-    plane.style.transform = `rotateX(${pose.tilt.toFixed(2)}deg)`
+    // Sized and placed on the floor from the level view: fixed while the
+    // visitor looks around, so the arrows stay on one patch of floor.
+    const ring = fitFloorRing({ width, height, vFovDeg: vFov, icon: metrics.icon, radius: metrics.radius, bottom: metrics.bottom, pitch: fitPitch })
+    // The dock (and badge) cover the floor below this line: arrows there are hidden, not drawn over them.
+    const dockLine = clearance > 0 ? height - clearance - 2 : height + 1
+    const focal = focalPx(height, vFov)
+    const cx = width / 2
+    const cy = height / 2
+    const toScreen = (pts: ReturnType<typeof arrowOnFloor>) => pts.map((p) => {
+      const s = projectFloorPoint(p, pos.pitch, focal)
+      return { x: cx + s.x, y: cy + s.y }
+    })
+    const str = (pts: { x: number; y: number }[]) => pts.map(p => `${p.x.toFixed(1)},${p.y.toFixed(1)}`).join(' ')
+    // The shadow falls a little towards the viewer, like light from above and behind.
+    const shadowShift = ring.depth * 0.12
     for (const a of arrows) {
-      const rel = angleDiff(a.drawYaw, pos.yaw)
-      const degrees = (rel * 180) / Math.PI
-      // Rotate the unchanged chevron with its arm so it always points along
-      // the destination direction, exactly like a ground navigation marker.
-      a.arm.style.transform = `rotateZ(${degrees.toFixed(2)}deg) translateY(${-metrics.radius}px)`
+      const theta = angleDiff(a.drawYaw, pos.yaw)
+      const on = a.link === hovered || a.link === highlighted
+      const grow = on ? HOVER_GROW : 1
+      const floor = arrowOnFloor(ring, theta, 0, grow)
+      const top = arrowOnFloor(ring, theta, ring.lift, grow)
+      const ahead = [...floor, ...top].every(p => inFrontOfCamera(p, pos.pitch))
+      const sFloor = ahead ? toScreen(floor) : []
+      const sTop = ahead ? toScreen(top) : []
+      const visible = ahead && !underDock([...sFloor, ...sTop], dockLine)
+      a.btn.classList.toggle('vo-ga__btn--off', !visible)
+      for (const el of [a.shadow, a.side, a.top]) el.style.display = visible ? '' : 'none'
+      if (!visible) { a.anchor = null; continue }
+      const sShadow = toScreen(floor.map(p => ({ ...p, z: p.z - shadowShift })))
+      a.shadow.setAttribute('points', str(sShadow))
+      a.side.setAttribute('points', str(sFloor))
+      a.top.setAttribute('points', str(sTop))
+      a.top.classList.toggle('vo-ga__top--on', on)
+      a.top.classList.toggle('vo-ga__top--focus', a.link === focused)
+      // Tap area: the arrow's on-screen box, at least MIN_HIT each way, cut
+      // at the dock's edge so it never takes the dock's own taps.
+      const xs = [...sFloor, ...sTop].map(p => p.x)
+      const ys = [...sFloor, ...sTop].map(p => p.y)
+      const x0 = Math.min(...xs); const x1 = Math.max(...xs)
+      const y0 = Math.min(...ys); const y1 = Math.max(...ys)
+      const w = Math.max(MIN_HIT, x1 - x0)
+      const mx = (x0 + x1) / 2
+      const my = (y0 + y1) / 2
+      const hTop = my - Math.max(MIN_HIT, y1 - y0) / 2
+      const hBottom = Math.min(dockLine, my + Math.max(MIN_HIT, y1 - y0) / 2)
+      const st = a.btn.style
+      st.left = `${(mx - w / 2).toFixed(1)}px`
+      st.top = `${hTop.toFixed(1)}px`
+      st.width = `${w.toFixed(1)}px`
+      st.height = `${Math.max(0, hBottom - hTop).toFixed(1)}px`
+      a.btn.classList.toggle('vo-ga__btn--off', hBottom - hTop < 20)
+      a.anchor = { x: mx, y: y0 }
     }
+    showLabel()
+    // The floor runs on under the dock: nothing drawn below its edge.
+    svg.style.clipPath = dockLine < height ? `inset(0 0 ${Math.max(0, height - dockLine).toFixed(1)}px 0)` : ''
     const blocked = opts.isBlocked() || arrows.length === 0
     root.classList.toggle('vo-ga--hidden', blocked)
   }
@@ -257,8 +296,7 @@ export function attachGroundArrows(
       }
       if (best === highlighted) return
       highlighted = best
-      for (const a of arrows) a.btn.classList.toggle('vo-ga__btn--on', a.link === best)
-      showLabel()
+      schedule()
     },
     destroy() {
       destroyed = true
