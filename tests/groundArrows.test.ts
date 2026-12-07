@@ -2,9 +2,8 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import {
-  groundArrowMetrics, groundArrows, angleDiff, spreadYaws, smallestGap, SPREAD_ANGLE,
-  arrowOnFloor, fitFloorRing, ringCentre, focalPx, projectFloorPoint, floorPointDirection, inFrontOfCamera, underDock, EYE,
-  AHEAD_MIN, AHEAD_MAX, NEAREST, THICKNESS_SHARE, HOVER_GROW,
+  groundArrowMetrics, groundArrows, angleDiff, RING_GAP, spreadYaws, smallestGap, SPREAD_ANGLE,
+  arrowOnFloor, arrowOnScreen, arrowRing, ringReachPx, projectFloorPoint, EYE, VIRTUAL_PITCH, THICKNESS_SHARE, HOVER_GROW,
 } from '../shared/utils/viewerAdapters/groundArrowLayout.ts'
 import { GROUND_ARROW_CHEVRON } from '../shared/utils/viewerAdapters/groundArrows.ts'
 
@@ -86,144 +85,105 @@ test('ground arrows shrink when crowded and clear a measured dock', () => {
   assert.ok(clear.icon >= 54)
 })
 
-// ── Arrows on the floor ──────────────────────────────────────────────────
+// ── The arrow ring (fixed virtual camera) ────────────────────────────────
 
-/** Devices: [name, width, height, vFov (PSV's for that shape), dock height]. */
-const DEVICES: [string, number, number, number, number][] = [
-  ['small phone', 320, 568, 112, 200],
-  ['phone', 360, 740, 112, 226],
-  ['big phone', 430, 932, 112, 240],
-  ['tablet', 820, 1180, 90, 230],
-  ['laptop', 1280, 800, 90, 210],
-  ['short laptop', 1280, 534, 90, 210],
-  ['desktop', 1920, 1080, 90, 230],
+const DEVICES: [string, number, number, number][] = [
+  ['small phone', 320, 568, 200], ['phone', 360, 740, 226], ['big phone', 430, 932, 240],
+  ['tablet', 820, 1180, 230], ['laptop', 1280, 800, 210], ['short laptop', 1280, 534, 210], ['desktop', 1920, 1080, 230],
 ]
-const fit = (w: number, h: number, fov: number, dock: number, count = 2, gap = Math.PI) => {
+const ringOf = (w: number, h: number, dock = 0, count = 2, gap = Math.PI) => {
   const m = groundArrowMetrics(w, h, count, dock, gap)
-  return { m, ring: fitFloorRing({ height: h, vFovDeg: fov, icon: m.icon, radius: m.radius, bottom: m.bottom, clearance: dock }), focal: focalPx(h, fov) }
+  return { m, ring: arrowRing(m.icon, m.radius) }
 }
-const PHONE = fit(360, 740, 112, 0)
-const shot = (ring: typeof PHONE.ring, theta: number, pitch: number, focal = PHONE.focal) =>
-  arrowOnFloor(ring, ringCentre(ring, pitch), theta).map(p => projectFloorPoint(p, pitch, focal))
-const tipAndNotch = (theta: number, pitch = 0) => { const p = shot(PHONE.ring, theta, pitch); return { tip: p[0], notch: p[3] } }
-const spanOf = (pts: { x: number; y: number }[]) => ({
+const R = ringOf(360, 740).ring
+const span = (pts: { x: number; y: number }[]) => ({
   w: Math.max(...pts.map(p => p.x)) - Math.min(...pts.map(p => p.x)),
   h: Math.max(...pts.map(p => p.y)) - Math.min(...pts.map(p => p.y)),
 })
+const centreOf = (pts: { x: number; y: number }[]) => ({ x: pts.reduce((a, p) => a + p.x, 0) / pts.length, y: pts.reduce((a, p) => a + p.y, 0) / pts.length })
 
-test('like Street View: at a level view the arrow ahead and the arrow behind both show, low in the middle', () => {
-  for (const [name, w, h, fov, dock] of DEVICES) {
-    const { ring, focal } = fit(w, h, fov, dock)
-    for (const theta of [0, Math.PI]) {
-      const pts = shot(ring, theta, 0, focal)
-      assert.ok(arrowOnFloor(ring, ring.ahead, theta).every(p => inFrontOfCamera(p, 0)), `${name} ${theta}`)
-      for (const p of pts) {
-        assert.ok(p.y > 0, `${name}: below the horizon`)
-        assert.ok(Math.abs(p.x) < w / 2, `${name}: on screen`)
-      }
-    }
-  }
+test('the ring depends only on the layout: nothing about where the visitor looks', () => {
+  // No pitch, zoom or field of view goes in, so the same layout gives the same ring every frame.
+  assert.equal(arrowRing.length, 2)
+  assert.deepEqual(arrowRing(70, 100), arrowRing(70, 100))
+  assert.equal(arrowOnScreen.length, 2)
 })
 
-test('the arrow ahead points away and looks smaller; the one behind points back at you and looks bigger', () => {
-  const ahead = tipAndNotch(0)
-  const behind = tipAndNotch(Math.PI)
-  assert.ok(ahead.tip.y < ahead.notch.y)
-  assert.ok(behind.tip.y > behind.notch.y)
-  assert.ok(spanOf(shot(PHONE.ring, 0, 0)).w < spanOf(shot(PHONE.ring, Math.PI, 0)).w)
-  const right = tipAndNotch(Math.PI / 2)
-  assert.ok(right.tip.x > right.notch.x && right.tip.x > 0)
+test('turning spins the ring in place: its centre stays fixed, every arrow the same distance round', () => {
+  // A side arrow's centre is `radius` px out; the ring centre is the origin for every heading.
+  const right = centreOf(arrowOnScreen(R, Math.PI / 2))
+  const left = centreOf(arrowOnScreen(R, -Math.PI / 2))
+  assert.ok(Math.abs(right.x + left.x) < 1e-9 && Math.abs(right.y - left.y) < 1e-9, 'mirror images')
+  // Ahead and behind are on the vertical axis.
+  assert.ok(Math.abs(centreOf(arrowOnScreen(R, 0)).x) < 1e-9)
+  assert.ok(Math.abs(centreOf(arrowOnScreen(R, Math.PI)).x) < 1e-9)
+  // A full turn comes back to exactly the same drawing.
+  const a = arrowOnScreen(R, 0.7)
+  const b = arrowOnScreen(R, 0.7 + 2 * Math.PI)
+  a.forEach((p, i) => assert.ok(Math.abs(p.x - b[i].x) < 1e-9 && Math.abs(p.y - b[i].y) < 1e-9))
 })
 
-test('size and spacing adjust to the device: about the layout\'s size on every screen, never touching', () => {
-  for (const [name, w, h, fov, dock] of DEVICES) {
+test('like Street View: the arrow ahead is further up and smaller, the one behind lower and bigger, pointing back', () => {
+  const ahead = arrowOnScreen(R, 0)
+  const behind = arrowOnScreen(R, Math.PI)
+  assert.ok(centreOf(ahead).y < 0 && centreOf(behind).y > 0)
+  assert.ok(span(ahead).w < span(behind).w)
+  // Tip of the arrow ahead points up the screen, the one behind down.
+  assert.ok(ahead[0].y < ahead[3].y)
+  assert.ok(behind[0].y > behind[3].y)
+  // Lying down, not standing up: seen at a slant, flatter than the flat icon.
+  assert.ok(span(ahead).h / span(ahead).w < 0.64)
+  // Perspective is mild: behind no more than ~1.8x the width of ahead.
+  assert.ok(span(behind).w / span(ahead).w < 1.8)
+})
+
+test('side arrows point sideways', () => {
+  const r = arrowOnScreen(R, Math.PI / 2)
+  assert.ok(r[0].x > r[3].x && centreOf(r).x > 0)
+  const l = arrowOnScreen(R, -Math.PI / 2)
+  assert.ok(l[0].x < l[3].x && centreOf(l).x < 0)
+})
+
+test('size and spacing match the device layout, and neighbours never touch', () => {
+  for (const [name, w, h, dock] of DEVICES) {
     for (const count of [2, 4, 6]) {
-      const { m, ring, focal } = fit(w, h, fov, dock, count)
-      // Drawn width of a side arrow (level view) close to the layout's icon size, unless clamped.
-      const side = spanOf(shot(ring, Math.PI / 2, 0, focal))
-      const front = ring.width * focal / Math.hypot(ring.ahead, EYE)
-      assert.ok(front <= m.icon * 1.01 + 1 || ring.width <= 0.35 + 1e-9, `${name} x${count}: ${front} vs ${m.icon}`)
-      assert.ok(side.h > 0)
-      // Two arrows 60° apart don't touch; the one behind stays in front of the camera.
-      assert.ok(2 * ring.radius * Math.sin(SPREAD_ANGLE / 2) >= ring.width - 1e-9, `${name} x${count} spacing`)
-      assert.ok(ring.ahead - ring.radius - ring.width * 0.32 >= NEAREST - 1e-9, `${name} x${count} behind`)
-      assert.ok(ring.ahead >= AHEAD_MIN && ring.ahead <= AHEAD_MAX)
-    }
-  }
-  // Phones show bigger arrows for their screen than desktops do.
-  const phone = fit(360, 740, 112, 0).m.icon / 360
-  const desk = fit(1920, 1080, 90, 0).m.icon / 1920
-  assert.ok(phone > desk)
-})
-
-test('where there is room, the arrow behind clears the dock at a level view', () => {
-  for (const [name, w, h, fov, dock] of DEVICES) {
-    const { ring, focal } = fit(w, h, fov, dock)
-    if (ring.ahead >= AHEAD_MAX) continue // no room: covered by the dock until the visitor looks down a little
-    const lowest = Math.max(...arrowOnFloor(ring, ring.ahead, Math.PI, 0, HOVER_GROW).map(p => projectFloorPoint(p, 0, focal).y))
-    assert.ok(h / 2 + lowest <= h - dock - 10 + 0.5, name)
-  }
-})
-
-test('turning spins the ring in place: its centre stays put on screen', () => {
-  const centreOnScreen = (pitch: number) => projectFloorPoint({ x: 0, y: -EYE, z: ringCentre(PHONE.ring, pitch) }, pitch, PHONE.focal)
-  // The centre is on the view's vertical axis for every pitch; turning (theta) never moves it.
-  for (const p of [0, -20, -50, -85]) assert.ok(Math.abs(centreOnScreen((p * Math.PI) / 180).x) < 1e-9)
-})
-
-test('looking up or down a little, the ring stays on the same patch of floor', () => {
-  assert.equal(ringCentre(PHONE.ring, 0), PHONE.ring.ahead)
-  assert.equal(ringCentre(PHONE.ring, deg(20)), PHONE.ring.ahead)
-  assert.equal(ringCentre(PHONE.ring, deg(-25)), PHONE.ring.ahead)
-  const level = tipAndNotch(0, 0).tip.y
-  assert.ok(tipAndNotch(0, deg(15)).tip.y > level && level > tipAndNotch(0, deg(-20)).tip.y)
-})
-
-test('looking steeply down, the ring eases in under your feet (turning there spins it in place, no sweep)', () => {
-  const r = PHONE.ring
-  let prev = Infinity
-  for (let p = -25; p >= -90; p -= 5) {
-    const c = ringCentre(r, deg(p))
-    assert.ok(c <= prev + 1e-12); prev = c
-  }
-  assert.ok(ringCentre(r, deg(-90)) < 1e-9)
-  // Straight down: every arrow round you is drawable.
-  for (let th = -3; th <= 3; th += 0.5)
-    assert.ok(arrowOnFloor(r, ringCentre(r, deg(-90)), th).every(q => inFrontOfCamera(q, deg(-90))), `theta ${th}`)
-})
-
-test('arrows stay glued to the photographed floor whatever the pitch', () => {
-  const r = PHONE.ring
-  for (const theta of [0, 0.7, -1.2, 2.5]) for (const pitch of [0, deg(20), deg(-35)]) {
-    for (const p of arrowOnFloor(r, r.ahead, theta)) {
-      const s = projectFloorPoint(p, pitch, PHONE.focal)
-      const d = floorPointDirection(p, 0)
-      const v = { x: Math.cos(d.pitch) * Math.sin(d.yaw), y: Math.sin(d.pitch), z: Math.cos(d.pitch) * Math.cos(d.yaw) }
-      const up = v.y * Math.cos(pitch) - v.z * Math.sin(pitch)
-      const fwd = v.y * Math.sin(pitch) + v.z * Math.cos(pitch)
-      assert.ok(Math.abs(s.x - (PHONE.focal * v.x) / fwd) < 1e-6)
-      assert.ok(Math.abs(s.y - (-PHONE.focal * up) / fwd) < 1e-6)
+      const { m, ring } = ringOf(w, h, dock, count)
+      // A side arrow sits `radius` px from the centre, about `icon` px wide.
+      const side = arrowOnScreen(ring, Math.PI / 2)
+      assert.ok(Math.abs(centreOf(side).x - m.radius) < m.radius * 0.12, `${name} x${count} radius`)
+      // Two arrows 60° apart (the closest fanned pair) don't overlap, even ahead where they're smallest.
+      const a = arrowOnScreen(ring, -SPREAD_ANGLE / 2)
+      const b = arrowOnScreen(ring, SPREAD_ANGLE / 2)
+      assert.ok(Math.max(...a.map(p => p.x)) <= Math.min(...b.map(p => p.x)) + 1, `${name} x${count} overlap`)
+      // Whole ring fits on screen.
+      const reach = Math.max(...[0, 1, 2, 3, 4, 5].flatMap(k => arrowOnScreen(ring, k).map(p => Math.abs(p.x))))
+      assert.ok(reach < w / 2, `${name} x${count} width`)
     }
   }
 })
 
-test('one arrow, one slab: flat on the floor, top face a hair above its footprint', () => {
-  const r = PHONE.ring
-  for (const p of arrowOnFloor(r, r.ahead, 1)) assert.equal(p.y, -EYE)
-  const lift = r.width * THICKNESS_SHARE
-  const f = shot(r, 0, deg(-40))
-  const t = arrowOnFloor(r, ringCentre(r, deg(-40)), 0, lift).map(p => projectFloorPoint(p, deg(-40), PHONE.focal))
-  const w = spanOf(f).w
-  for (let i = 0; i < f.length; i++) assert.ok(Math.hypot(f[i].x - t[i].x, f[i].y - t[i].y) < w * 0.06)
+test('the arrow behind always clears the dock, on every device', () => {
+  for (const [name, w, h, dock] of DEVICES) {
+    const { m, ring } = ringOf(w, h, dock)
+    const bottom = Math.max(m.bottom, dock + ringReachPx(ring) + RING_GAP)
+    const lowest = h - bottom + ringReachPx(ring)
+    assert.ok(lowest <= h - dock - RING_GAP + 1e-9, name)
+    assert.ok(h - bottom - ringReachPx(ring) > 0, `${name}: on screen`)
+  }
 })
 
-test('the ring never depends on where the visitor looks', () => {
-  assert.deepEqual(fit(360, 740, 112, 226).ring, fit(360, 740, 112, 226).ring)
-  assert.equal(fitFloorRing.length, 1)
+test('one arrow, one slab: the top face a hair above its footprint', () => {
+  const lift = R.width * THICKNESS_SHARE
+  for (const th of [0, 1, Math.PI, -2]) {
+    const f = arrowOnScreen(R, th)
+    const t = arrowOnScreen(R, th, lift)
+    const w = span(f).w
+    f.forEach((p, i) => assert.ok(Math.hypot(p.x - t[i].x, p.y - t[i].y) < Math.max(3, w * 0.08)))
+  }
+  for (const p of arrowOnFloor(R, 1)) assert.equal(p.y, -EYE)
 })
 
-test('an arrow is only dropped when the dock covers all of it', () => {
-  assert.equal(underDock([{ y: 100 }, { y: 301 }], 300), false)
-  assert.equal(underDock([{ y: 302 }, { y: 301 }], 300), true)
-  assert.equal(underDock([], 300), false)
+test('the virtual camera looks down on the ring at its centre', () => {
+  const c = projectFloorPoint({ x: 0, y: -EYE, z: R.ahead }, -VIRTUAL_PITCH, R.focal)
+  assert.ok(Math.abs(c.x) < 1e-9 && Math.abs(c.y) < 1e-9)
 })
