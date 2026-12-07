@@ -99,8 +99,9 @@
           </div>
           <label v-if="config.consent" class="qf__consent">
             <input v-model="form.consent" type="checkbox">
-            <span class="q-small">{{ config.consent.body }}</span>
+            <span class="q-small" :lang="formLang === 'en' ? undefined : 'en'">{{ config.consent.body }}</span>
           </label>
+          <p v-if="config.consent && formLang === 'sw'" class="q-small qf__hint" lang="sw">{{ t('contact.consentInEnglish') }}</p>
           <p v-if="config.consent && !form.consent" class="q-small qf__hint">{{ t('contact.consentNote') }}</p>
         </template>
 
@@ -341,7 +342,8 @@ const abVariant = (() => {
     return null   // no storage: no experiment, the usual order
   }
 })()
-const track = (event: string, props: Record<string, unknown> = {}) => analytics.track(event, { ...props, ...(abVariant ? { ab_variant: abVariant } : {}) })
+const { lang: formLang } = useQuoteLang()
+const track = (event: string, props: Record<string, unknown> = {}) => analytics.track(event, { ...props, lang: formLang.value, ...(abVariant ? { ab_variant: abVariant } : {}) })
 
 const RESULT = STEPS.length + 1
 // The order steps are shown in; `step` is always the step itself (2 = contact)
@@ -355,7 +357,10 @@ const TIMING_KEYS: Record<string, string> = { this_week: 'thisWeek', this_month:
 const TOKEN_KEY = 'vo-quote-token'
 const DRAFT_KEY = 'vo-quote-draft'
 
-const { data: config, pending, error: loadError, refresh } = await useFetch<QConfig>('/api/quote/config', { key: 'quote-config' })
+// Labels come in the visitor's language; switching re-fetches them, answers stay
+const { data: config, pending, error: loadError, refresh } = await useFetch<QConfig>('/api/quote/config', {
+  key: 'quote-config', query: computed(() => (formLang.value === 'en' ? {} : { lang: formLang.value })),
+})
 const loadErrorMessage = computed(() => (loadError.value?.data as any)?.code === 'NO_RATE_TABLE' ? t('errors.noRates') : t('errors.loadFailed'))
 
 const money = (n: number) => formatMoney(n, result.value?.currency ?? 'KES')
@@ -869,7 +874,7 @@ async function saveStep(): Promise<boolean | number> {
   if (step.value === 1) {
     if (!token.value) {
       const res = await api<{ token: string }>('/requests', {
-        method: 'POST', body: { moduleKey: form.moduleKey, industryHint: form.industryHint || undefined, entry, abVariant: abVariant ?? undefined, website: form.website || undefined },
+        method: 'POST', body: { moduleKey: form.moduleKey, industryHint: form.industryHint || undefined, entry: { ...entry, lang: formLang.value }, abVariant: abVariant ?? undefined, website: form.website || undefined },
       })
       storeToken(res.token)
       return afterStart()

@@ -107,7 +107,7 @@ interface Day { date: string; slots: Array<{ window: 'morning' | 'afternoon'; op
 
 const props = defineProps<{ job: PublicJob; token: string; firstName?: string | null }>()
 const emit = defineEmits<{ updated: [job: PublicJob] }>()
-const { t } = useQuoteStrings()
+const { t, dateLocale } = useQuoteStrings()
 const { track } = useAnalytics()
 
 const money = (n: number) => formatMoney(n, props.job.currency)
@@ -115,12 +115,12 @@ const optionName = computed(() => (props.job.tier ? t(`tiers.${props.job.tier}`)
 const windowName = (w: string) => t(`booking.${w}`)
 // Plain dates, read at noon UTC so no time zone moves them
 const at = (d: string) => new Date(`${d}T12:00:00Z`)
-const dayLong = (d: string) => at(d).toLocaleDateString('en-KE', { weekday: 'long', day: 'numeric', month: 'long', timeZone: 'UTC' })
-const dayShort = (d: string) => at(d).toLocaleDateString('en-KE', { weekday: 'short', day: 'numeric', month: 'short', timeZone: 'UTC' })
+const dayLong = (d: string) => at(d).toLocaleDateString(dateLocale(), { weekday: 'long', day: 'numeric', month: 'long', timeZone: 'UTC' })
+const dayShort = (d: string) => at(d).toLocaleDateString(dateLocale(), { weekday: 'short', day: 'numeric', month: 'short', timeZone: 'UTC' })
 const dayParts = (d: string) => ({
-  dow: at(d).toLocaleDateString('en-KE', { weekday: 'short', timeZone: 'UTC' }),
+  dow: at(d).toLocaleDateString(dateLocale(), { weekday: 'short', timeZone: 'UTC' }),
   day: at(d).getUTCDate(),
-  month: at(d).toLocaleDateString('en-KE', { month: 'short', timeZone: 'UTC' }),
+  month: at(d).toLocaleDateString(dateLocale(), { month: 'short', timeZone: 'UTC' }),
 })
 
 const canPick = computed(() => ['booked', 'scheduled'].includes(props.job.status) && props.job.shootDateStatus !== 'confirmed')

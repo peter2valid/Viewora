@@ -1,0 +1,562 @@
+{
+  "min_home": {
+    "en": "Minimum job price (homes)",
+    "sw": "Bei ya chini ya kazi (nyumba)"
+  },
+  "min_business": {
+    "en": "Minimum job price (business)",
+    "sw": "Bei ya chini ya kazi (biashara)"
+  },
+  "scene_home": {
+    "en": "360° scene",
+    "sw": "Picha ya 360°"
+  },
+  "scene_business": {
+    "en": "360° scene",
+    "sw": "Picha ya 360°"
+  },
+  "home_studio": {
+    "en": "Studio / bedsitter tour",
+    "sw": "Ziara ya studio / bedsitter"
+  },
+  "home_1br": {
+    "en": "1 bedroom tour",
+    "sw": "Ziara ya chumba 1 cha kulala"
+  },
+  "home_2br": {
+    "en": "2 bedroom tour",
+    "sw": "Ziara ya vyumba 2 vya kulala"
+  },
+  "home_3br": {
+    "en": "3 bedroom / townhouse tour",
+    "sw": "Ziara ya vyumba 3 vya kulala / townhouse"
+  },
+  "home_villa": {
+    "en": "4-5 bedroom villa / maisonette tour",
+    "sw": "Ziara ya villa / maisonette ya vyumba 4-5"
+  },
+  "home_mansion": {
+    "en": "6+ bedroom mansion tour",
+    "sw": "Ziara ya jumba la vyumba 6 au zaidi"
+  },
+  "home_estate": {
+    "en": "Gated estate / multi-unit compound",
+    "sw": "Estate ya lango / boma la nyumba nyingi"
+  },
+  "sale_uplift": {
+    "en": "For-sale listing (+30%)",
+    "sw": "Nyumba inayouzwa (+30%)"
+  },
+  "airbnb_pro_pack": {
+    "en": "Airbnb Pro Pack: 20 edited photos + vertical reel",
+    "sw": "Airbnb Pro Pack: picha 20 zilizohaririwa + reel wima"
+  },
+  "pack_5": {
+    "en": "5-listing pack (10% off)",
+    "sw": "Pakiti ya nyumba 5 (punguzo 10%)"
+  },
+  "pack_10": {
+    "en": "10-listing pack (15% off)",
+    "sw": "Pakiti ya nyumba 10 (punguzo 15%)"
+  },
+  "pack_20": {
+    "en": "20+ listing pack (20% off)",
+    "sw": "Pakiti ya nyumba 20+ (punguzo 20%)"
+  },
+  "same_building_2_5": {
+    "en": "2nd-5th unit in the same building (15% off)",
+    "sw": "Unit ya 2 hadi 5 kwenye jengo moja (punguzo 15%)"
+  },
+  "same_building_6": {
+    "en": "6th+ unit in the same building (25% off)",
+    "sw": "Unit ya 6 na zaidi kwenye jengo moja (punguzo 25%)"
+  },
+  "condition_report_small": {
+    "en": "Rental condition report, studio-1BR",
+    "sw": "Ripoti ya hali ya nyumba ya kupangisha, studio hadi chumba 1"
+  },
+  "condition_report_mid": {
+    "en": "Rental condition report, 2-3BR",
+    "sw": "Ripoti ya hali ya nyumba ya kupangisha, vyumba 2-3"
+  },
+  "condition_report_large": {
+    "en": "Rental condition report, 4BR+",
+    "sw": "Ripoti ya hali ya nyumba ya kupangisha, vyumba 4+"
+  },
+  "dev_show_unit": {
+    "en": "Show unit tour",
+    "sw": "Ziara ya show unit"
+  },
+  "dev_show_unit_plus": {
+    "en": "Show unit + amenities + exterior",
+    "sw": "Show unit + huduma za pamoja + nje"
+  },
+  "dev_full": {
+    "en": "Full development tour",
+    "sw": "Ziara kamili ya mradi"
+  },
+  "dev_progress": {
+    "en": "Construction progress capture (per visit)",
+    "sw": "Picha za maendeleo ya ujenzi (kwa kila ziara)"
+  },
+  "dev_block": {
+    "en": "Whole apartment block (amenities + 1 show unit)",
+    "sw": "Jengo zima la ghorofa (huduma za pamoja + show unit 1)"
+  },
+  "hostel_20": {
+    "en": "Student hostel / co-living, up to 20 rooms",
+    "sw": "Hosteli ya wanafunzi / makazi ya pamoja, hadi vyumba 20"
+  },
+  "hostel_60": {
+    "en": "Student hostel / co-living, 21-60 rooms",
+    "sw": "Hosteli ya wanafunzi / makazi ya pamoja, vyumba 21-60"
+  },
+  "hostel_60plus": {
+    "en": "Student hostel / co-living, 60+ rooms",
+    "sw": "Hosteli ya wanafunzi / makazi ya pamoja, vyumba 60+"
+  },
+  "commercial_let": {
+    "en": "Commercial space to let (per unit)",
+    "sw": "Nafasi ya biashara ya kupangisha (kwa kila unit)"
+  },
+  "memorial_park": {
+    "en": "Memorial park / cemetery",
+    "sw": "Bustani ya makaburi"
+  },
+  "land_plot": {
+    "en": "Single plot (50 × 100 ft)",
+    "sw": "Kiwanja kimoja (futi 50 × 100)"
+  },
+  "land_half_acre": {
+    "en": "Multiple plots, up to ½ acre",
+    "sw": "Viwanja kadhaa, hadi ekari ½"
+  },
+  "land_1_acre": {
+    "en": "½-1 acre",
+    "sw": "Ekari ½ hadi 1"
+  },
+  "land_5_acres": {
+    "en": "1-5 acres",
+    "sw": "Ekari 1 hadi 5"
+  },
+  "land_20_acres": {
+    "en": "5-20 acres",
+    "sw": "Ekari 5 hadi 20"
+  },
+  "land_50_acres": {
+    "en": "20-50 acres",
+    "sw": "Ekari 20 hadi 50"
+  },
+  "land_50plus": {
+    "en": "50+ acres",
+    "sw": "Ekari 50+"
+  },
+  "hotel_guesthouse": {
+    "en": "Guesthouse / B&B (up to 8 rooms)",
+    "sw": "Guesthouse / B&B (hadi vyumba 8)"
+  },
+  "hotel_10": {
+    "en": "Hotel, up to 10 rooms",
+    "sw": "Hoteli, hadi vyumba 10"
+  },
+  "hotel_25": {
+    "en": "Hotel, 11-25 rooms",
+    "sw": "Hoteli, vyumba 11-25"
+  },
+  "hotel_50": {
+    "en": "Hotel, 26-50 rooms",
+    "sw": "Hoteli, vyumba 26-50"
+  },
+  "hotel_100": {
+    "en": "Hotel, 51-100 rooms",
+    "sw": "Hoteli, vyumba 51-100"
+  },
+  "hotel_200": {
+    "en": "Hotel, 101-200 rooms",
+    "sw": "Hoteli, vyumba 101-200"
+  },
+  "hotel_200plus": {
+    "en": "Hotel, 200+ rooms",
+    "sw": "Hoteli, vyumba 200+"
+  },
+  "safari_15": {
+    "en": "Safari camp / resort, up to 15 tents or rooms",
+    "sw": "Kambi ya safari / resort, hadi hema au vyumba 15"
+  },
+  "safari_40": {
+    "en": "Safari camp / resort, 16-40 tents or rooms",
+    "sw": "Kambi ya safari / resort, hema au vyumba 16-40"
+  },
+  "safari_40plus": {
+    "en": "Safari camp / resort, 40+",
+    "sw": "Kambi ya safari / resort, 40+"
+  },
+  "lodge_group_5": {
+    "en": "Tour operator, 5+ lodges (15% off)",
+    "sw": "Kampuni ya utalii, lodge 5+ (punguzo 15%)"
+  },
+  "cafe": {
+    "en": "Café",
+    "sw": "Café"
+  },
+  "restaurant": {
+    "en": "Restaurant / bar",
+    "sw": "Mkahawa / baa"
+  },
+  "restaurant_large": {
+    "en": "Multi-level, rooftop or large outdoor restaurant",
+    "sw": "Mkahawa wa ghorofa nyingi, juu ya paa au wenye eneo kubwa la nje"
+  },
+  "venue_100": {
+    "en": "Event venue, up to 100 guests",
+    "sw": "Ukumbi wa hafla, hadi wageni 100"
+  },
+  "venue_300": {
+    "en": "Event venue, 100-300 guests",
+    "sw": "Ukumbi wa hafla, wageni 100-300"
+  },
+  "venue_300plus": {
+    "en": "Event venue, 300+ or multi-hall",
+    "sw": "Ukumbi wa hafla, 300+ au kumbi kadhaa"
+  },
+  "attraction": {
+    "en": "Attraction, conservancy, cultural centre, zoo, botanical garden",
+    "sw": "Kivutio, hifadhi, kituo cha utamaduni, bustani ya wanyama au ya mimea"
+  },
+  "theme_park": {
+    "en": "Theme park, water park, beach club",
+    "sw": "Bustani ya michezo, bustani ya maji, klabu ya ufukweni"
+  },
+  "golf_course": {
+    "en": "Golf course (18 holes)",
+    "sw": "Uwanja wa gofu (mashimo 18)"
+  },
+  "golf_clubhouse": {
+    "en": "Golf clubhouse",
+    "sw": "Klabu ya gofu"
+  },
+  "nightlife": {
+    "en": "Nightclub, lounge, cinema, bowling",
+    "sw": "Klabu ya usiku, lounge, sinema, bowling"
+  },
+  "stadium": {
+    "en": "Stadium / sports ground",
+    "sw": "Uwanja wa michezo"
+  },
+  "mall_arcade": {
+    "en": "Arcade / neighbourhood centre (common areas)",
+    "sw": "Arcade / kituo cha mtaa (maeneo ya pamoja)"
+  },
+  "mall_community": {
+    "en": "Community mall (common areas)",
+    "sw": "Mall ya jamii (maeneo ya pamoja)"
+  },
+  "mall_regional": {
+    "en": "Regional mall (common areas)",
+    "sw": "Mall ya kanda (maeneo ya pamoja)"
+  },
+  "mall_super": {
+    "en": "Super-regional mall (common areas)",
+    "sw": "Mall kubwa sana ya kanda (maeneo ya pamoja)"
+  },
+  "mall_tenant": {
+    "en": "Tenant shop shot during the mall visit",
+    "sw": "Duka la mpangaji linalopigwa wakati wa ziara ya mall"
+  },
+  "mall_anchor": {
+    "en": "Anchor tenant (supermarket, cinema)",
+    "sw": "Mpangaji mkuu (supermarket, sinema)"
+  },
+  "shop": {
+    "en": "Shop / boutique",
+    "sw": "Duka / boutique"
+  },
+  "supermarket": {
+    "en": "Supermarket / large store",
+    "sw": "Supermarket / duka kubwa"
+  },
+  "showroom_furniture": {
+    "en": "Furniture / appliance showroom",
+    "sw": "Showroom ya fanicha / vifaa vya nyumbani"
+  },
+  "fashion_flagship": {
+    "en": "Fashion flagship store",
+    "sw": "Duka kuu la mitindo"
+  },
+  "popup": {
+    "en": "Pop-up / temporary space",
+    "sw": "Duka la muda"
+  },
+  "office_small": {
+    "en": "Small office (up to 20 desks)",
+    "sw": "Ofisi ndogo (hadi madawati 20)"
+  },
+  "office_mid": {
+    "en": "Mid office (up to 100 desks)",
+    "sw": "Ofisi ya kati (hadi madawati 100)"
+  },
+  "coworking": {
+    "en": "Co-working flagship",
+    "sw": "Nafasi kuu ya co-working"
+  },
+  "salon": {
+    "en": "Salon / barber",
+    "sw": "Saluni / kinyozi"
+  },
+  "gym_spa": {
+    "en": "Gym / spa",
+    "sw": "Gym / spa"
+  },
+  "night_uplift": {
+    "en": "Night or pre-opening shoot (+20%)",
+    "sw": "Kupiga usiku au kabla ya kufungua (+20%)"
+  },
+  "pharmacy": {
+    "en": "Pharmacy",
+    "sw": "Duka la dawa"
+  },
+  "vet_clinic": {
+    "en": "Vet clinic",
+    "sw": "Kliniki ya mifugo"
+  },
+  "clinic": {
+    "en": "Clinic / dental",
+    "sw": "Kliniki / kliniki ya meno"
+  },
+  "lab": {
+    "en": "Diagnostic lab",
+    "sw": "Maabara ya vipimo"
+  },
+  "hospital_50": {
+    "en": "Private hospital (up to 50 beds)",
+    "sw": "Hospitali binafsi (hadi vitanda 50)"
+  },
+  "hospital_large": {
+    "en": "Larger hospital",
+    "sw": "Hospitali kubwa zaidi"
+  },
+  "school_small": {
+    "en": "Nursery / small primary school",
+    "sw": "Chekechea / shule ndogo ya msingi"
+  },
+  "school_large": {
+    "en": "Large primary / secondary school",
+    "sw": "Shule kubwa ya msingi / sekondari"
+  },
+  "school_intl": {
+    "en": "International school, boarding school or university",
+    "sw": "Shule ya kimataifa, shule ya bweni au chuo kikuu"
+  },
+  "museum": {
+    "en": "Museum / gallery / heritage site",
+    "sw": "Makumbusho / jumba la sanaa / eneo la urithi"
+  },
+  "community_rate": {
+    "en": "Community rate: churches, NGOs, community groups (10% off)",
+    "sw": "Bei ya jamii: makanisa, NGO, vikundi vya jamii (punguzo 10%)"
+  },
+  "government": {
+    "en": "Government / county project",
+    "sw": "Mradi wa serikali / kaunti"
+  },
+  "farm_5": {
+    "en": "Farm / greenhouse, up to 5 acres",
+    "sw": "Shamba / greenhouse, hadi ekari 5"
+  },
+  "estate_processing": {
+    "en": "Flower, tea or coffee estate with processing",
+    "sw": "Shamba la maua, chai au kahawa lenye kiwanda"
+  },
+  "factory": {
+    "en": "Factory / processing plant",
+    "sw": "Kiwanda / kiwanda cha usindikaji"
+  },
+  "warehouse_10k": {
+    "en": "Warehouse, up to 10,000 sq ft",
+    "sw": "Ghala, hadi futi za mraba 10,000"
+  },
+  "warehouse_50k": {
+    "en": "Warehouse, up to 50,000 sq ft",
+    "sw": "Ghala, hadi futi za mraba 50,000"
+  },
+  "company_hq": {
+    "en": "Company HQ (recruitment or investor tour)",
+    "sw": "Makao makuu ya kampuni (ziara ya kuajiri au ya wawekezaji)"
+  },
+  "training_tour": {
+    "en": "Staff training or safety induction tour",
+    "sw": "Ziara ya mafunzo ya wafanyakazi au usalama"
+  },
+  "showroom_10": {
+    "en": "Car showroom, up to 10 vehicles",
+    "sw": "Showroom ya magari, hadi magari 10"
+  },
+  "showroom_30": {
+    "en": "Car showroom, up to 30 vehicles",
+    "sw": "Showroom ya magari, hadi magari 30"
+  },
+  "vehicle_spin": {
+    "en": "Interior 360° spin, per vehicle",
+    "sw": "Picha ya 360° ya ndani, kwa kila gari"
+  },
+  "car_hire_vehicle": {
+    "en": "Car hire vehicle tour",
+    "sw": "Ziara ya gari la kukodisha"
+  },
+  "garage": {
+    "en": "Garage / car wash",
+    "sw": "Gereji / car wash"
+  },
+  "boat": {
+    "en": "Boat or yacht charter, per vessel",
+    "sw": "Boti au yacht ya kukodisha, kwa kila chombo"
+  },
+  "machinery": {
+    "en": "Heavy machinery rental, per machine",
+    "sw": "Mitambo mizito ya kukodisha, kwa kila mtambo"
+  },
+  "portfolio_project": {
+    "en": "Interior designer / architect portfolio project",
+    "sw": "Mradi wa portfolio ya mbunifu wa ndani / msanifu majengo"
+  },
+  "portfolio_3": {
+    "en": "3+ portfolio projects (15% off)",
+    "sw": "Miradi 3+ ya portfolio (punguzo 15%)"
+  },
+  "extra_scene_home": {
+    "en": "Extra scene",
+    "sw": "Picha ya ziada ya 360°"
+  },
+  "extra_scene_business": {
+    "en": "Extra scene",
+    "sw": "Picha ya ziada ya 360°"
+  },
+  "video": {
+    "en": "360° video walkthrough",
+    "sw": "Video ya 360° ya kutembea ndani"
+  },
+  "reel": {
+    "en": "Social reel, 30-60 sec vertical",
+    "sw": "Reel ya mitandao, sekunde 30-60 wima"
+  },
+  "photos_20": {
+    "en": "20 edited photos",
+    "sw": "Picha 20 zilizohaririwa"
+  },
+  "hotspot_pack": {
+    "en": "Hotspot / info-tag pack",
+    "sw": "Pakiti ya alama za maelezo (hotspots)"
+  },
+  "branding": {
+    "en": "Branding and custom domain",
+    "sw": "Nembo yako na domain yako"
+  },
+  "website_embed": {
+    "en": "Website embed",
+    "sw": "Kuweka kwenye tovuti yako"
+  },
+  "google_maps": {
+    "en": "Google Maps publishing",
+    "sw": "Kuweka kwenye Google Maps"
+  },
+  "rush": {
+    "en": "Rush delivery, 24 hours",
+    "sw": "Uwasilishaji wa haraka, saa 24"
+  },
+  "extra_revision": {
+    "en": "Extra revision round",
+    "sw": "Awamu ya ziada ya marekebisho"
+  },
+  "drone": {
+    "en": "Drone aerials",
+    "sw": "Picha za angani kwa drone"
+  },
+  "refresh_12m": {
+    "en": "Refresh shoot within 12 months (50% off)",
+    "sw": "Kupiga upya ndani ya miezi 12 (punguzo 50%)"
+  },
+  "floorplan_home_redraw": {
+    "en": "Floor plan: clean up and redraw your plan",
+    "sw": "Mchoro wa sakafu: kusafisha na kuchora upya mchoro wako"
+  },
+  "floorplan_home_draw": {
+    "en": "Floor plan: drawn from the 360 scenes",
+    "sw": "Mchoro wa sakafu: unaochorwa kutoka picha za 360"
+  },
+  "floorplan_home_measured": {
+    "en": "Floor plan: measured, with room sizes",
+    "sw": "Mchoro wa sakafu: uliopimwa, wenye ukubwa wa vyumba"
+  },
+  "floorplan_biz_redraw": {
+    "en": "Floor plan: clean up and redraw (per floor)",
+    "sw": "Mchoro wa sakafu: kusafisha na kuchora upya (kwa kila ghorofa)"
+  },
+  "floorplan_biz_draw": {
+    "en": "Floor plan: drawn from the 360 scenes (per floor)",
+    "sw": "Mchoro wa sakafu: unaochorwa kutoka picha za 360 (kwa kila ghorofa)"
+  },
+  "floorplan_biz_measured": {
+    "en": "Floor plan: measured (per floor)",
+    "sw": "Mchoro wa sakafu: uliopimwa (kwa kila ghorofa)"
+  },
+  "scoping_visit": {
+    "en": "Scoping visit (credited back if you book)",
+    "sw": "Ziara ya kukagua (inarudishwa ukibook)"
+  },
+  "branch_2_5": {
+    "en": "2nd-5th branch (20% off)",
+    "sw": "Tawi la 2 hadi 5 (punguzo 20%)"
+  },
+  "branch_6_20": {
+    "en": "6th-20th branch (30% off)",
+    "sw": "Tawi la 6 hadi 20 (punguzo 30%)"
+  },
+  "branch_21": {
+    "en": "21st+ branch (40% off, framework agreement)",
+    "sw": "Tawi la 21 na zaidi (punguzo 40%, mkataba wa jumla)"
+  },
+  "founding_client": {
+    "en": "Founding client rate",
+    "sw": "Bei ya mteja wa mwanzo"
+  },
+  "care_hotel": {
+    "en": "Hotel care plan: quarterly refresh (30% off)",
+    "sw": "Mpango wa huduma ya hoteli: kupiga upya kila robo mwaka (punguzo 30%)"
+  },
+  "travel_nairobi": {
+    "en": "Travel: Nairobi, within ~15 km",
+    "sw": "Usafiri: Nairobi, ndani ya takriban km 15"
+  },
+  "travel_greater": {
+    "en": "Travel: Greater Nairobi",
+    "sw": "Usafiri: Nairobi na viunga vyake"
+  },
+  "travel_regional": {
+    "en": "Travel: 40-150 km",
+    "sw": "Usafiri: km 40-150"
+  },
+  "travel_far": {
+    "en": "Travel: 150 km+ (actual cost + accommodation + per diem)",
+    "sw": "Usafiri: km 150+ (gharama halisi + malazi + posho ya kila siku)"
+  },
+  "travel_per_diem": {
+    "en": "Per diem, far jobs",
+    "sw": "Posho ya kila siku, kazi za mbali"
+  },
+  "travel_unconfirmed": {
+    "en": "Travel: our team confirms it",
+    "sw": "Usafiri: timu yetu itathibitisha"
+  },
+  "hosting_home": {
+    "en": "Yearly hosting renewal, homes",
+    "sw": "Kuhifadhi mtandaoni kwa mwaka, nyumba"
+  },
+  "hosting_business": {
+    "en": "Yearly hosting renewal, standard business",
+    "sw": "Kuhifadhi mtandaoni kwa mwaka, biashara ya kawaida"
+  },
+  "hosting_large": {
+    "en": "Yearly hosting renewal, large business",
+    "sw": "Kuhifadhi mtandaoni kwa mwaka, biashara kubwa"
+  }
+}

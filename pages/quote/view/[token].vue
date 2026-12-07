@@ -151,7 +151,7 @@ interface PublicQuote {
   payBy?: 'online' | 'lpo'
 }
 
-const { t } = useQuoteStrings()
+const { t, dateLocale, lineLabel } = useQuoteStrings()
 const { track } = useAnalytics()
 const route = useRoute()
 const router = useRouter()
@@ -173,13 +173,13 @@ const wa = (text: string) => `https://wa.me/${whatsapp.value}?text=${encodeURICo
 // Plain dates (valid until) are read at noon so no time zone moves them;
 // timestamps (sent at) are shown on the Nairobi calendar
 const longDate = (iso: string) =>
-  new Date(iso.length === 10 ? `${iso}T12:00:00Z` : iso).toLocaleDateString('en-KE', { day: 'numeric', month: 'long', year: 'numeric', timeZone: 'Africa/Nairobi' })
+  new Date(iso.length === 10 ? `${iso}T12:00:00Z` : iso).toLocaleDateString(dateLocale(), { day: 'numeric', month: 'long', year: 'numeric', timeZone: 'Africa/Nairobi' })
 
 const tier = ref(quote.value?.options?.find(o => o.recommended)?.tier ?? quote.value?.options?.[0]?.tier ?? 'standard')
 const itemTitles = computed(() => quote.value?.items?.length ? Object.fromEntries(quote.value.items.map(i => [i.item, i.title])) : undefined)
 const optionViews = computed<QuoteOptionView[]>(() => (quote.value?.options ?? []).map(o => ({
   tier: o.tier, total: o.total, deposit: o.deposit,
-  lines: o.lines.map(l => ({ kind: l.kind, label: l.qty > 1 ? `${l.label} × ${l.qty}` : l.label, amount: l.amount, item: l.item ?? null })),
+  lines: o.lines.map(l => ({ kind: l.kind, label: l.qty > 1 ? `${lineLabel(l)} × ${l.qty}` : lineLabel(l), amount: l.amount, item: l.item ?? null })),
 })))
 const tierNotes = computed(() => Object.fromEntries((quote.value?.options ?? []).map(o => [o.tier, o.recommended ? t('view.recommended') : t(`tiers.${o.tier}Note`)])))
 const picked = computed(() => quote.value?.options?.find(o => o.tier === tier.value))

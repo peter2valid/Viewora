@@ -23,6 +23,7 @@
     "email": "Email (optional)",
     "consent": "Viewora can send me my quote and follow-ups on WhatsApp and email. I can stop them any time.",
     "consentNote": "Without this tick we only show your price here, and won't message you.",
+    "consentInEnglish": "The consent wording is in English for now.",
     "honeypot": "Leave this empty"
   },
   "tiers": {
@@ -424,5 +425,10 @@
     "lpoTitle": "Paying by LPO or bank transfer",
     "lpo": "We agreed to confirm this order by LPO or bank transfer, so there's nothing to pay online. Send your LPO on WhatsApp or email and we'll book your shoot date.",
     "lpoAsk": "Hi Viewora, here is our LPO for quote {ref}."
+  },
+  "lang": {
+    "label": "Language",
+    "en": "English",
+    "sw": "Kiswahili"
   }
 }

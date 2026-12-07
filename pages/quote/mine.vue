@@ -71,7 +71,7 @@ interface MyQuote {
   industry: string | null; items: Array<{ item: number; title: string }>
 }
 
-const { t } = useQuoteStrings()
+const { t, dateLocale } = useQuoteStrings()
 const { apiFetch } = useApiFetch()
 const analytics = useAnalytics()
 const track = (event: string, props: Record<string, unknown> = {}) => analytics.track(event, props)
@@ -86,7 +86,7 @@ const errors = reactive<Record<string, string>>({})
 
 const money = (n: number, c: 'KES' | 'USD') => formatMoney(n, c)
 const longDate = (iso: string) => new Date(iso.length === 10 ? `${iso}T12:00:00+03:00` : iso)
-  .toLocaleDateString('en-KE', { day: 'numeric', month: 'long', year: 'numeric', timeZone: 'Africa/Nairobi' })
+  .toLocaleDateString(dateLocale(), { day: 'numeric', month: 'long', year: 'numeric', timeZone: 'Africa/Nairobi' })
 // One property: its industry. Several: how many.
 const nameOf = (q: MyQuote) => q.items.length > 1
   ? t('mine.several', { count: q.items.length })

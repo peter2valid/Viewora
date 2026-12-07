@@ -19,7 +19,7 @@
           <!-- Several properties: each one's lines under its own name -->
           <li v-if="titles && l.item && l.item !== shown(o)[i - 1]?.item" class="option__item">{{ l.item }}. {{ titles[l.item] ?? '' }}</li>
           <li>
-            <span>{{ l.label }}</span>
+            <span>{{ lineLabel(l) }}</span>
             <span class="q-num">{{ l.tbc ? t('result.tbc') : l.amount === 0 ? t('result.free') : money(l.amount) }}</span>
           </li>
         </template>
@@ -48,7 +48,7 @@ const props = withDefaults(defineProps<{
   hideDeposit?: boolean             // paying by LPO or bank transfer: no deposit line
 }>(), { currency: 'KES', label: 'Pick an option', depositBp: 5000 })
 const emit = defineEmits<{ 'update:modelValue': [tier: string] }>()
-const { t } = useQuoteStrings()
+const { t, lineLabel } = useQuoteStrings()
 const money = (n: number) => formatMoney(n, props.currency)
 const shown = (o: QuoteOptionView) => o.lines.filter(x => x.amount !== 0 || x.kind === 'travel')
 </script>

@@ -87,7 +87,8 @@ defineEmits<{ select: [] }>()
 .q-tile--compact .q-tile__icon, .q-tile--small .q-tile__icon { width: 36px; height: 36px; }
 .q-tile--compact .q-tile__icon { width: 28px; height: 28px; }
 .q-tile--compact .q-tile__title { font-size: var(--q-text-sm); line-height: 1.2; }
-.q-tile--compact .q-tile__sub { font-size: var(--q-text-xs); line-height: 1.3; white-space: nowrap; }
+/* May wrap: "Kuanzia KES 15,000" is longer than "From KES 15,000"; the amount itself never splits */
+.q-tile--compact .q-tile__sub { font-size: var(--q-text-xs); line-height: 1.3; }
 .q-tile--compact .q-tile__mark, .q-tile--small .q-tile__mark { display: none; }
 /* Small: one line, still a 48 px target */
 .q-tile--small { min-height: var(--q-tap); padding: 6px 10px; gap: 10px; }
