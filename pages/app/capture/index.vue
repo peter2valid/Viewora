@@ -39,7 +39,7 @@
           <p class="text-sm text-dim mt-1">Pick what we're shooting and answer a few short questions. We use the details on your account, and you see the price before you book.</p>
         </div>
         <div class="order-card__actions">
-          <NuxtLink to="/quote?from=app" class="btn btn-primary order-card__btn">Order a capture</NuxtLink>
+          <NuxtLink to="/quote?from=app&src=app-capture" class="btn btn-primary order-card__btn">Order a capture</NuxtLink>
           <NuxtLink to="/quote/mine" class="order-card__mine">See my quotes</NuxtLink>
         </div>
       </section>
