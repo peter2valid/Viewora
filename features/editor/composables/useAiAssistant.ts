@@ -40,6 +40,21 @@ export type PanoramaQualityState = {
   status: 'idle' | 'working' | 'done' | 'error'
   look?: PanoramaQualityLook
   message?: string
+  progress?: number
+  beforeUrl?: string | null
+  previewUrl?: string
+  total?: number
+  completed?: number
+  failed?: number
+}
+
+type PanoramaQualityJob = { sceneId: string; variant: string; look: PanoramaQualityLook; alreadyRunning?: boolean }
+type PanoramaQualityApiStatus = PanoramaQualityJob & {
+  stage: 'queued' | 'analysing' | 'enhancing' | 'preview' | 'uploading' | 'ready' | 'failed'
+  progress: number
+  beforeUrl?: string | null
+  previewUrl?: string
+  message?: string
 }
 
 export type AiApplyCallbacks = {
@@ -123,8 +138,13 @@ export function useAiAssistant(spaceId: string) {
 
   function setScope(next: AiScope) {
     scope.value = next
-    quality.status = 'idle'
-    quality.message = undefined
+    if (quality.status !== 'working') {
+      quality.status = 'idle'
+      quality.message = undefined
+      quality.progress = undefined
+      quality.beforeUrl = undefined
+      quality.previewUrl = undefined
+    }
     if (next === 'region' && !region.value) startDrawing()
     if (next !== 'region') isDrawing.value = false
   }
@@ -274,21 +294,97 @@ export function useAiAssistant(spaceId: string) {
     quality.status = 'working'
     quality.look = look
     quality.message = scope.value === 'tour' ? 'Adding every scene to the finish queue…' : 'Rebuilding this panorama…'
+    quality.progress = 0
+    quality.beforeUrl = undefined
+    quality.previewUrl = undefined
+    quality.total = undefined
+    quality.completed = 0
+    quality.failed = 0
     try {
       if (scope.value === 'tour') {
-        const res = await apiFetch(`/spaces/${spaceId}/ai/quality`, { method: 'POST', body: { look } }) as { queued: number }
-        quality.status = 'done'
-        quality.message = `${res.queued} scene${res.queued === 1 ? '' : 's'} queued. They will update one by one.`
-        $posthog?.capture('panorama_quality_requested', { scope: 'tour', look, scene_count: res.queued })
-        return true
+        const res = await apiFetch(`/spaces/${spaceId}/ai/quality`, { method: 'POST', body: { look } }) as {
+          queued: number; skipped: number; failedToQueue: number; jobs: PanoramaQualityJob[]
+        }
+        quality.total = res.jobs.length + res.failedToQueue
+        quality.failed = res.failedToQueue
+        $posthog?.capture('panorama_quality_requested', { scope: 'tour', look, scene_count: res.jobs.length })
+
+        // A 60-scene tour can legitimately sit in a single-worker queue for
+        // well over half an hour. Reopening and clicking the finish again also
+        // reattaches to the existing guarded jobs instead of duplicating them.
+        const deadline = Date.now() + 4 * 60 * 60_000
+        let statusErrors = 0
+        while (Date.now() < deadline) {
+          let batch: { statuses: PanoramaQualityApiStatus[] }
+          try {
+            batch = await apiFetch(`/spaces/${spaceId}/ai/quality/status`, {
+              method: 'POST',
+              body: { jobs: res.jobs.map(({ sceneId, variant }) => ({ sceneId, variant })) },
+            }) as { statuses: PanoramaQualityApiStatus[] }
+            statusErrors = 0
+          } catch (err) {
+            if (++statusErrors >= 3) throw err
+            await new Promise(resolve => setTimeout(resolve, 3000))
+            continue
+          }
+          const complete = batch.statuses.filter(status => status.stage === 'ready')
+          const failed = res.failedToQueue + batch.statuses.filter(status => status.stage === 'failed').length
+          quality.completed = complete.length
+          quality.failed = failed
+          quality.progress = Math.round(batch.statuses.reduce((sum, status) => sum + status.progress, 0) / Math.max(1, res.jobs.length))
+          quality.message = `${complete.length} of ${quality.total} scenes ready${failed ? ` · ${failed} failed` : ''}`
+          if (complete.length + failed >= quality.total) {
+            if (complete.length) await waitForScene(complete[0].sceneId, complete[0].variant)
+            quality.status = failed ? 'error' : 'done'
+            quality.progress = failed ? quality.progress : 100
+            quality.message = failed
+              ? `${complete.length} scenes finished; ${failed} could not be enhanced. The originals stayed live.`
+              : `All ${complete.length} scenes are enhanced and live.`
+            return failed === 0
+          }
+          await new Promise(resolve => setTimeout(resolve, 3000))
+        }
+        quality.status = 'error'
+        quality.message = 'The tour is still processing. You can close this panel and check again later.'
+        return false
       }
 
-      const res = await apiFetch(`/scenes/${sceneId}/ai/quality`, { method: 'POST', body: { look } }) as { variant: string }
-      const ok = await waitForScene(sceneId!, res.variant)
-      quality.status = ok ? 'done' : 'error'
-      quality.message = ok ? 'The finished panorama is live.' : 'This is taking longer than expected. It will finish in the background.'
-      $posthog?.capture('panorama_quality_requested', { scope: 'scene', look, completed_in_editor: ok })
-      return ok
+      const job = await apiFetch(`/scenes/${sceneId}/ai/quality`, { method: 'POST', body: { look } }) as PanoramaQualityJob
+      const deadline = Date.now() + 20 * 60_000
+      let statusErrors = 0
+      while (Date.now() < deadline) {
+        let status: PanoramaQualityApiStatus
+        try {
+          status = await apiFetch(`/scenes/${sceneId}/ai/quality/${job.variant}`) as PanoramaQualityApiStatus
+          statusErrors = 0
+        } catch (err) {
+          if (++statusErrors >= 3) throw err
+          await new Promise(resolve => setTimeout(resolve, 2500))
+          continue
+        }
+        quality.look = status.look
+        quality.progress = status.progress
+        quality.message = status.message
+        quality.beforeUrl = status.beforeUrl
+        quality.previewUrl = status.previewUrl
+        if (status.stage === 'failed') {
+          quality.status = 'error'
+          quality.message = status.message || 'Enhancement failed. Your original panorama is still live.'
+          return false
+        }
+        if (status.stage === 'ready') {
+          const ok = await waitForScene(sceneId!, job.variant)
+          quality.status = ok ? 'done' : 'error'
+          quality.progress = ok ? 100 : quality.progress
+          quality.message = ok ? 'The enhanced panorama is live.' : 'The files are ready, but the editor could not refresh this scene.'
+          $posthog?.capture('panorama_quality_requested', { scope: 'scene', look: job.look, completed_in_editor: ok })
+          return ok
+        }
+        await new Promise(resolve => setTimeout(resolve, 2500))
+      }
+      quality.status = 'error'
+      quality.message = 'This is taking longer than expected. Your original panorama is still live.'
+      return false
     } catch (err: any) {
       quality.status = 'error'
       quality.message = errMessage(err, 'Could not finish the panorama right now.')

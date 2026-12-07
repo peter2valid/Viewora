@@ -70,9 +70,44 @@
               <span>{{ opt.detail }}</span>
             </button>
           </div>
+          <div v-if="quality.previewUrl" class="ai-quality__preview">
+            <img
+              :src="qualityShowBefore && quality.beforeUrl ? quality.beforeUrl : quality.previewUrl"
+              :alt="qualityShowBefore ? 'Panorama before enhancement' : 'Enhanced panorama preview'"
+              class="ai-quality__preview-img"
+            />
+            <button
+              v-if="quality.beforeUrl"
+              class="ai-compare__toggle"
+              @pointerdown="qualityShowBefore = true"
+              @pointerup="qualityShowBefore = false"
+              @pointercancel="qualityShowBefore = false"
+              @pointerleave="qualityShowBefore = false"
+            >
+              Hold to see before
+            </button>
+          </div>
+          <div
+            v-if="quality.status === 'working'"
+            class="ai-quality__progress"
+            role="progressbar"
+            aria-label="Panorama enhancement progress"
+            aria-valuemin="0"
+            aria-valuemax="100"
+            :aria-valuenow="quality.progress ?? 0"
+          >
+            <span :style="{ width: `${quality.progress ?? 0}%` }" />
+          </div>
           <p v-if="quality.status !== 'idle'" class="ai-status" :class="{ 'ai-status--ok': quality.status === 'done', 'ai-error': quality.status === 'error' }">
             <span v-if="quality.status === 'working'" class="ai-spinner" />{{ quality.message }}
           </p>
+          <button
+            v-if="quality.status === 'error' && quality.look"
+            class="ai-quality__retry"
+            @click="requestQuality(quality.look)"
+          >
+            Try this finish again
+          </button>
         </section>
 
         <div v-if="!messages.length" class="ai-empty">
@@ -216,6 +251,7 @@ const {
 } = props.ai
 
 const showBefore = reactive<Record<string, boolean>>({})
+const qualityShowBefore = ref(false)
 const bodyEl = ref<HTMLElement | null>(null)
 
 const scopeOptions: Array<{ value: AiScope; label: string }> = [
@@ -345,6 +381,13 @@ onBeforeUnmount(clearQualityConfirmation)
 .ai-quality__btn strong, .ai-quality__btn span { display: block; }
 .ai-quality__btn strong { font-size: 11px; line-height: 1.25; }
 .ai-quality__btn span { margin-top: 2px; font-size: 9.5px; line-height: 1.2; color: rgba(255,255,255,0.48); }
+.ai-quality__preview { position: relative; margin-top: 9px; overflow: hidden; border-radius: 10px; background: #111827; }
+.ai-quality__preview-img { display: block; width: 100%; aspect-ratio: 2 / 1; object-fit: cover; }
+.ai-quality__progress { height: 5px; margin-top: 9px; overflow: hidden; border-radius: 999px; background: rgba(255,255,255,0.1); }
+.ai-quality__progress span { display: block; height: 100%; border-radius: inherit; background: #60a5fa; transition: width 160ms ease; }
+.ai-quality__retry { min-height: 32px; margin-top: 6px; padding: 0 10px; border-radius: 8px; color: #bfdbfe; background: rgba(59,130,246,0.14); font-size: 11px; font-weight: 800; }
+.ai-quality__retry:hover { background: rgba(59,130,246,0.22); }
+.ai-quality__retry:focus-visible { outline: 2px solid #93c5fd; outline-offset: 2px; }
 .ai-chips { display: flex; flex-wrap: wrap; gap: 6px; }
 .ai-chip {
   padding: 6px 10px; border-radius: 999px; font-size: 11.5px; text-align: left;
@@ -422,5 +465,6 @@ onBeforeUnmount(clearQualityConfirmation)
 
 @media (prefers-reduced-motion: reduce) {
   .ai-msg--typing span, .ai-spinner { animation: none; }
+  .ai-quality__progress span { transition: none; }
 }
 </style>

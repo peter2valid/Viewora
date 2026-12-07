@@ -1627,7 +1627,7 @@ async function handleAiQuality(look: PanoramaQualityLook) {
   )
   if (!applied) return
   showToast(aiAssistant.scope.value === 'tour'
-    ? 'Panorama finish queued for the whole tour'
+    ? 'Panorama finish applied to the whole tour'
     : 'Panorama finish applied')
 }
 
