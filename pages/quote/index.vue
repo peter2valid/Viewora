@@ -14,7 +14,7 @@
 
     <template v-else>
       <p v-if="notice" class="qf__notice" role="status">{{ notice }}</p>
-      <p v-else-if="entryNote && step === 1" class="qf__notice" :class="{ 'qf__notice--hello': !entryProblem }" role="status">{{ entryNote }}</p>
+      <p v-else-if="entryNote && step === 1 && active === 0" class="qf__notice" :class="{ 'qf__notice--hello': !entryProblem }" role="status">{{ entryNote }}</p>
       <p v-else-if="accountNote && step === 3" class="qf__notice qf__notice--hello" role="status">
         {{ accountNote }} <button type="button" class="qf__link" @click="goTo(2)">{{ t('account.change') }}</button>
       </p>
@@ -22,7 +22,7 @@
       <!-- ── Steps 1 to 5 ─────────────────────────────────────── -->
       <form v-if="step < RESULT" class="qf__form" novalidate @submit.prevent="next">
         <!-- From step 2 the heading is the step name, so the bar doesn't repeat it -->
-        <QuoteProgress :step="ORDER.indexOf(step) + 1" :total="STEPS.length" :label="step === 1 ? t('steps.industry') : undefined" />
+        <QuoteProgress :step="ORDER.indexOf(step) + 1" :total="STEPS.length" :label="progressLabel" />
         <h1 ref="heading" class="q-h1 qf__title" tabindex="-1">{{ stepTitle }}</h1>
 
         <!-- 1 Industry -->
@@ -50,7 +50,29 @@
 
         <!-- 2 Contact -->
         <template v-else-if="step === 2">
-          <fieldset class="qf__group" data-q="clientType">
+          <!-- Organisations: their role, an optional title and the organisation's name -->
+          <fieldset v-if="isOrg" class="qf__group" data-q="clientType">
+            <legend class="q-h2">{{ t('org.roleQuestion') }}</legend>
+            <div role="radiogroup" :aria-label="t('org.roleQuestion')" class="qf__tiles qf__tiles--2" @keydown="onRadioArrows($event, ROLE_CHOICES.length, i => pickRole(ROLE_CHOICES[i], false))">
+              <QuoteTile
+                v-for="(r, i) in ROLE_CHOICES" :key="r" size="small"
+                :icon="ROLE_ICONS[r]" :title="t(`org.roles.${r}`)"
+                :selected="roleSelected(r)"
+                :focusable="form.orgRole || form.clientType === 'marketer' ? roleSelected(r) : i === 0"
+                @select="pickRole(r, true)"
+              />
+            </div>
+            <p v-if="errors.clientType" class="qf__error" role="alert">{{ errors.clientType }}</p>
+          </fieldset>
+          <QuoteField
+            v-if="isOrg && form.orgRole === 'other'" id="q-org-title" v-model="form.orgTitle" icon="user"
+            :label="t('org.title')" :help="t('org.titleHelp')" :error="errors.orgTitle" data-q="orgTitle" autocomplete="organization-title"
+          />
+          <QuoteField
+            v-if="isOrg" id="q-org" v-model="form.organisation" icon="building"
+            :label="t('org.name')" :help="t('org.nameHelp')" data-q="organisation" autocomplete="organization"
+          />
+          <fieldset v-if="!isOrg" class="qf__group" data-q="clientType">
             <legend class="q-h2">{{ t('clientQuestion') }}</legend>
             <div role="radiogroup" :aria-label="t('clientQuestion')" class="qf__tiles qf__tiles--2" @keydown="onRadioArrows($event, clientTypes.length, i => pickClientType(clientTypes[i], false))">
               <QuoteTile
@@ -85,7 +107,7 @@
         <!-- 3 Details: the industry module's own questions -->
         <template v-else-if="step === 3 && module">
           <p v-if="module.resultMode === 'custom'" class="q-small">{{ t('otherNote') }}</p>
-          <template v-for="q in visibleQuestions" :key="q.id">
+          <template v-for="q in shownQuestions" :key="q.id">
             <fieldset v-if="q.type === 'choice' || q.type === 'boolean'" class="qf__group" :data-q="q.id">
               <legend class="q-h2">{{ questionLabel(q) }}</legend>
               <p v-if="q.help" class="q-small">{{ q.help }}</p>
@@ -124,6 +146,29 @@
               :on="!!form.addons[a.key]" @toggle="toggleAddon(a.key)"
             />
           </div>
+
+          <!-- Several properties in one quote: what's in it so far, and add another -->
+          <section class="qf__props" :aria-label="t('items.listTitle')">
+            <template v-if="extras.length">
+              <h2 class="q-h2">{{ t('items.listTitle') }}</h2>
+              <ol class="qf__prop-list">
+                <li v-for="p in propertyRows" :key="p.n" class="qf__prop" :class="{ 'qf__prop--now': p.n - 1 === active }">
+                  <span class="qf__prop-n q-num" aria-hidden="true">{{ p.n }}</span>
+                  <span class="qf__prop-name">{{ p.title }}</span>
+                  <span class="qf__prop-actions">
+                    <button v-if="p.n - 1 !== active" type="button" class="qf__link" :aria-label="t('items.changeLabel', { n: p.n })" :disabled="saving" @click="editProperty(p.n - 1)">{{ t('items.change') }}</button>
+                    <button v-if="p.n > 1" type="button" class="qf__link" :aria-label="t('items.removeLabel', { n: p.n })" :disabled="saving" @click="removeProperty(p.n - 1)">{{ t('items.remove') }}</button>
+                  </span>
+                </li>
+              </ol>
+            </template>
+            <p v-if="propsNote" class="q-small" role="status">{{ propsNote }}</p>
+            <template v-if="totalProps < MAX_PROPERTIES">
+              <QuoteButton variant="secondary" icon="plus" :disabled="saving" @click="addProperty">{{ t('items.add') }}</QuoteButton>
+              <p v-if="!extras.length" class="q-small qf__hint">{{ t('items.addHelp', { max: MAX_PROPERTIES }) }}</p>
+            </template>
+            <p v-else class="q-small qf__hint">{{ t('items.full', { max: MAX_PROPERTIES }) }}</p>
+          </section>
         </template>
 
         <!-- 5 Where and when -->
@@ -135,7 +180,16 @@
               <UiIcon name="check" :size="16" aria-hidden="true" /> {{ form.accuracy ? t('where.located', { metres: form.accuracy }) : t('where.locatedPlain') }}
             </p>
           </div>
-          <QuoteField id="q-town" v-model="form.town" icon="map-pin" :label="t('where.type')" autocomplete="address-level2" :error="errors.where" />
+          <QuoteField id="q-town" v-model="form.town" icon="map-pin" :label="extras.length ? t('items.whereEach', { n: 1 }) : t('where.type')" autocomplete="address-level2" :error="errors.where" />
+          <fieldset v-for="(x, i) in extras" :key="`where-${i}`" class="qf__group" :data-q="`where${i}`">
+            <legend class="q-h2">{{ t('items.whereEach', { n: i + 2 }) }}</legend>
+            <p class="q-small">{{ propertyRows[i + 1]?.title }}</p>
+            <div role="radiogroup" :aria-label="t('items.whereEach', { n: i + 2 })" class="qf__tiles qf__tiles--two" @keydown="onRadioArrows($event, 2, k => (x.same = k === 0))">
+              <QuoteTile size="small" :title="t('items.same', { prev: i + 1 })" :selected="x.same" :focusable="x.same" @select="x.same = true" />
+              <QuoteTile size="small" :title="t('items.elsewhere')" :selected="!x.same" :focusable="!x.same" @select="x.same = false" />
+            </div>
+            <QuoteField v-if="!x.same" :id="`q-where${i}`" v-model="x.town" icon="map-pin" :label="t('items.town')" autocomplete="off" :error="errors[`where${i}`]" />
+          </fieldset>
           <fieldset class="qf__group" data-q="timing">
             <legend class="q-h2">{{ t('where.when') }}</legend>
             <div role="radiogroup" :aria-label="t('where.when')" class="qf__tiles qf__tiles--when" @keydown="onRadioArrows($event, TIMINGS.length, i => (form.timing = TIMINGS[i]))">
@@ -171,15 +225,15 @@
         </a>
 
         <!-- Actions, pinned to the bottom; on extras with the running total -->
-        <!-- Step 1 has no Next: tapping an industry moves on -->
-        <div v-if="step > 1" class="qf__actions">
+        <!-- Step 1 has no Next: tapping an industry moves on. For another property it has Back. -->
+        <div v-if="step > 1 || active > 0" class="qf__actions">
           <div v-if="step === 4" class="qf__running" aria-live="polite">
-            <span class="q-small">{{ module?.resultMode === 'custom' ? t('result.customRunning') : t('result.beforeTravel') }}</span>
-            <span v-if="module?.resultMode !== 'custom'" class="qf__running-total q-num">{{ preview === null ? '…' : money(preview) }}</span>
+            <span class="q-small">{{ runningLabel }}</span>
+            <span v-if="!allByHand" class="qf__running-total q-num">{{ preview === null ? '…' : money(preview) }}</span>
           </div>
           <div class="qf__buttons">
-            <QuoteButton v-if="step > 1" variant="secondary" icon="arrow-left" :disabled="saving" @click="back">{{ t('actions.back') }}</QuoteButton>
-            <QuoteButton type="submit" :loading="saving" class="qf__next">{{ step === 5 ? t('actions.seePrice') : t('actions.next') }}</QuoteButton>
+            <QuoteButton v-if="step > 1 || active > 0" variant="secondary" icon="arrow-left" :disabled="saving" @click="back">{{ t('actions.back') }}</QuoteButton>
+            <QuoteButton v-if="step > 1" type="submit" :loading="saving" class="qf__next">{{ step === 5 ? t('actions.seePrice') : t('actions.next') }}</QuoteButton>
           </div>
         </div>
 
@@ -191,7 +245,7 @@
 
         <template v-if="result.mode === 'custom'">
           <p class="q-body">{{ t('result.custom') }}</p>
-          <QuoteAnswers class="qf__narrow" :answers="echo" @edit="goTo" />
+          <QuoteAnswers class="qf__narrow" :answers="echo" @edit="onEdit" />
           <div class="qf__narrow qf__stack">
             <QuoteButton block icon="brand-whatsapp" :href="helpLink">{{ t('actions.chatWhatsapp') }}</QuoteButton>
             <QuoteButton block variant="quiet" icon="refresh" @click="startOver">{{ t('actions.startOver') }}</QuoteButton>
@@ -200,7 +254,7 @@
 
         <template v-else>
           <p v-if="result.mode === 'range'" class="q-body">{{ t('result.estimate') }}</p>
-          <QuoteOptions v-model="tier" :options="result.options" :currency="result.currency" :deposit-bp="config.settings.depositBp" />
+          <QuoteOptions v-model="tier" :options="result.options" :currency="result.currency" :deposit-bp="config.settings.depositBp" :titles="resultTitles" />
           <!-- The one action, kept within thumb reach on phones -->
           <div class="qf__book">
             <p v-if="pickedOption" class="qf__book-summary q-num">
@@ -215,7 +269,7 @@
             <p>{{ t('result.validity', { days: config.settings.quoteValidityDays }) }} {{ result.vat.charged ? t('result.vatIncluded', { rate: result.vat.rateBp / 100 }) : t('result.vatExcluded') }}</p>
             <p>{{ t('result.included') }}</p>
           </div>
-          <QuoteAnswers class="qf__narrow" :answers="echo" @edit="goTo" />
+          <QuoteAnswers class="qf__narrow" :answers="echo" @edit="onEdit" />
           <QuoteButton class="qf__again" variant="quiet" icon="refresh" @click="startOver">{{ t('actions.startOver') }}</QuoteButton>
         </template>
       </section>
@@ -228,6 +282,7 @@ import { normalisePhoneHint } from '~/features/quote/phoneHint'
 import { onRadioArrows } from '~/features/quote/keyboard'
 import {
   ADDON_ICONS, CLIENT_TYPE_ICONS, CLIENT_TYPES_BY_INDUSTRY, DEFAULT_CLIENT_TYPES, INDUSTRY_GROUPS, INDUSTRY_ICONS, PLANNED_INDUSTRIES, QUESTION_ICONS, STEPS,
+  ORG_INDUSTRIES, ROLE_CLIENT_TYPE, ROLE_ICONS, type OrgRole,
 } from '~/features/quote/presentation'
 import type { QuoteOptionView } from '~/components/quote/QuoteOptions.vue'
 import type { IconName } from '~/types/icon'
@@ -254,10 +309,13 @@ interface QConfig {
   settings: { depositBp: number; vat: { enabled: boolean; rateBp: number }; includedHostingMonths: number; quoteValidityDays: number }
   consent: { id: string; body: string } | null
   modules: QModule[]
+  // Tiles that narrow a module to some of its places (hospitals, schools...); absent on older APIs
+  sectors?: Array<{ key: string; module: string; question: string; values: string[]; from: number | null }>
 }
 interface QResult {
   mode: 'instant' | 'range' | 'custom'; currency: 'KES' | 'USD'; vat: { charged: boolean; rateBp: number }
   travelConfirmed: boolean; options: QuoteOptionView[]
+  items?: Array<{ item: number; moduleKey: string; mode: string; total: number | null; totalHigh: number | null }>
 }
 
 const { t } = useQuoteStrings()
@@ -318,6 +376,7 @@ const form = reactive({
   industryHint: '',
   moduleKey: '',
   clientType: '' as '' | typeof CLIENT_TYPES[number],
+  orgRole: '' as '' | OrgRole, orgTitle: '', organisation: '',
   firstName: '', whatsapp: '', email: '', consent: false, website: '',
   details: {} as Record<string, string>,
   addons: {} as Record<string, number>,
@@ -326,6 +385,19 @@ const form = reactive({
   currency: 'KES' as typeof CURRENCIES[number],
   note: '',
 })
+
+// ── Several properties in one quote ─────────────────────────────────────
+// The step screens always show one property: the one in `form`. The first
+// property is the request itself; the others are `extras`. Opening another
+// property puts what's on screen back in its slot and loads that one.
+interface Slot { industry: string; industryHint: string; moduleKey: string; details: Record<string, string>; addons: Record<string, number> }
+interface Extra extends Slot { same: boolean; town: string; fresh: boolean }
+const MAX_PROPERTIES = 10
+const extras = ref<Extra[]>([])
+const active = ref(0)                 // 0 = the first property, n = extras[n - 1]
+const firstSlot = ref<Slot | null>(null)   // the first property while another is open
+const propsNote = ref('')
+const totalProps = computed(() => extras.value.length + 1)
 
 // Where the visitor came from: ?src= or utm_*, a /q/:code link (?e=), a partner (?p=)
 const entry = (() => {
@@ -397,8 +469,13 @@ async function afterStart(): Promise<number> {
 }
 
 interface IndustryTile { key: string; moduleKey: string; hint?: string; from: number | null }
+const sectorFor = (key: string) => config.value?.sectors?.find(x => x.key === key)
 function tileFor(key: string): IndustryTile | null {
   const mods = config.value?.modules ?? []
+  // A tile that narrows a module (hospitals -> institutions); the module's own tile then steps aside
+  const sector = sectorFor(key)
+  if (sector) return mods.some(x => x.key === sector.module) ? { key, moduleKey: sector.module, hint: key, from: sector.from } : null
+  if (config.value?.sectors?.some(x => x.module === key)) return null
   const m = mods.find(x => x.key === key)
   if (m) return { key, moduleKey: key, from: m.from }
   if (PLANNED_INDUSTRIES.includes(key) && mods.some(x => x.key === 'other')) return { key, moduleKey: 'other', hint: key, from: null }
@@ -435,14 +512,30 @@ function questionHelp(q: QQuestion) {
 }
 
 // Mirrors the engine's isVisible: client-type questions and showIf conditions
-const visibleQuestions = computed(() => (module.value?.questions ?? []).filter(q =>
+const visibleFor = (m: QModule | undefined, details: Record<string, string>) => (m?.questions ?? []).filter(q =>
   (!q.clientTypes || (!!form.clientType && q.clientTypes.includes(form.clientType)))
-  && (!q.showIf || q.showIf.in.includes(form.details[q.showIf.question] ?? '')),
-))
+  && (!q.showIf || q.showIf.in.includes(details[q.showIf.question] ?? '')),
+)
+const visibleQuestions = computed(() => visibleFor(module.value, form.details))
 
+// The tile picked may narrow the module's first question to its own places
+const sector = computed(() => sectorFor(form.industryHint))
 const choicesFor = (q: QQuestion): QOption[] => q.type === 'boolean'
   ? [{ value: 'true', label: t('details.yes'), price: null }, { value: 'false', label: t('details.no'), price: null }]
-  : q.options ?? []
+  : sector.value?.question === q.id ? (q.options ?? []).filter(o => sector.value!.values.includes(o.value)) : q.options ?? []
+// A question the tile already answered (Schools: it's a school) is not asked again
+const shownQuestions = computed(() => visibleQuestions.value.filter(q => !(sector.value?.question === q.id && sector.value.values.length === 1)))
+
+// "Who are you?" for organisations: roles, with marketing agencies still their own kind
+const isOrg = computed(() => ORG_INDUSTRIES.includes(form.industry))
+const ROLE_CHOICES = ['facilities', 'procurement', 'comms', 'leadership', 'marketer', 'other'] as const
+type RoleChoice = typeof ROLE_CHOICES[number]
+const roleSelected = (r: RoleChoice) => (r === 'marketer' ? form.clientType === 'marketer' && !form.orgRole : form.orgRole === r)
+function pickRole(r: RoleChoice, scroll: boolean) {
+  if (r === 'marketer') { form.orgRole = ''; form.clientType = 'marketer' }
+  else { form.orgRole = r; form.clientType = ROLE_CLIENT_TYPE[r] }
+  if (scroll) afterAnswer('clientType')
+}
 
 // Short answers sit three across, the rest two across, so a phone shows them all
 function gridFor(q: QQuestion) {
@@ -450,8 +543,13 @@ function gridFor(q: QQuestion) {
   return choices.length === 3 && choices.every(o => o.label.length <= 12) ? 'qf__tiles--3' : 'qf__tiles--2'
 }
 
+const progressLabel = computed(() => {
+  if (extras.value.length && [1, 3, 4].includes(step.value)) return t('items.propertyOf', { n: active.value + 1, total: totalProps.value })
+  return step.value === 1 ? t('steps.industry') : undefined
+})
+
 const stepTitle = computed(() => ({
-  1: t('industryQuestion'), 2: t('steps.contact'), 3: t('steps.details'), 4: t('extras.title'), 5: t('steps.where'),
+  1: active.value ? t('items.industryTitle', { n: active.value + 1 }) : t('industryQuestion'), 2: t('steps.contact'), 3: t('steps.details'), 4: t('extras.title'), 5: t('steps.where'),
 } as Record<number, string>)[step.value])
 
 const resultTitle = computed(() => {
@@ -464,6 +562,10 @@ const resultTitle = computed(() => {
 const wa = (text: string) => `https://wa.me/${runtime.quoteWhatsapp}?text=${encodeURIComponent(text)}`
 const helpLink = computed(() => wa(t('whatsappHelp', { step: step.value < RESULT ? t(`steps.${STEPS[step.value - 1]}`) : t('result.titleNoName') })))
 const pickedOption = computed(() => result.value?.options.find(o => o.tier === tier.value))
+// Several properties: their names over their lines on the result
+const resultTitles = computed(() => result.value?.items?.length
+  ? Object.fromEntries(propertyRows.value.map(r => [r.n, r.title]))
+  : undefined)
 // An estimate is a range: say both ends, never just the low one
 const pickedAmount = computed(() => {
   const o = pickedOption.value
@@ -484,7 +586,12 @@ const echo = computed(() => {
   if (!module.value) return rows
   rows.push({
     step: 'industry', icon: INDUSTRY_ICONS[form.industry] ?? 'dots-circle-horizontal', label: t('industryQuestion'),
-    value: [t(`industries.${form.industry || module.value.key}`), form.clientType ? clientLabel(form.clientType) : ''].filter(Boolean).join(' · '),
+    value: [
+      t(`industries.${form.industry || module.value.key}`),
+      form.orgRole ? (form.orgRole === 'other' && form.orgTitle.trim() ? form.orgTitle.trim() : t(`org.roles.${form.orgRole}`))
+        : form.clientType ? (isOrg.value && form.clientType === 'marketer' ? t('org.roles.marketer') : clientLabel(form.clientType)) : '',
+      form.organisation.trim(),
+    ].filter(Boolean).join(' · '),
   })
   for (const q of visibleQuestions.value) {
     const v = form.details[q.id]
@@ -493,6 +600,14 @@ const echo = computed(() => {
   }
   const picked = module.value.addons.filter(a => form.addons[a.key]).map(a => a.label)
   rows.push({ step: 'extras', icon: 'plus', label: t('echo.extras'), value: picked.length ? picked.join(', ') : t('details.none') })
+  // Properties after the first: one line each, "Change" opens that property
+  extras.value.forEach((x, i) => {
+    const extrasPicked = config.value?.modules.find(m => m.key === x.moduleKey)?.addons.filter(a => x.addons[a.key]).map(a => a.label) ?? []
+    rows.push({
+      step: `item:${i + 2}`, icon: INDUSTRY_ICONS[x.industry || x.moduleKey] ?? 'building', label: t('items.echo', { n: i + 2 }),
+      value: [slotTitle(x), ...extrasPicked, x.same ? t('items.same', { prev: i + 1 }) : x.town.trim()].filter(Boolean).join(' · '),
+    })
+  })
   rows.push({
     step: 'where', icon: 'map-pin', label: t('steps.where'),
     value: [form.town.trim() || (form.lat !== null ? t('echo.location') : ''), form.timing ? t(`where.${TIMING_KEYS[form.timing]}`) : ''].filter(Boolean).join(' · '),
@@ -525,7 +640,13 @@ function pickIndustry(tile: IndustryTile, advance: boolean) {
   form.moduleKey = tile.moduleKey
   form.industry = tile.key
   form.industryHint = tile.hint ?? ''
-  if (form.clientType && !clientTypes.value.includes(form.clientType)) form.clientType = ''
+  // A tile with one place answers the first question; a place from another tile is dropped
+  const s = sectorFor(form.industryHint)
+  if (s && s.values.length === 1) form.details[s.question] = s.values[0]
+  else if (s && form.details[s.question] && !s.values.includes(form.details[s.question])) delete form.details[s.question]
+  // Who they are was asked for the first property; another property never resets it
+  if (active.value === 0 && form.clientType && !clientTypes.value.includes(form.clientType)) form.clientType = ''
+  if (active.value === 0 && !isOrg.value) { form.orgRole = ''; form.orgTitle = '' }
   // One question on this screen, so a tap moves on (Back is always there)
   if (advance && step.value === 1) setTimeout(() => { if (step.value === 1 && !saving.value) next() }, 160)
 }
@@ -571,6 +692,10 @@ watch(() => form.firstName, () => delete errors.firstName)
 watch(() => form.email, () => delete errors.email)
 watch(() => form.whatsapp, () => { if (errors.whatsapp && !normalisePhoneHint(form.whatsapp)) delete errors.whatsapp })
 watch(() => [form.town, form.lat], () => delete errors.where)
+// Each other property's place: its error goes once it's answered
+watch(() => extras.value.map(x => `${x.same}|${x.town}`), () => {
+  extras.value.forEach((x, i) => { if (x.same || x.town.trim()) delete errors[`where${i}`] })
+})
 watch(() => form.timing, () => delete errors.timing)
 watch(() => ({ ...form.details }), (now, before) => {
   for (const k of Object.keys(now)) if (now[k] !== before[k]) delete errors[k]
@@ -587,6 +712,7 @@ function validate(): boolean {
   if (step.value === 1 && !form.industry) errors.industry = t('errors.required')
   if (step.value === 2) {
     if (!form.clientType) errors.clientType = t('errors.required')
+    if (isOrg.value && form.orgRole === 'other' && !form.orgTitle.trim()) errors.orgTitle = t('errors.required')
     if (!form.firstName.trim()) errors.firstName = t('errors.firstName')
     checkPhone()
     if (form.email.trim() && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(form.email.trim())) errors.email = t('errors.email')
@@ -604,6 +730,7 @@ function validate(): boolean {
   }
   if (step.value === 5) {
     if (!form.town.trim() && form.lat === null) errors.where = t('errors.where')
+    extras.value.forEach((x, i) => { if (!x.same && !x.town.trim()) errors[`where${i}`] = t('errors.where') })
     if (!form.timing) errors.timing = t('errors.required')
   }
   const first = Object.keys(errors)[0]
@@ -611,14 +738,116 @@ function validate(): boolean {
   return !first
 }
 
-function detailsPayload() {
+function payloadFor(moduleKey: string, details: Record<string, string>) {
   const out: Record<string, string | number | boolean> = {}
-  for (const q of visibleQuestions.value) {
-    const v = (form.details[q.id] ?? '').trim()
+  const m = config.value?.modules.find(x => x.key === moduleKey)
+  for (const q of visibleFor(m, details)) {
+    const v = String(details[q.id] ?? '').trim()
     if (!v) continue
     out[q.id] = q.type === 'number' ? Number(v) : q.type === 'boolean' ? v === 'true' : v
   }
   return out
+}
+const detailsPayload = () => payloadFor(form.moduleKey, form.details)
+
+// ── Properties: switching, adding, removing ─────────────────────────────
+const slotOfForm = (): Slot => ({
+  industry: form.industry, industryHint: form.industryHint, moduleKey: form.moduleKey,
+  details: { ...form.details }, addons: { ...form.addons },
+})
+// Put what's on screen back in its slot
+function stash() {
+  if (active.value === 0) firstSlot.value = slotOfForm()
+  else Object.assign(extras.value[active.value - 1], slotOfForm())
+}
+function load(n: number) {
+  const s = n === 0 ? firstSlot.value : extras.value[n - 1]
+  if (!s) return
+  Object.assign(form, { industry: s.industry, industryHint: s.industryHint, moduleKey: s.moduleKey, details: { ...s.details }, addons: { ...s.addons } })
+  active.value = n
+  if (n === 0) firstSlot.value = null
+}
+// Every property in order, with what's on screen in its place
+function slots(): Slot[] {
+  const first = active.value === 0 ? slotOfForm() : firstSlot.value!
+  return [first, ...extras.value.map((x, i) => (i + 1 === active.value ? { ...x, ...slotOfForm() } : x))]
+}
+
+const choiceLabel = (s: Slot) => {
+  const m = config.value?.modules.find(x => x.key === s.moduleKey)
+  // Skip a question the tile answered (Schools: "school"); the next answer says more
+  const fixed = sectorFor(s.industryHint)
+  const q = m && visibleFor(m, s.details).find(x => (x.type === 'choice') && s.details[x.id]
+    && !(fixed?.question === x.id && fixed.values.length === 1))
+  return q ? q.options?.find(o => o.value === s.details[q.id])?.label ?? '' : ''
+}
+const slotTitle = (s: Slot) => {
+  if (!s.moduleKey) return '…'
+  const name = t(`industries.${s.industry || s.moduleKey}`)
+  const pick = choiceLabel(s)
+  return pick ? `${name}: ${pick}` : name
+}
+const propertyRows = computed(() => slots().map((s, i) => ({ n: i + 1, title: slotTitle(s) })))
+
+async function saveItems() {
+  if (active.value > 0) Object.assign(extras.value[active.value - 1], slotOfForm())
+  await api(`/requests/${token.value}`, {
+    method: 'PATCH',
+    body: { step: 'items', items: extras.value.filter(x => x.moduleKey).map(x => ({ moduleKey: x.moduleKey, details: payloadFor(x.moduleKey, x.details), addons: { ...x.addons } })) },
+  })
+  for (const x of extras.value) x.fresh = false
+}
+
+// Save what's on the extras screen, then open a blank property at step 1
+async function addProperty() {
+  if (totalProps.value >= MAX_PROPERTIES || saving.value) return
+  saveError.value = ''
+  propsNote.value = ''
+  saving.value = true
+  try {
+    if (active.value === 0) await api(`/requests/${token.value}`, { method: 'PATCH', body: { step: 'extras', addons: { ...form.addons } } })
+    else await saveItems()
+  } catch (e) {
+    handleSaveError(e)
+    return
+  } finally {
+    saving.value = false
+  }
+  stash()
+  extras.value.push({ industry: '', industryHint: '', moduleKey: '', details: {}, addons: {}, same: true, town: '', fresh: true })
+  active.value = extras.value.length
+  Object.assign(form, { industry: '', industryHint: '', moduleKey: '', details: {}, addons: {} })
+  track('quote_property_added', { count: totalProps.value })
+  goTo(1)
+}
+
+function editProperty(n: number) {
+  if (n === active.value) return
+  stash()
+  load(n)
+  goTo(3)
+}
+
+async function removeProperty(n: number) {
+  if (n < 1 || saving.value) return
+  stash()
+  const wasActive = active.value
+  extras.value.splice(n - 1, 1)
+  if (wasActive === n) load(0)
+  else if (wasActive > n) active.value = wasActive - 1
+  propsNote.value = t('items.removed', { n: n + 1 })
+  track('quote_property_removed', { count: totalProps.value })
+  saving.value = true
+  try { await saveItems() } catch (e) { handleSaveError(e) } finally { saving.value = false }
+}
+
+// The result's answers: "item:3" opens property 3
+function onEdit(target: string) {
+  const m = /^item:(\d+)$/.exec(target)
+  if (!m) { if (active.value !== 0) { stash(); load(0) } goTo(target); return }
+  const n = Number(m[1]) - 1
+  if (n !== active.value) { stash(); load(n) }
+  goTo(3)
 }
 
 // ── Saving each step ────────────────────────────────────────────────────
@@ -630,6 +859,13 @@ function storeToken(value: string | null) {
 }
 
 async function saveStep(): Promise<boolean | number> {
+  // Another property: no contact step, and its answers are saved as a list
+  if (active.value > 0) {
+    if (step.value === 1) return 3
+    await saveItems()
+    if (step.value === 3) return 4
+    if (step.value === 4) { stash(); load(0); return nextOf(4) }
+  }
   if (step.value === 1) {
     if (!token.value) {
       const res = await api<{ token: string }>('/requests', {
@@ -647,6 +883,11 @@ async function saveStep(): Promise<boolean | number> {
       body: {
         step: 'contact', clientType: form.clientType, firstName: form.firstName.trim(), whatsapp: form.whatsapp.trim(), email: form.email.trim(),
         consent: form.consent, consentTextId: config.value?.consent?.id ?? null, website: form.website || undefined,
+        ...(isOrg.value ? {
+          orgRole: form.orgRole || undefined,
+          orgTitle: form.orgRole === 'other' ? form.orgTitle.trim() || undefined : undefined,
+          organisation: form.organisation.trim() || undefined,
+        } : {}),
       },
     })
     return true
@@ -664,6 +905,7 @@ async function saveStep(): Promise<boolean | number> {
     body: {
       step: 'where',
       location: { ...(form.town.trim() ? { town: form.town.trim() } : {}), ...(form.lat !== null ? { lat: form.lat, lng: form.lng } : {}) },
+      ...(extras.value.length ? { itemLocations: extras.value.map(x => (x.same ? null : { town: x.town.trim() })) } : {}),
       timing: form.timing,
       ...(form.currency === 'USD' ? { currency: 'USD' } : {}),
       ...(form.note.trim() ? { note: form.note.trim() } : {}),
@@ -709,7 +951,19 @@ async function next() {
   }
 }
 
-function back() { goTo(prevOf(step.value)) }
+function back() {
+  if (active.value > 0) {
+    if (step.value === 4) return goTo(3)
+    if (step.value === 3) return goTo(1)
+    // Leaving property n at its first screen: drop it if it was never saved
+    const n = active.value
+    stash()
+    load(0)
+    if (extras.value[n - 1]?.fresh) extras.value.splice(n - 1, 1)
+    return goTo(4)
+  }
+  goTo(prevOf(step.value))
+}
 
 function goTo(target: number | string) {
   const n = typeof target === 'number' ? target : STEPS.indexOf(target as typeof STEPS[number]) + 1
@@ -722,8 +976,12 @@ function startOver() {
   storeToken(null)
   try { localStorage.removeItem(DRAFT_KEY) } catch {}
   Object.assign(form, {
-    industry: '', industryHint: '', moduleKey: '', clientType: '', details: {}, addons: {}, town: '', lat: null, lng: null, accuracy: null, timing: '', currency: 'KES', note: '',
+    industry: '', industryHint: '', moduleKey: '', clientType: '', orgRole: '', orgTitle: '', organisation: '', details: {}, addons: {}, town: '', lat: null, lng: null, accuracy: null, timing: '', currency: 'KES', note: '',
   })
+  extras.value = []
+  active.value = 0
+  firstSlot.value = null
+  propsNote.value = ''
   result.value = null
   notice.value = ''
   reached.clear()
@@ -731,19 +989,37 @@ function startOver() {
 }
 
 // ── Running total on the extras step, priced by the real engine ─────────
+// Every property is priced on its own (before travel) and added up. A
+// property our team prices by hand is left out, and the label says so.
 const preview = ref<number | null>(null)
+const someByHand = ref(false)
+const previewCache = new Map<string, number | null>()
 let previewTimer: ReturnType<typeof setTimeout> | undefined
-watch(() => [step.value, JSON.stringify(form.addons)], () => {
-  if (step.value !== 4 || !module.value || module.value.resultMode === 'custom') return
+const isByHand = (s: Slot) => config.value?.modules.find(m => m.key === s.moduleKey)?.resultMode === 'custom'
+const allByHand = computed(() => step.value === 4 && slots().every(isByHand))
+const runningLabel = computed(() => {
+  if (allByHand.value) return t('result.customRunning')
+  if (someByHand.value) return t('items.someByHand')
+  return extras.value.length ? t('items.runningAll', { count: totalProps.value }) : t('result.beforeTravel')
+})
+async function previewOf(s: Slot): Promise<number | null> {
+  const body = { moduleKey: s.moduleKey, clientType: form.clientType || undefined, details: payloadFor(s.moduleKey, s.details), addons: { ...s.addons } }
+  const key = JSON.stringify(body)
+  if (previewCache.has(key)) return previewCache.get(key)!
+  const res = await api<{ beforeTravel: number | null }>('/preview', { method: 'POST', body })
+  previewCache.set(key, res.beforeTravel)
+  return res.beforeTravel
+}
+watch(() => [step.value, JSON.stringify(form.addons), extras.value.length, active.value], () => {
+  if (step.value !== 4 || !module.value) return
   preview.value = null
   clearTimeout(previewTimer)
   previewTimer = setTimeout(async () => {
     try {
-      const res = await api<{ beforeTravel: number | null }>('/preview', {
-        method: 'POST',
-        body: { moduleKey: form.moduleKey, clientType: form.clientType || undefined, details: detailsPayload(), addons: { ...form.addons } },
-      })
-      preview.value = res.beforeTravel
+      const priced = slots().filter(x => x.moduleKey && !isByHand(x))
+      someByHand.value = priced.length < slots().filter(x => x.moduleKey).length
+      const amounts = await Promise.all(priced.map(previewOf))
+      preview.value = amounts.some(a => a === null) ? null : amounts.reduce<number>((sum, a) => sum + (a ?? 0), 0)
     } catch { preview.value = null }
   }, 250)
 })
@@ -797,6 +1073,7 @@ async function resume() {
         industry: res.request.industryHint ?? res.request.moduleKey ?? '',
         industryHint: res.request.industryHint ?? '',
         clientType: res.request.clientType ?? '',
+        orgRole: res.request.org?.role ?? '', orgTitle: res.request.org?.title ?? '', organisation: res.request.org?.name ?? '',
         details: Object.fromEntries(Object.entries(a.details ?? {}).map(([k, v]) => [k, String(v)])),
         addons: { ...(a.addons ?? {}) },
         town: a.location?.town ?? '',
@@ -805,6 +1082,16 @@ async function resume() {
         timing: a.timing ?? '',
         note: a.note ?? '',
       })
+      extras.value = (Array.isArray(a.items) ? a.items : []).map((it: any) => {
+        // Items keep no tile; the place picked says which one it was
+        const s = config.value?.sectors?.find(x => x.module === it.moduleKey && x.values.includes(String(it.details?.[x.question] ?? '')))
+        return {
+        industry: s?.key ?? it.moduleKey, industryHint: s?.key ?? '', moduleKey: it.moduleKey,
+        details: Object.fromEntries(Object.entries(it.details ?? {}).map(([k, v]) => [k, String(v)])),
+        addons: { ...(it.addons ?? {}) }, same: !it.location, town: it.location?.town ?? '', fresh: false,
+      } })
+      active.value = 0
+      firstSlot.value = null
       if (res.contact) Object.assign(form, { firstName: res.contact.firstName ?? '', whatsapp: res.contact.whatsapp ?? '', email: res.contact.email ?? '' })
       if (res.result) {
         result.value = res.result
@@ -932,6 +1219,16 @@ onBeforeUnmount(() => {
 }
 
 .qf__chips { display: flex; flex-wrap: wrap; gap: 8px; }
+/* Properties in this quote: a plain numbered list, no card in a card */
+.qf__props { display: grid; gap: 10px; padding-top: 16px; border-top: 1px solid var(--q-border); }
+.qf__props > .q-btn, .qf__props > :deep(.q-btn) { justify-self: start; }
+.qf__prop-list { display: grid; list-style: none; padding: 0; margin: 0; }
+.qf__prop { display: grid; grid-template-columns: 28px minmax(0, 1fr) auto; align-items: center; gap: 10px; min-height: var(--q-tap); border-bottom: 1px solid var(--q-border); }
+.qf__prop-n { font-weight: 700; color: var(--q-ink-2); }
+.qf__prop-name { min-width: 0; overflow-wrap: anywhere; }
+.qf__prop--now .qf__prop-name { font-weight: 600; }
+.qf__prop-actions { display: flex; gap: 14px; }
+.qf__link:disabled { opacity: 0.5; cursor: default; }
 
 .qf__consent { display: flex; gap: 12px; align-items: flex-start; min-height: var(--q-tap); cursor: pointer; }
 .qf__consent input { width: 22px; height: 22px; margin-top: 1px; accent-color: var(--q-ink); flex: none; }

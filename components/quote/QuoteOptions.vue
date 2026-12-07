@@ -15,12 +15,16 @@
         {{ money(o.total) }}<template v-if="o.totalHigh && o.totalHigh !== o.total"> – {{ money(o.totalHigh) }}</template>
       </p>
       <ul class="option__lines">
-        <li v-for="(l, i) in o.lines.filter(x => x.amount !== 0 || x.kind === 'travel')" :key="l.key ?? i">
-          <span>{{ l.label }}</span>
-          <span class="q-num">{{ l.tbc ? t('result.tbc') : l.amount === 0 ? t('result.free') : money(l.amount) }}</span>
-        </li>
+        <template v-for="(l, i) in shown(o)" :key="`${l.item ?? 0}-${l.key ?? i}-${i}`">
+          <!-- Several properties: each one's lines under its own name -->
+          <li v-if="titles && l.item && l.item !== shown(o)[i - 1]?.item" class="option__item">{{ l.item }}. {{ titles[l.item] ?? '' }}</li>
+          <li>
+            <span>{{ l.label }}</span>
+            <span class="q-num">{{ l.tbc ? t('result.tbc') : l.amount === 0 ? t('result.free') : money(l.amount) }}</span>
+          </li>
+        </template>
       </ul>
-      <p class="q-small q-num">{{ t('result.deposit', { percent: depositBp / 100, amount: money(o.deposit) }) }}</p>
+      <p v-if="!hideDeposit" class="q-small q-num">{{ t('result.deposit', { percent: depositBp / 100, amount: money(o.deposit) }) }}</p>
     </article>
   </div>
 </template>
@@ -33,17 +37,20 @@ export interface QuoteOptionView {
   total: number
   totalHigh?: number | null
   deposit: number
-  lines: Array<{ key?: string; kind: string; label: string; amount: number; tbc?: boolean }>
+  lines: Array<{ key?: string; kind: string; label: string; amount: number; tbc?: boolean; item?: number | null }>
 }
 
 const props = withDefaults(defineProps<{
   options: QuoteOptionView[]; modelValue: string; currency?: 'KES' | 'USD'; label?: string
   notes?: Record<string, string>   // line under each tier name; defaults to the form's wording
   depositBp?: number
+  titles?: Record<number, string>   // property names when the quote covers several
+  hideDeposit?: boolean             // paying by LPO or bank transfer: no deposit line
 }>(), { currency: 'KES', label: 'Pick an option', depositBp: 5000 })
 const emit = defineEmits<{ 'update:modelValue': [tier: string] }>()
 const { t } = useQuoteStrings()
 const money = (n: number) => formatMoney(n, props.currency)
+const shown = (o: QuoteOptionView) => o.lines.filter(x => x.amount !== 0 || x.kind === 'travel')
 </script>
 
 <style scoped>
@@ -66,4 +73,6 @@ const money = (n: number) => formatMoney(n, props.currency)
 .option__lines li { display: flex; justify-content: space-between; gap: 12px; }
 .option__lines li span:first-child { color: var(--q-ink-2); }
 .option__lines li span:last-child { white-space: nowrap; }
+.option__lines li.option__item { display: block; padding-top: 6px; font-weight: 600; color: var(--q-ink); }
+.option__lines li.option__item:first-child { padding-top: 0; }
 </style>

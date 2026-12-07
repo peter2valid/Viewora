@@ -189,7 +189,7 @@
 
             <NuxtLink
               v-if="spaceType !== 'automotive'"
-              to="/app/capture"
+              :to="shootHref"
               class="inline-flex items-center justify-center gap-2 h-8 px-4 rounded-lg text-[12px] font-semibold text-gray-400 border border-white/[0.08] hover:text-gray-100 hover:border-white/20 hover:bg-white/[0.04] transition-all duration-[180ms] w-full mt-1"
             >
               <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
@@ -237,6 +237,7 @@ import type { TourScene } from '~/domain/scene'
 import type { Hotspot } from '~/domain/hotspot'
 import type { LiveViewerSettings } from '~/shared/utils/viewerAdapters/psvAdapter'
 import { orderedHighlights, widerThanPhone } from '~/shared/spotlight/fromHotspot'
+import { industryForSpaceType, quoteLink } from '~/features/quote/entryLinks'
 
 const props = defineProps<{
   activeScene: TourScene | null
@@ -251,6 +252,12 @@ const props = defineProps<{
   hideNavArrows?: boolean
   canPasteStyle?: boolean
 }>()
+
+// "Book a Shoot" with no 360° photo yet: straight to the price form, set to
+// this tour's type, when the quote engine is on; else the Capture page.
+const shootHref = computed(() => useRuntimeConfig().public.quoteEngine
+  ? quoteLink({ source: 'app-upload', industry: industryForSpaceType(props.spaceType), fromApp: true })
+  : '/app/capture')
 
 const editorStore = useEditorStore()
 

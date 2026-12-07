@@ -30,6 +30,9 @@
         <p class="q-small">
           {{ t('view.meta', { industry: quote.industry ?? '', ref: quote.ref ?? '' }) }}<template v-if="quote.sentAt"> · {{ t('view.sent', { date: longDate(quote.sentAt) }) }}</template>
         </p>
+        <!-- For an organisation: who it is prepared for, and for whose attention -->
+        <p v-if="quote.organisation" class="q-body qv__org">{{ t('org.preparedFor', { organisation: quote.organisation }) }}</p>
+        <p v-if="attentionLine" class="q-small">{{ attentionLine }}</p>
       </header>
 
       <!-- Back from Paystack -->
@@ -61,7 +64,7 @@
       <template v-if="!job">
       <QuoteOptions
         v-model="tier" :options="optionViews" :currency="quote.currency" :deposit-bp="quote.depositBp"
-        :notes="tierNotes" :label="t('result.titleNoName')"
+        :notes="tierNotes" :label="t('result.titleNoName')" :titles="itemTitles" :hide-deposit="byLpo"
       />
 
       <!-- Paystack needs an email; only asked when the form didn't get one -->
@@ -89,22 +92,26 @@
           @click="pay"
         >{{ t('pay.button', { amount: money(picked.deposit) }) }}</QuoteButton>
         <QuoteButton
-          v-else class="qv__book-btn" icon="brand-whatsapp" :href="bookLink"
-          @click="track('quote_view_book_clicked', { tier, state: quote.state })"
+          v-else class="qv__book-btn" icon="brand-whatsapp" :href="byLpo ? wa(t('org.lpoAsk', { ref: quote.ref ?? '' })) : bookLink"
+          @click="track('quote_view_book_clicked', { tier, state: quote.state, pay_by: byLpo ? 'lpo' : 'online' })"
         >{{ t('actions.bookWhatsapp') }}</QuoteButton>
       </div>
 
       <p v-if="payError" class="qv__notice qv__notice--bad" role="alert">{{ payError }}</p>
 
       <div class="qv__fine q-small">
-        <p v-if="canPay">{{ t('pay.how', { percent: (quote.depositBp ?? 0) / 100 }) }}</p>
+        <template v-if="byLpo && quote.state === 'open'">
+          <p class="qv__fine-title">{{ t('org.lpoTitle') }}</p>
+          <p>{{ t('org.lpo') }}</p>
+        </template>
+        <p v-else-if="canPay">{{ t('pay.how', { percent: (quote.depositBp ?? 0) / 100 }) }}</p>
         <p v-else-if="quote.state === 'open' && data?.pay?.blocker === 'usd_by_link'">{{ t('pay.usdByLink') }}</p>
         <p v-else-if="quote.state === 'open'">{{ t('result.paymentLater') }}</p>
         <p>
           <template v-if="quote.validUntil && quote.state === 'open'">{{ t('view.validUntil', { date: longDate(quote.validUntil) }) }} </template>
           {{ quote.vatCharged ? t('result.vatIncluded', { rate: (quote.vatRateBp ?? 0) / 100 }) : t('result.vatExcluded') }}
         </p>
-        <p v-if="quote.depositBp && !canPay">{{ t('view.deposit', { percent: quote.depositBp / 100 }) }}</p>
+        <p v-if="quote.depositBp && !canPay && !byLpo">{{ t('view.deposit', { percent: quote.depositBp / 100 }) }}</p>
         <p>{{ t('result.included') }}</p>
       </div>
       </template>
@@ -131,13 +138,17 @@ useSeoMeta({ title: 'Your quote | Viewora Capture', robots: 'noindex, nofollow' 
 const runtime = useRuntimeConfig().public
 if (!runtime.quoteEngine) throw createError({ statusCode: 404, statusMessage: 'Not found' })
 
-interface PublicLine { kind: string; label: string; qty: number; unit: number; amount: number }
+interface PublicLine { kind: string; label: string; qty: number; unit: number; amount: number; item?: number | null }
 interface PublicOption { tier: string; recommended: boolean; lines: PublicLine[]; subtotal: number; discount: number; net: number; vat: number; total: number; deposit: number }
 interface PublicQuote {
   state: 'open' | 'expired' | 'accepted' | 'replaced' | 'closed' | 'gone'
   replacedAt?: string | null; ref?: string; version?: number; firstName?: string | null; industry?: string
   sentAt?: string | null; validUntil?: string | null; currency?: 'KES' | 'USD'; vatCharged?: boolean
   vatRateBp?: number; depositBp?: number; clientNote?: string | null; options?: PublicOption[]
+  items?: Array<{ item: number; title: string }>   // several properties: their names
+  organisation?: string | null
+  attention?: { name: string | null; role: string | null; title: string | null } | null
+  payBy?: 'online' | 'lpo'
 }
 
 const { t } = useQuoteStrings()
@@ -165,12 +176,20 @@ const longDate = (iso: string) =>
   new Date(iso.length === 10 ? `${iso}T12:00:00Z` : iso).toLocaleDateString('en-KE', { day: 'numeric', month: 'long', year: 'numeric', timeZone: 'Africa/Nairobi' })
 
 const tier = ref(quote.value?.options?.find(o => o.recommended)?.tier ?? quote.value?.options?.[0]?.tier ?? 'standard')
+const itemTitles = computed(() => quote.value?.items?.length ? Object.fromEntries(quote.value.items.map(i => [i.item, i.title])) : undefined)
 const optionViews = computed<QuoteOptionView[]>(() => (quote.value?.options ?? []).map(o => ({
   tier: o.tier, total: o.total, deposit: o.deposit,
-  lines: o.lines.map(l => ({ kind: l.kind, label: l.qty > 1 ? `${l.label} × ${l.qty}` : l.label, amount: l.amount })),
+  lines: o.lines.map(l => ({ kind: l.kind, label: l.qty > 1 ? `${l.label} × ${l.qty}` : l.label, amount: l.amount, item: l.item ?? null })),
 })))
 const tierNotes = computed(() => Object.fromEntries((quote.value?.options ?? []).map(o => [o.tier, o.recommended ? t('view.recommended') : t(`tiers.${o.tier}Note`)])))
 const picked = computed(() => quote.value?.options?.find(o => o.tier === tier.value))
+// Staff agreed an LPO or bank transfer: no deposit online
+const byLpo = computed(() => quote.value?.payBy === 'lpo')
+const attentionLine = computed(() => {
+  const a = quote.value?.attention
+  if (!a?.name || !(a.title || a.role)) return ''
+  return t('org.attention', { name: a.name, role: a.title || t(`org.roles.${a.role}`) })
+})
 const bookLink = computed(() => wa(t('view.book', { tier: t(`tiers.${tier.value}`), amount: picked.value ? money(picked.value.total) : '', ref: quote.value?.ref ?? '' })))
 
 // ── Deposit ────────────────────────────────────────────────────────────────
@@ -281,6 +300,8 @@ onMounted(() => {
 .qv__email { display: grid; gap: 12px; max-width: 560px; }
 
 .qv__fine { display: grid; gap: 6px; max-width: 640px; color: var(--q-ink-2); }
+.qv__fine-title { font-weight: 600; color: var(--q-ink); }
+.qv__org { font-weight: 600; color: var(--q-ink); }
 
 .qv__book { display: flex; align-items: center; gap: 16px; max-width: 560px; }
 .qv__book-summary { display: grid; gap: 2px; white-space: nowrap; }

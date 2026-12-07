@@ -67,6 +67,11 @@
       </div>
 
       <p class="mt-6 text-[13px] text-dim font-medium text-center">Choose a type to continue.</p>
+      <!-- No 360° photos yet: we can shoot it. A quiet link, not a second button. -->
+      <p v-if="quoteEngine" class="mt-3 text-[13px] text-dim text-center">
+        No 360° camera?
+        <NuxtLink to="/quote?from=app&src=app-create" class="inline-flex items-center min-h-[48px] font-semibold text-main underline underline-offset-4 hover:no-underline focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white rounded">We can shoot it. Get a price</NuxtLink>
+      </p>
     </div>
 
     <!-- STEP 2: Basic Setup -->
@@ -171,6 +176,8 @@ const atSpaceLimit = computed(() => {
   const used = planStore.usage?.active_spaces_count ?? 0
   return used >= max
 })
+
+const quoteEngine = useRuntimeConfig().public.quoteEngine
 
 const typeOptions = [
   { id: 'residential', title: 'Property / Space', description: 'Apartments, Airbnb, hotels, car showrooms' },

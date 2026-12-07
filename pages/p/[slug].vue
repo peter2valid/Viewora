@@ -54,6 +54,7 @@
         :track-visits="true"
         :powered-by="!tour.space?.branding_enabled"
         :powered-by-href="watermarkUrl"
+        :quote-href="tourQuoteHref"
         @chrome-toggle="viewerChromeHidden = $event"
         @loaded="viewerLoaded = true"
       />
@@ -101,6 +102,7 @@ import { computed, onMounted, onBeforeUnmount, ref, watch } from 'vue'
 import { useAsyncData, useHead, useRoute, useSeoMeta, useRuntimeConfig, useSupabaseUser } from '#imports'
 import { useApiFetch } from '~/composables/useApiFetch'
 import { editorHref } from '~/utils/editorUrl'
+import { industryForSpaceType, quoteLink } from '~/features/quote/entryLinks'
 import { buildVenueFloors } from '~/shared/utils/venue'
 import { carFrontFrame, readyShareImage } from '~/shared/utils/shareImage'
 // PsvViewer is auto-imported as LazyPsvViewer by Nuxt when used in template
@@ -110,6 +112,11 @@ const { apiFetch } = useApiFetch()
 const { $posthog } = useNuxtApp()
 const route = useRoute()
 const supabaseUser = useSupabaseUser()
+
+// "Get a tour like this": unbranded tours only, while the quote engine is on
+const tourQuoteHref = computed(() => useRuntimeConfig().public.quoteEngine && tour.value && !tour.value.space?.branding_enabled
+  ? quoteLink({ source: 'tour-viewer', industry: industryForSpaceType(tour.value.space?.space_type) })
+  : undefined)
 
 const watermarkUrl = computed(() => {
   const base = marketingUrl || 'https://viewora.software'
