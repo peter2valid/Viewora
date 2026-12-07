@@ -12,6 +12,10 @@ export type AutoLinkSuggestion = {
   doorwayDescription: string
   icon?: string
   scale?: number
+  confidence?: number
+  source?: 'vision' | 'capture_order' | 'continuity' | 'floor_plan'
+  reviewLevel?: 'ready' | 'review' | 'manual'
+  selectedByDefault?: boolean
 }
 
 export type InfoHotspotSuggestion = {
@@ -66,6 +70,7 @@ export type SceneRename = {
 }
 
 export function useAutoLink(spaceId: string) {
+  const { $posthog } = useNuxtApp() as any
   const showModal    = ref(false)
   const isAnalyzing  = ref(false)
   const isApplying   = ref(false)
@@ -101,12 +106,28 @@ export function useAutoLink(spaceId: string) {
     hotspotFixes.value     = (data.hotspotFixes     ?? []).map((f: any, i: number) => ({ ...f, _id: f._id || `fix${i}` }))
     sceneSettings.value    = (data.sceneSettings    ?? []).map((c: any, i: number) => ({ ...c, _id: c._id || `set${i}` }))
 
-    selectedSuggestions.value  = new Set(suggestions.value.map(s => s._id))
+    selectedSuggestions.value  = new Set(suggestions.value
+      .filter(s => s.reviewLevel !== 'manual' && s.selectedByDefault !== false)
+      .map(s => s._id))
     selectedInfoHotspots.value = new Set(infoHotspots.value.map(h => h._id))
-    selectedDeletions.value    = new Set(hotspotDeletions.value.map(d => d._id))
-    selectedRenames.value      = new Set(sceneRenames.value.map(r => r._id))
-    selectedFixes.value        = new Set(hotspotFixes.value.map(f => f._id))
-    selectedSettings.value     = new Set(sceneSettings.value.map(c => c._id))
+    // Destructive or identity-changing AI edits always require an explicit click.
+    selectedDeletions.value    = new Set()
+    selectedRenames.value      = new Set()
+    selectedFixes.value        = new Set()
+    selectedSettings.value     = new Set()
+
+    if (data.promptVersion || data.source === 'floor_plan') {
+      $posthog?.capture('ai_autolink_generated', {
+        source: data.source === 'floor_plan' ? 'floor_plan' : 'vision',
+        prompt_version: data.promptVersion,
+        model: data.model,
+        scene_count: Number(data.sceneCount || 0),
+        suggestion_count: suggestions.value.length,
+        ready_count: suggestions.value.filter(s => s.reviewLevel === 'ready').length,
+        review_count: suggestions.value.filter(s => s.reviewLevel === 'review').length,
+        manual_count: suggestions.value.filter(s => s.reviewLevel === 'manual').length,
+      })
+    }
   }
 
   async function open() {
@@ -243,7 +264,7 @@ export function useAutoLink(spaceId: string) {
       })
       const body = await response.json().catch(() => ({})) as any
       if (!response.ok) throw new Error(body?.statusMessage || body?.message || `Request failed (HTTP ${response.status})`)
-      applyResults({ suggestions: body.suggestions })
+      applyResults({ suggestions: body.suggestions, source: 'floor_plan', sceneCount: body.sceneCount })
       floorPlanNotes.value = {
         unpinned:    body.unpinned    ?? [],
         noDirection: body.noDirection ?? [],
@@ -262,6 +283,7 @@ export function useAutoLink(spaceId: string) {
   function close() { showModal.value = false }
 
   function toggleSuggestion(id: string) {
+    if (suggestions.value.find(s => s._id === id)?.reviewLevel === 'manual') return
     const next = new Set(selectedSuggestions.value)
     next.has(id) ? next.delete(id) : next.add(id)
     selectedSuggestions.value = next
@@ -315,6 +337,7 @@ export function useAutoLink(spaceId: string) {
     isApplying.value = true
     errorMsg.value   = null
     try {
+      const selectedNav = suggestions.value.filter(s => selectedSuggestions.value.has(s._id))
       // 1. Renames first (scene names used in hotspot labels)
       for (const r of sceneRenames.value) {
         if (selectedRenames.value.has(r._id)) await onRename(r.sceneId, r.suggestedName)
@@ -367,6 +390,16 @@ export function useAutoLink(spaceId: string) {
           },
         })
       }
+      $posthog?.capture('ai_autolink_applied', {
+        source: suggestions.value.some(s => s.source === 'floor_plan') ? 'floor_plan' : 'vision',
+        selected_navigation_count: selectedNav.length,
+        rejected_navigation_count: suggestions.value.length - selectedNav.length,
+        selected_info_count: selectedInfoHotspots.value.size,
+        selected_deletion_count: selectedDeletions.value.size,
+        selected_rename_count: selectedRenames.value.size,
+        selected_fix_count: selectedFixes.value.size,
+        selected_setting_count: selectedSettings.value.size,
+      })
       showModal.value = false
     } catch {
       errorMsg.value = 'Some changes could not be applied. Please try again.'

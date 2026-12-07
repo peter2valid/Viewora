@@ -597,7 +597,7 @@
             <div v-else>
               <!-- Rename scenes -->
               <template v-if="autoLinkRenames.length">
-                <p class="al-section-label">✏️ Rename scenes</p>
+                <p class="al-section-label">Rename scenes</p>
                 <ul class="al-list">
                   <li v-for="r in autoLinkRenames" :key="r._id" class="al-item">
                     <label class="al-item__label">
@@ -614,7 +614,7 @@
 
               <!-- Remove bad hotspots -->
               <template v-if="autoLinkDeletions.length">
-                <p class="al-section-label">🗑️ Remove incorrect hotspots</p>
+                <p class="al-section-label">Remove incorrect hotspots</p>
                 <ul class="al-list">
                   <li v-for="d in autoLinkDeletions" :key="d._id" class="al-item al-item--danger">
                     <label class="al-item__label">
@@ -632,7 +632,7 @@
 
               <!-- Fix existing hotspots -->
               <template v-if="autoLinkFixes.length">
-                <p class="al-section-label">🎯 Fix existing hotspots</p>
+                <p class="al-section-label">Fix existing hotspots</p>
                 <ul class="al-list">
                   <li v-for="f in autoLinkFixes" :key="f._id" class="al-item">
                     <label class="al-item__label">
@@ -654,7 +654,7 @@
 
               <!-- Scene settings -->
               <template v-if="autoLinkSceneSettings.length">
-                <p class="al-section-label">🎬 Scene settings</p>
+                <p class="al-section-label">Scene settings</p>
                 <ul class="al-list">
                   <li v-for="c in autoLinkSceneSettings" :key="c._id" class="al-item">
                     <label class="al-item__label">
@@ -689,15 +689,30 @@
 
               <!-- Navigation hotspots -->
               <template v-if="autoLinkSuggestions.length">
-                <p class="al-section-label">🧭 Add navigation hotspots</p>
+                <p class="al-section-label">Add navigation hotspots</p>
+                <p class="al-review-note">
+                  Strong links are selected. Review uncertain links before applying. Manual rows need placement in the panorama and cannot be applied here.
+                </p>
                 <ul class="al-list">
                   <li v-for="s in autoLinkSuggestions" :key="s._id" class="al-item">
                     <label class="al-item__label">
-                      <input type="checkbox" class="al-checkbox" :checked="autoLinkSelected.has(s._id)" @change="toggleAutoLinkSuggestion(s._id)" />
+                      <input
+                        type="checkbox"
+                        class="al-checkbox"
+                        :checked="autoLinkSelected.has(s._id)"
+                        :disabled="s.reviewLevel === 'manual'"
+                        @change="toggleAutoLinkSuggestion(s._id)"
+                      />
                       <span class="al-item__text">
                         <span class="al-item__from">{{ s.fromSceneName }}</span>
                         <span class="al-item__arrow">→</span>
                         <strong>{{ s.toSceneName }}</strong>
+                        <span
+                          class="al-item__badge"
+                          :class="`al-item__badge--${s.reviewLevel || 'review'}`"
+                        >
+                          {{ s.reviewLevel === 'ready' ? `Ready ${Math.round((s.confidence || 0) * 100)}%` : s.reviewLevel === 'manual' ? 'Place manually' : s.confidence != null ? `Review ${Math.round(s.confidence * 100)}%` : 'Review' }}
+                        </span>
                         <span class="al-item__detail">{{ s.doorwayDescription }}<template v-if="s.scale && s.scale !== 1"> · size ×{{ s.scale }}</template></span>
                       </span>
                     </label>
@@ -707,7 +722,7 @@
 
               <!-- Info hotspots -->
               <template v-if="autoLinkInfoHotspots.length">
-                <p class="al-section-label">📍 Add info labels</p>
+                <p class="al-section-label">Add info labels</p>
                 <ul class="al-list">
                   <li v-for="h in autoLinkInfoHotspots" :key="h._id" class="al-item">
                     <label class="al-item__label">
@@ -715,7 +730,8 @@
                       <span class="al-item__text">
                         <span class="al-item__from">{{ h.sceneName }}</span>
                         <span class="al-item__arrow">·</span>
-                        <strong>{{ h.category === 'highlight' ? '⭐ ' : h.category === 'view' ? '📷 ' : '' }}{{ h.label }}</strong>
+                        <strong>{{ h.label }}</strong>
+                        <span class="al-item__badge">{{ h.category }}</span>
                         <span class="al-item__detail">{{ h.description }}</span>
                       </span>
                     </label>
@@ -3531,6 +3547,7 @@ defineExpose({
   accent-color: #3b82f6;
   flex-shrink: 0;
 }
+.al-checkbox:disabled { opacity: 0.45; cursor: not-allowed; }
 
 .al-item__text {
   display: flex;
@@ -3566,6 +3583,25 @@ defineExpose({
 .al-item__badge--remove {
   background: #fee2e2;
   color: #dc2626;
+}
+.al-item__badge--ready {
+  background: var(--success-bg);
+  color: var(--success);
+}
+.al-item__badge--review {
+  background: var(--warning-bg);
+  color: var(--warning);
+}
+.al-item__badge--manual {
+  background: var(--surface-alt);
+  color: var(--text-muted);
+}
+
+.al-review-note {
+  margin: -2px 0 9px;
+  font-size: 12px;
+  line-height: 1.45;
+  color: var(--text-muted);
 }
 
 .al-notes {

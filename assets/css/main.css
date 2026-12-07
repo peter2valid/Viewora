@@ -29,6 +29,8 @@
   /* Semantic status */
   --success: #16a34a;
   --success-bg: #ecfdf3;
+  --warning: #75520b;
+  --warning-bg: #fff4d6;
   --danger: #dc2626;
   --danger-bg: #fef2f2;
 
@@ -43,6 +45,7 @@
   --color-surface-alt-rgb: 241 241 242;
   --color-card-rgb: 255 255 255;
   --color-success-rgb: 22 163 74;
+  --color-warning-rgb: 117 82 11;
   --color-danger-rgb: 220 38 38;
 
   /* Shadows */
@@ -106,6 +109,8 @@
   /* Semantic status */
   --success: #4ade80;
   --success-bg: rgba(74, 222, 128, 0.12);
+  --warning: #f4c95d;
+  --warning-bg: rgba(244, 201, 93, 0.12);
   --danger: #f87171;
   --danger-bg: rgba(248, 113, 113, 0.12);
 
@@ -122,6 +127,7 @@
   --color-surface-alt-rgb: 53 53 57;
   --color-card-rgb: 30 30 34;
   --color-success-rgb: 74 222 128;
+  --color-warning-rgb: 244 201 93;
   --color-danger-rgb: 248 113 113;
 
   --vo-page: #070707;
