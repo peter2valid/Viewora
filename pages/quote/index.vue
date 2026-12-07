@@ -50,7 +50,29 @@
 
         <!-- 2 Contact -->
         <template v-else-if="step === 2">
-          <fieldset class="qf__group" data-q="clientType">
+          <!-- Organisations: their role, an optional title and the organisation's name -->
+          <fieldset v-if="isOrg" class="qf__group" data-q="clientType">
+            <legend class="q-h2">{{ t('org.roleQuestion') }}</legend>
+            <div role="radiogroup" :aria-label="t('org.roleQuestion')" class="qf__tiles qf__tiles--2" @keydown="onRadioArrows($event, ROLE_CHOICES.length, i => pickRole(ROLE_CHOICES[i], false))">
+              <QuoteTile
+                v-for="(r, i) in ROLE_CHOICES" :key="r" size="small"
+                :icon="ROLE_ICONS[r]" :title="t(`org.roles.${r}`)"
+                :selected="roleSelected(r)"
+                :focusable="form.orgRole || form.clientType === 'marketer' ? roleSelected(r) : i === 0"
+                @select="pickRole(r, true)"
+              />
+            </div>
+            <p v-if="errors.clientType" class="qf__error" role="alert">{{ errors.clientType }}</p>
+          </fieldset>
+          <QuoteField
+            v-if="isOrg && form.orgRole === 'other'" id="q-org-title" v-model="form.orgTitle" icon="user"
+            :label="t('org.title')" :help="t('org.titleHelp')" :error="errors.orgTitle" data-q="orgTitle" autocomplete="organization-title"
+          />
+          <QuoteField
+            v-if="isOrg" id="q-org" v-model="form.organisation" icon="building"
+            :label="t('org.name')" :help="t('org.nameHelp')" data-q="organisation" autocomplete="organization"
+          />
+          <fieldset v-if="!isOrg" class="qf__group" data-q="clientType">
             <legend class="q-h2">{{ t('clientQuestion') }}</legend>
             <div role="radiogroup" :aria-label="t('clientQuestion')" class="qf__tiles qf__tiles--2" @keydown="onRadioArrows($event, clientTypes.length, i => pickClientType(clientTypes[i], false))">
               <QuoteTile
@@ -85,7 +107,7 @@
         <!-- 3 Details: the industry module's own questions -->
         <template v-else-if="step === 3 && module">
           <p v-if="module.resultMode === 'custom'" class="q-small">{{ t('otherNote') }}</p>
-          <template v-for="q in visibleQuestions" :key="q.id">
+          <template v-for="q in shownQuestions" :key="q.id">
             <fieldset v-if="q.type === 'choice' || q.type === 'boolean'" class="qf__group" :data-q="q.id">
               <legend class="q-h2">{{ questionLabel(q) }}</legend>
               <p v-if="q.help" class="q-small">{{ q.help }}</p>
@@ -260,6 +282,7 @@ import { normalisePhoneHint } from '~/features/quote/phoneHint'
 import { onRadioArrows } from '~/features/quote/keyboard'
 import {
   ADDON_ICONS, CLIENT_TYPE_ICONS, CLIENT_TYPES_BY_INDUSTRY, DEFAULT_CLIENT_TYPES, INDUSTRY_GROUPS, INDUSTRY_ICONS, PLANNED_INDUSTRIES, QUESTION_ICONS, STEPS,
+  ORG_INDUSTRIES, ROLE_CLIENT_TYPE, ROLE_ICONS, type OrgRole,
 } from '~/features/quote/presentation'
 import type { QuoteOptionView } from '~/components/quote/QuoteOptions.vue'
 import type { IconName } from '~/types/icon'
@@ -286,6 +309,8 @@ interface QConfig {
   settings: { depositBp: number; vat: { enabled: boolean; rateBp: number }; includedHostingMonths: number; quoteValidityDays: number }
   consent: { id: string; body: string } | null
   modules: QModule[]
+  // Tiles that narrow a module to some of its places (hospitals, schools...); absent on older APIs
+  sectors?: Array<{ key: string; module: string; question: string; values: string[]; from: number | null }>
 }
 interface QResult {
   mode: 'instant' | 'range' | 'custom'; currency: 'KES' | 'USD'; vat: { charged: boolean; rateBp: number }
@@ -351,6 +376,7 @@ const form = reactive({
   industryHint: '',
   moduleKey: '',
   clientType: '' as '' | typeof CLIENT_TYPES[number],
+  orgRole: '' as '' | OrgRole, orgTitle: '', organisation: '',
   firstName: '', whatsapp: '', email: '', consent: false, website: '',
   details: {} as Record<string, string>,
   addons: {} as Record<string, number>,
@@ -443,8 +469,13 @@ async function afterStart(): Promise<number> {
 }
 
 interface IndustryTile { key: string; moduleKey: string; hint?: string; from: number | null }
+const sectorFor = (key: string) => config.value?.sectors?.find(x => x.key === key)
 function tileFor(key: string): IndustryTile | null {
   const mods = config.value?.modules ?? []
+  // A tile that narrows a module (hospitals -> institutions); the module's own tile then steps aside
+  const sector = sectorFor(key)
+  if (sector) return mods.some(x => x.key === sector.module) ? { key, moduleKey: sector.module, hint: key, from: sector.from } : null
+  if (config.value?.sectors?.some(x => x.module === key)) return null
   const m = mods.find(x => x.key === key)
   if (m) return { key, moduleKey: key, from: m.from }
   if (PLANNED_INDUSTRIES.includes(key) && mods.some(x => x.key === 'other')) return { key, moduleKey: 'other', hint: key, from: null }
@@ -487,9 +518,24 @@ const visibleFor = (m: QModule | undefined, details: Record<string, string>) => 
 )
 const visibleQuestions = computed(() => visibleFor(module.value, form.details))
 
+// The tile picked may narrow the module's first question to its own places
+const sector = computed(() => sectorFor(form.industryHint))
 const choicesFor = (q: QQuestion): QOption[] => q.type === 'boolean'
   ? [{ value: 'true', label: t('details.yes'), price: null }, { value: 'false', label: t('details.no'), price: null }]
-  : q.options ?? []
+  : sector.value?.question === q.id ? (q.options ?? []).filter(o => sector.value!.values.includes(o.value)) : q.options ?? []
+// A question the tile already answered (Schools: it's a school) is not asked again
+const shownQuestions = computed(() => visibleQuestions.value.filter(q => !(sector.value?.question === q.id && sector.value.values.length === 1)))
+
+// "Who are you?" for organisations: roles, with marketing agencies still their own kind
+const isOrg = computed(() => ORG_INDUSTRIES.includes(form.industry))
+const ROLE_CHOICES = ['facilities', 'procurement', 'comms', 'leadership', 'marketer', 'other'] as const
+type RoleChoice = typeof ROLE_CHOICES[number]
+const roleSelected = (r: RoleChoice) => (r === 'marketer' ? form.clientType === 'marketer' && !form.orgRole : form.orgRole === r)
+function pickRole(r: RoleChoice, scroll: boolean) {
+  if (r === 'marketer') { form.orgRole = ''; form.clientType = 'marketer' }
+  else { form.orgRole = r; form.clientType = ROLE_CLIENT_TYPE[r] }
+  if (scroll) afterAnswer('clientType')
+}
 
 // Short answers sit three across, the rest two across, so a phone shows them all
 function gridFor(q: QQuestion) {
@@ -540,7 +586,12 @@ const echo = computed(() => {
   if (!module.value) return rows
   rows.push({
     step: 'industry', icon: INDUSTRY_ICONS[form.industry] ?? 'dots-circle-horizontal', label: t('industryQuestion'),
-    value: [t(`industries.${form.industry || module.value.key}`), form.clientType ? clientLabel(form.clientType) : ''].filter(Boolean).join(' · '),
+    value: [
+      t(`industries.${form.industry || module.value.key}`),
+      form.orgRole ? (form.orgRole === 'other' && form.orgTitle.trim() ? form.orgTitle.trim() : t(`org.roles.${form.orgRole}`))
+        : form.clientType ? (isOrg.value && form.clientType === 'marketer' ? t('org.roles.marketer') : clientLabel(form.clientType)) : '',
+      form.organisation.trim(),
+    ].filter(Boolean).join(' · '),
   })
   for (const q of visibleQuestions.value) {
     const v = form.details[q.id]
@@ -589,8 +640,13 @@ function pickIndustry(tile: IndustryTile, advance: boolean) {
   form.moduleKey = tile.moduleKey
   form.industry = tile.key
   form.industryHint = tile.hint ?? ''
+  // A tile with one place answers the first question; a place from another tile is dropped
+  const s = sectorFor(form.industryHint)
+  if (s && s.values.length === 1) form.details[s.question] = s.values[0]
+  else if (s && form.details[s.question] && !s.values.includes(form.details[s.question])) delete form.details[s.question]
   // Who they are was asked for the first property; another property never resets it
   if (active.value === 0 && form.clientType && !clientTypes.value.includes(form.clientType)) form.clientType = ''
+  if (active.value === 0 && !isOrg.value) { form.orgRole = ''; form.orgTitle = '' }
   // One question on this screen, so a tap moves on (Back is always there)
   if (advance && step.value === 1) setTimeout(() => { if (step.value === 1 && !saving.value) next() }, 160)
 }
@@ -656,6 +712,7 @@ function validate(): boolean {
   if (step.value === 1 && !form.industry) errors.industry = t('errors.required')
   if (step.value === 2) {
     if (!form.clientType) errors.clientType = t('errors.required')
+    if (isOrg.value && form.orgRole === 'other' && !form.orgTitle.trim()) errors.orgTitle = t('errors.required')
     if (!form.firstName.trim()) errors.firstName = t('errors.firstName')
     checkPhone()
     if (form.email.trim() && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(form.email.trim())) errors.email = t('errors.email')
@@ -718,7 +775,10 @@ function slots(): Slot[] {
 
 const choiceLabel = (s: Slot) => {
   const m = config.value?.modules.find(x => x.key === s.moduleKey)
-  const q = m && visibleFor(m, s.details).find(x => (x.type === 'choice') && s.details[x.id])
+  // Skip a question the tile answered (Schools: "school"); the next answer says more
+  const fixed = sectorFor(s.industryHint)
+  const q = m && visibleFor(m, s.details).find(x => (x.type === 'choice') && s.details[x.id]
+    && !(fixed?.question === x.id && fixed.values.length === 1))
   return q ? q.options?.find(o => o.value === s.details[q.id])?.label ?? '' : ''
 }
 const slotTitle = (s: Slot) => {
@@ -823,6 +883,11 @@ async function saveStep(): Promise<boolean | number> {
       body: {
         step: 'contact', clientType: form.clientType, firstName: form.firstName.trim(), whatsapp: form.whatsapp.trim(), email: form.email.trim(),
         consent: form.consent, consentTextId: config.value?.consent?.id ?? null, website: form.website || undefined,
+        ...(isOrg.value ? {
+          orgRole: form.orgRole || undefined,
+          orgTitle: form.orgRole === 'other' ? form.orgTitle.trim() || undefined : undefined,
+          organisation: form.organisation.trim() || undefined,
+        } : {}),
       },
     })
     return true
@@ -911,7 +976,7 @@ function startOver() {
   storeToken(null)
   try { localStorage.removeItem(DRAFT_KEY) } catch {}
   Object.assign(form, {
-    industry: '', industryHint: '', moduleKey: '', clientType: '', details: {}, addons: {}, town: '', lat: null, lng: null, accuracy: null, timing: '', currency: 'KES', note: '',
+    industry: '', industryHint: '', moduleKey: '', clientType: '', orgRole: '', orgTitle: '', organisation: '', details: {}, addons: {}, town: '', lat: null, lng: null, accuracy: null, timing: '', currency: 'KES', note: '',
   })
   extras.value = []
   active.value = 0
@@ -1008,6 +1073,7 @@ async function resume() {
         industry: res.request.industryHint ?? res.request.moduleKey ?? '',
         industryHint: res.request.industryHint ?? '',
         clientType: res.request.clientType ?? '',
+        orgRole: res.request.org?.role ?? '', orgTitle: res.request.org?.title ?? '', organisation: res.request.org?.name ?? '',
         details: Object.fromEntries(Object.entries(a.details ?? {}).map(([k, v]) => [k, String(v)])),
         addons: { ...(a.addons ?? {}) },
         town: a.location?.town ?? '',
@@ -1016,11 +1082,14 @@ async function resume() {
         timing: a.timing ?? '',
         note: a.note ?? '',
       })
-      extras.value = (Array.isArray(a.items) ? a.items : []).map((it: any) => ({
-        industry: it.moduleKey, industryHint: '', moduleKey: it.moduleKey,
+      extras.value = (Array.isArray(a.items) ? a.items : []).map((it: any) => {
+        // Items keep no tile; the place picked says which one it was
+        const s = config.value?.sectors?.find(x => x.module === it.moduleKey && x.values.includes(String(it.details?.[x.question] ?? '')))
+        return {
+        industry: s?.key ?? it.moduleKey, industryHint: s?.key ?? '', moduleKey: it.moduleKey,
         details: Object.fromEntries(Object.entries(it.details ?? {}).map(([k, v]) => [k, String(v)])),
         addons: { ...(it.addons ?? {}) }, same: !it.location, town: it.location?.town ?? '', fresh: false,
-      }))
+      } })
       active.value = 0
       firstSlot.value = null
       if (res.contact) Object.assign(form, { firstName: res.contact.firstName ?? '', whatsapp: res.contact.whatsapp ?? '', email: res.contact.email ?? '' })

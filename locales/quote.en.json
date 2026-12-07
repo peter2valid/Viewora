@@ -116,6 +116,10 @@
     "developers": "Developers and land",
     "malls": "Malls and retail",
     "institutions": "Offices, schools and clinics",
+    "healthcare": "Hospitals and clinics",
+    "schools": "Schools and universities",
+    "offices": "Offices and co-working",
+    "worship": "Places of worship",
     "vehicles": "Car dealers and hire",
     "farms": "Farms and factories",
     "wayfinding": "Venue maps and wayfinding",
@@ -178,6 +182,7 @@
   "groups": {
     "property": "Property",
     "hospitality": "Hotels and food",
+    "organisations": "Organisations",
     "business": "Cars and business",
     "plans": "Maps and floor plans"
   },
@@ -399,5 +404,25 @@
     "openFailed": "We couldn't open this quote just now. Check your connection and try again.",
     "askNew": "Ask for a new price",
     "askNewText": "Hi Viewora, my quote for {name} has expired. Please send a new one."
+  },
+  "org": {
+    "roleQuestion": "What's your role?",
+    "roles": {
+      "facilities": "Facilities or estates",
+      "procurement": "Procurement or purchasing",
+      "comms": "Marketing or comms",
+      "leadership": "Administrator, director or owner",
+      "marketer": "Marketing agency",
+      "other": "Something else"
+    },
+    "title": "Your job title",
+    "titleHelp": "So we know who we are talking to.",
+    "name": "Organisation name (optional)",
+    "nameHelp": "It goes on your quote, for example Mama Lucy Hospital.",
+    "preparedFor": "Prepared for {organisation}",
+    "attention": "Attention: {name}, {role}",
+    "lpoTitle": "Paying by LPO or bank transfer",
+    "lpo": "We agreed to confirm this order by LPO or bank transfer, so there's nothing to pay online. Send your LPO on WhatsApp or email and we'll book your shoot date.",
+    "lpoAsk": "Hi Viewora, here is our LPO for quote {ref}."
   }
 }

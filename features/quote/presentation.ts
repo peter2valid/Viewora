@@ -20,6 +20,10 @@ export const INDUSTRY_ICONS: Record<string, IconName> = {
   developers: 'crane',
   malls: 'shopping-bag',
   institutions: 'building',
+  healthcare: 'stethoscope',
+  schools: 'school',
+  offices: 'briefcase',
+  worship: 'building-community',
   vehicles: 'car',
   farms: 'building-factory-2',
   wayfinding: 'map-pin',
@@ -35,6 +39,7 @@ export const CLIENT_TYPE_ICONS: Record<string, IconName> = {
 export const INDUSTRY_GROUPS: Array<{ key: string; industries: string[] }> = [
   { key: 'property', industries: ['homes', 'airbnb', 'developers'] },
   { key: 'hospitality', industries: ['hotels', 'restaurants'] },
+  { key: 'organisations', industries: ['healthcare', 'schools', 'offices', 'worship'] },
   { key: 'business', industries: ['vehicles', 'malls', 'institutions', 'farms'] },
   { key: 'plans', industries: ['wayfinding', 'floorplans'] },
 ]
@@ -47,6 +52,19 @@ export const CLIENT_TYPES_BY_INDUSTRY: Record<string, string[]> = {
   airbnb: ['owner', 'manager', 'marketer', 'other'],
 }
 export const DEFAULT_CLIENT_TYPES = ['owner', 'manager', 'marketer', 'other']
+
+// Organisations ask through someone with a job title: "Who are you?" offers
+// roles instead (Phase C). Each role maps to the client type the engine
+// keys questions on; a marketing agency is still a client type of its own.
+export const ORG_INDUSTRIES = ['healthcare', 'schools', 'offices', 'worship', 'institutions', 'hotels', 'malls', 'farms']
+export const ORG_ROLES = ['facilities', 'procurement', 'comms', 'leadership', 'other'] as const
+export type OrgRole = typeof ORG_ROLES[number]
+export const ROLE_CLIENT_TYPE: Record<OrgRole, 'owner' | 'manager' | 'other'> = {
+  facilities: 'manager', procurement: 'manager', comms: 'manager', leadership: 'owner', other: 'other',
+}
+export const ROLE_ICONS: Record<OrgRole | 'marketer', IconName> = {
+  facilities: 'helmet', procurement: 'clipboard-list', comms: 'mail', leadership: 'key', marketer: 'chart', other: 'dots-circle-horizontal',
+}
 
 // Kept on the form even if their module is switched off in the backend:
 // then they fall back to "other" and staff price them by hand
@@ -76,7 +94,7 @@ export const QUESTION_ICONS: Record<string, IconName> = {
   // Restaurants, developers, malls, institutions, farms
   guests: 'users', shoot_time: 'clock', hostel_rooms: 'bed', land_size: 'ruler', visits: 'calendar',
   mall_size: 'shopping-bag', tenants: 'shopping-bag', anchors: 'building', desks: 'briefcase',
-  school_size: 'school', beds: 'stethoscope', warehouse_size: 'ruler',
+  school_size: 'school', beds: 'stethoscope', warehouse_size: 'ruler', organisation: 'building',
   // Wayfinding and floor plans
   venue: 'building', destinations: 'map-pin', tour: 'camera', plans: 'clipboard-list', notes: 'edit',
   place: 'building', floor_size: 'ruler', deliverable: 'ruler',

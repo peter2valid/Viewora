@@ -24,7 +24,7 @@
           </li>
         </template>
       </ul>
-      <p class="q-small q-num">{{ t('result.deposit', { percent: depositBp / 100, amount: money(o.deposit) }) }}</p>
+      <p v-if="!hideDeposit" class="q-small q-num">{{ t('result.deposit', { percent: depositBp / 100, amount: money(o.deposit) }) }}</p>
     </article>
   </div>
 </template>
@@ -45,6 +45,7 @@ const props = withDefaults(defineProps<{
   notes?: Record<string, string>   // line under each tier name; defaults to the form's wording
   depositBp?: number
   titles?: Record<number, string>   // property names when the quote covers several
+  hideDeposit?: boolean             // paying by LPO or bank transfer: no deposit line
 }>(), { currency: 'KES', label: 'Pick an option', depositBp: 5000 })
 const emit = defineEmits<{ 'update:modelValue': [tier: string] }>()
 const { t } = useQuoteStrings()
