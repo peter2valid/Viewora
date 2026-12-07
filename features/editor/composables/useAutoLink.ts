@@ -69,13 +69,33 @@ export type SceneRename = {
   suggestedName: string
 }
 
+type AutoLinkRunStatus = {
+  runId: string
+  stage: 'queued' | 'analysing' | 'ready' | 'partial' | 'failed'
+  progress: number
+  total: number
+  completed: number
+  failed: number
+  currentScene?: string
+  message: string
+  result?: any
+  failedScenes?: Array<{ sceneId: string; sceneName: string; reason: string }>
+}
+
 export function useAutoLink(spaceId: string) {
   const { $posthog } = useNuxtApp() as any
+  const { apiFetch } = useApiFetch()
   const showModal    = ref(false)
   const isAnalyzing  = ref(false)
   const isApplying   = ref(false)
   const errorMsg     = ref<string | null>(null)
   const progress     = ref<string | null>(null)
+  const progressPercent = ref(0)
+  const runId = ref<string | null>(null)
+  const failedScenes = ref<Array<{ sceneId: string; sceneName: string; reason: string }>>([])
+  let pollGeneration = 0
+  let appliedCurrentRun = false
+  let loadedRun = false
 
   const suggestions      = ref<AutoLinkSuggestion[]>([])
   const infoHotspots     = ref<InfoHotspotSuggestion[]>([])
@@ -130,110 +150,90 @@ export function useAutoLink(spaceId: string) {
     }
   }
 
-  async function open() {
-    floorPlanNotes.value = null
-    showModal.value    = true
-    isAnalyzing.value  = true
-    progress.value     = null
-    errorMsg.value     = null
-    suggestions.value      = []
-    infoHotspots.value     = []
+  function resetVisionResults() {
+    suggestions.value = []
+    infoHotspots.value = []
     hotspotDeletions.value = []
-    sceneRenames.value     = []
-    hotspotFixes.value     = []
-    sceneSettings.value    = []
+    sceneRenames.value = []
+    hotspotFixes.value = []
+    sceneSettings.value = []
+    failedScenes.value = []
+  }
 
-    // Build request URL and auth token from Nuxt composables.
-    // We use native fetch (not apiFetch/$fetch) because $fetch buffers the
-    // entire response before resolving — incompatible with SSE streaming.
-    const session = useSupabaseSession()
-    const config  = useRuntimeConfig()
-    const baseURL = (config.public.apiBaseUrl as string | undefined) || ''
-    const token   = session.value?.access_token ?? ''
-
-    const url = baseURL
-      ? `${baseURL.replace(/\/$/, '')}/spaces/${spaceId}/auto-link`
-      : `/api/spaces/${spaceId}/auto-link`
-
-    try {
-      const response = await fetch(url, {
-        method:  'POST',
-        headers: {
-          'Authorization': token ? `Bearer ${token}` : '',
-          'Accept':        'text/event-stream',
-        },
-      })
-
-      if (!response.ok) {
-        // Early error before SSE starts (e.g. 404, 503) — parse JSON envelope
-        const body = await response.json().catch(() => ({})) as any
-        throw new Error(
-          body?.message ||
-          body?.data?.message ||
-          body?.statusMessage ||
-          `Request failed (HTTP ${response.status})`,
-        )
-      }
-
-      if (!response.body) throw new Error('No response body from server.')
-
-      // Read the SSE stream
-      const reader  = response.body.getReader()
-      const decoder = new TextDecoder()
-      let   buffer  = ''
-      let   gotComplete = false
-
+  async function pollRun(id: string, generation: number) {
+    const deadline = Date.now() + 6 * 60 * 60_000
+    let transientErrors = 0
+    while (generation === pollGeneration && Date.now() < deadline) {
       try {
-        while (true) {
-          const { done, value } = await reader.read()
-          if (done) break
-
-          buffer += decoder.decode(value, { stream: true })
-
-          // SSE events are separated by \n\n
-          const parts = buffer.split('\n\n')
-          buffer = parts.pop() ?? ''
-
-          for (const part of parts) {
-            if (!part.trim()) continue
-
-            let eventType = 'message'
-            let dataStr   = ''
-
-            for (const line of part.split('\n')) {
-              if (line.startsWith('event: '))      eventType = line.slice(7).trim()
-              else if (line.startsWith('data: '))  dataStr   = line.slice(6).trim()
-            }
-
-            if (!dataStr) continue
-
-            let parsed: any
-            try { parsed = JSON.parse(dataStr) } catch { continue }
-
-            if (eventType === 'progress') {
-              progress.value = `Analysing scene ${parsed.sceneIndex} of ${parsed.total} — ${parsed.sceneName}`
-            } else if (eventType === 'complete') {
-              gotComplete = true
-              applyResults(parsed)
-            } else if (eventType === 'error') {
-              throw new Error(parsed.message || 'Analysis failed on the server.')
-            }
-          }
+        const status = await apiFetch(`/spaces/${spaceId}/auto-link/${id}`) as AutoLinkRunStatus
+        transientErrors = 0
+        progress.value = status.message
+        progressPercent.value = status.progress
+        failedScenes.value = status.failedScenes ?? []
+        if (status.stage === 'ready' || status.stage === 'partial' || status.stage === 'failed') {
+          if (status.result) applyResults(status.result)
+          loadedRun = true
+          isAnalyzing.value = false
+          if (status.stage === 'failed' && !status.result) errorMsg.value = status.message
+          return
         }
-      } finally {
-        reader.releaseLock()
+      } catch (err: any) {
+        if (++transientErrors >= 3) throw err
       }
+      await new Promise(resolve => setTimeout(resolve, 2500))
+    }
+    if (generation === pollGeneration) throw new Error('Auto Link is still processing. Reopen this panel to continue watching it.')
+  }
 
-      if (!gotComplete) {
-        throw new Error('Analysis was interrupted before completing. Please try again.')
+  async function open(force = false) {
+    floorPlanNotes.value = null
+    showModal.value = true
+    if (!force && loadedRun && !appliedCurrentRun) return
+    if (!force && runId.value && isAnalyzing.value) {
+      const generation = ++pollGeneration
+      try { await pollRun(runId.value, generation) }
+      catch (err: any) {
+        if (generation === pollGeneration) {
+          errorMsg.value = err?.data?.statusMessage || err?.message || 'Could not reconnect to Auto Link.'
+          isAnalyzing.value = false
+        }
       }
+      return
+    }
+    isAnalyzing.value = true
+    progress.value = 'Starting Auto Link…'
+    progressPercent.value = 0
+    errorMsg.value = null
+    if (force || appliedCurrentRun) resetVisionResults()
+    loadedRun = false
+    const generation = ++pollGeneration
+    try {
+      const started = await apiFetch(`/spaces/${spaceId}/auto-link`, {
+        method: 'POST', body: { force: force || appliedCurrentRun },
+      }) as { runId: string; resumed: boolean }
+      appliedCurrentRun = false
+      runId.value = started.runId
+      await pollRun(started.runId, generation)
     } catch (err: any) {
-      errorMsg.value =
-        err?.message ||
-        'Analysis failed. Check that the Gemini API key is configured on the server.'
-    } finally {
+      if (generation !== pollGeneration) return
+      errorMsg.value = err?.data?.statusMessage || err?.message || 'Auto Link could not start. Try again.'
       isAnalyzing.value = false
-      progress.value    = null
+    }
+  }
+
+  async function retryFailed() {
+    if (!runId.value || !failedScenes.value.length || isAnalyzing.value) return
+    errorMsg.value = null
+    isAnalyzing.value = true
+    progress.value = `Retrying ${failedScenes.value.length} failed scene${failedScenes.value.length === 1 ? '' : 's'}…`
+    const generation = ++pollGeneration
+    try {
+      await apiFetch(`/spaces/${spaceId}/auto-link/${runId.value}/retry`, { method: 'POST' })
+      await pollRun(runId.value, generation)
+    } catch (err: any) {
+      if (generation !== pollGeneration) return
+      errorMsg.value = err?.data?.statusMessage || err?.message || 'Could not retry the failed scenes.'
+      isAnalyzing.value = false
     }
   }
 
@@ -242,6 +242,10 @@ export function useAutoLink(spaceId: string) {
    * pinned near it. Geometry only — no AI, no credits, answers in a second.
    */
   async function openFromFloorPlan() {
+    pollGeneration++
+    runId.value = null
+    loadedRun = false
+    failedScenes.value = []
     showModal.value   = true
     isAnalyzing.value = true
     progress.value    = 'Reading your floor plan…'
@@ -336,15 +340,34 @@ export function useAutoLink(spaceId: string) {
   ) {
     isApplying.value = true
     errorMsg.value   = null
+    let completed = false
+    const selectedNav = suggestions.value.filter(s => selectedSuggestions.value.has(s._id))
+    const metrics = {
+      nav: selectedNav.length,
+      rejectedNav: suggestions.value.length - selectedNav.length,
+      info: selectedInfoHotspots.value.size,
+      deletions: selectedDeletions.value.size,
+      renames: selectedRenames.value.size,
+      fixes: selectedFixes.value.size,
+      settings: selectedSettings.value.size,
+    }
+    const operationKey = (kind: string, id: string) =>
+      `autolink_${(runId.value || `floor_${spaceId}`).replace(/[^A-Za-z0-9_-]/g, '')}_${kind}_${id.replace(/[^A-Za-z0-9_-]/g, '')}`.slice(0, 180)
+    const unselect = (target: typeof selectedSuggestions, id: string) => {
+      target.value = new Set([...target.value].filter(value => value !== id))
+    }
     try {
-      const selectedNav = suggestions.value.filter(s => selectedSuggestions.value.has(s._id))
       // 1. Renames first (scene names used in hotspot labels)
       for (const r of sceneRenames.value) {
-        if (selectedRenames.value.has(r._id)) await onRename(r.sceneId, r.suggestedName)
+        if (!selectedRenames.value.has(r._id)) continue
+        await onRename(r.sceneId, r.suggestedName)
+        unselect(selectedRenames, r._id)
       }
       // 2. Delete bad hotspots
       for (const d of hotspotDeletions.value) {
-        if (selectedDeletions.value.has(d._id)) await onDeleteHotspot(d.hotspotId)
+        if (!selectedDeletions.value.has(d._id)) continue
+        await onDeleteHotspot(d.hotspotId)
+        unselect(selectedDeletions, d._id)
       }
       // 3. Fix existing hotspots (move / relabel)
       for (const f of hotspotFixes.value) {
@@ -353,6 +376,7 @@ export function useAutoLink(spaceId: string) {
         if (f.yaw != null && f.pitch != null) { body.yaw = f.yaw; body.pitch = f.pitch }
         if (f.newLabel) body.label = f.newLabel
         await onUpdateHotspot(f.hotspotId, f.sceneId, body)
+        unselect(selectedFixes, f._id)
       }
       // 4. Scene settings (opening view + category)
       for (const c of sceneSettings.value) {
@@ -361,6 +385,7 @@ export function useAutoLink(spaceId: string) {
         if (c.initialYawDeg != null) { body.initial_yaw = c.initialYawDeg; body.initial_pitch = 0 }
         if (c.group) body.group_name = c.group
         await onUpdateScene(c.sceneId, body)
+        unselect(selectedSettings, c._id)
       }
       // 5. Create navigation hotspots
       for (const s of suggestions.value) {
@@ -372,7 +397,9 @@ export function useAutoLink(spaceId: string) {
           label:            s.label,
           target_scene_id:  s.toSceneId,
           content:          { icon: s.icon, scale: s.scale ?? 1 },
+          idempotency_key:  operationKey('nav', s._id),
         })
+        unselect(selectedSuggestions, s._id)
       }
       // 6. Create info hotspots
       for (const h of infoHotspots.value) {
@@ -388,32 +415,40 @@ export function useAutoLink(spaceId: string) {
             scale:      h.scale ?? 1,
             label_bold: h.labelBold || undefined,
           },
+          idempotency_key: operationKey('info', h._id),
         })
+        unselect(selectedInfoHotspots, h._id)
       }
       $posthog?.capture('ai_autolink_applied', {
         source: suggestions.value.some(s => s.source === 'floor_plan') ? 'floor_plan' : 'vision',
-        selected_navigation_count: selectedNav.length,
-        rejected_navigation_count: suggestions.value.length - selectedNav.length,
-        selected_info_count: selectedInfoHotspots.value.size,
-        selected_deletion_count: selectedDeletions.value.size,
-        selected_rename_count: selectedRenames.value.size,
-        selected_fix_count: selectedFixes.value.size,
-        selected_setting_count: selectedSettings.value.size,
+        selected_navigation_count: metrics.nav,
+        rejected_navigation_count: metrics.rejectedNav,
+        selected_info_count: metrics.info,
+        selected_deletion_count: metrics.deletions,
+        selected_rename_count: metrics.renames,
+        selected_fix_count: metrics.fixes,
+        selected_setting_count: metrics.settings,
       })
+      if (runId.value) {
+        await apiFetch(`/spaces/${spaceId}/auto-link/${runId.value}/applied`, { method: 'POST' }).catch(() => {})
+      }
+      appliedCurrentRun = true
       showModal.value = false
+      completed = true
     } catch {
-      errorMsg.value = 'Some changes could not be applied. Please try again.'
+      errorMsg.value = 'Some changes were applied. Only the remaining selected items will be retried.'
     } finally {
       isApplying.value = false
     }
+    return completed
   }
 
   return {
-    showModal, isAnalyzing, isApplying, errorMsg, progress,
+    showModal, isAnalyzing, isApplying, errorMsg, progress, progressPercent, runId, failedScenes,
     suggestions, infoHotspots, hotspotDeletions, sceneRenames, hotspotFixes, sceneSettings,
     selectedSuggestions, selectedInfoHotspots, selectedDeletions, selectedRenames, selectedFixes, selectedSettings,
     hasSelections,
-    open, openFromFloorPlan, floorPlanNotes, close,
+    open, retryFailed, openFromFloorPlan, floorPlanNotes, close,
     toggleSuggestion, toggleInfoHotspot, toggleDeletion, toggleRename, toggleFix, toggleSetting,
     apply,
   }

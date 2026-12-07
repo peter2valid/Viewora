@@ -586,16 +586,28 @@
             <div v-if="autoLinkAnalyzing" class="al-loading">
               <div class="al-spinner" />
               <p class="al-loading__text">{{ autoLinkProgress ?? 'Working…' }}</p>
+              <div class="al-progress" role="progressbar" aria-label="Auto Link progress" aria-valuemin="0" aria-valuemax="100" :aria-valuenow="autoLinkProgressPercent">
+                <span :style="{ width: `${autoLinkProgressPercent}%` }" />
+              </div>
+              <p class="al-loading__hint">You can close this window. Analysis continues safely in the background.</p>
             </div>
 
             <!-- Error state -->
-            <div v-else-if="autoLinkError" class="al-error">
+            <div v-else-if="autoLinkError && !autoLinkSuggestions.length && !autoLinkInfoHotspots.length && !autoLinkRenames.length && !autoLinkDeletions.length && !autoLinkFixes.length && !autoLinkSceneSettings.length" class="al-error">
               <p>{{ autoLinkError }}</p>
               <button class="al-btn al-btn--secondary" @click="closeAutoLink">Close</button>
             </div>
 
             <!-- Results -->
             <div v-else>
+              <div v-if="autoLinkError" class="al-notes al-notes--warning">
+                <p>{{ autoLinkError }}</p>
+              </div>
+              <div v-if="autoLinkFailedScenes.length" class="al-notes al-notes--warning">
+                <p><strong>{{ autoLinkFailedScenes.length }} scene{{ autoLinkFailedScenes.length === 1 ? '' : 's' }} need another try.</strong> Completed scenes and suggestions are saved.</p>
+                <p class="al-notes__sub">{{ autoLinkFailedScenes.map(scene => scene.sceneName).join(', ') }}</p>
+                <button class="al-btn al-btn--secondary" @click="retryAutoLinkFailed">Retry failed scenes</button>
+              </div>
               <!-- Rename scenes -->
               <template v-if="autoLinkRenames.length">
                 <p class="al-section-label">Rename scenes</p>
@@ -745,7 +757,7 @@
               </p>
 
               <div class="al-actions">
-                <button class="al-btn al-btn--secondary" @click="closeAutoLink">Cancel</button>
+                <button class="al-btn al-btn--secondary" @click="closeAutoLink">Close</button>
                 <button
                   class="al-btn al-btn--primary"
                   :disabled="autoLinkApplying || !autoLinkHasSelections()"
@@ -1247,7 +1259,10 @@ const {
   selectedFixes: autoLinkSelectedFixes,
   selectedSettings: autoLinkSelectedSettings,
   hasSelections: autoLinkHasSelections,
+  progressPercent: autoLinkProgressPercent,
+  failedScenes: autoLinkFailedScenes,
   open: openAutoLink,
+  retryFailed: retryAutoLinkFailed,
   openFromFloorPlan: openAutoLinkFromPlan,
   floorPlanNotes: autoLinkPlanNotes,
   close: closeAutoLink,
@@ -1270,7 +1285,9 @@ async function aiCreateHotspot(sceneId: string, payload: object) {
     writes.touch(mapped.id)
     hotspotsByScene.value = {
       ...hotspotsByScene.value,
-      [sceneId]: [...(hotspotsByScene.value[sceneId] ?? []), mapped],
+      [sceneId]: (hotspotsByScene.value[sceneId] ?? []).some(h => h.id === mapped.id)
+        ? (hotspotsByScene.value[sceneId] ?? []).map(h => h.id === mapped.id ? mapped : h)
+        : [...(hotspotsByScene.value[sceneId] ?? []), mapped],
     }
   }
 }
@@ -1506,7 +1523,7 @@ async function aiUpdateListing(body: object) {
 }
 
 async function handleAutoLinkApplyRaw() {
-  await applyAutoLink(
+  const completed = await applyAutoLink(
     // rename callback
     async (sceneId, name) => {
       const prev = scenes.value.slice()
@@ -1517,6 +1534,7 @@ async function handleAutoLinkApplyRaw() {
         writes.forget(sceneId)
         const before = prev.find(s => s.id === sceneId)
         if (before) scenes.value = scenes.value.map(s => s.id === sceneId ? { ...s, name: before.name } : s)
+        throw new Error('Could not rename scene')
       }
     },
     aiCreateHotspot,
@@ -1524,7 +1542,10 @@ async function handleAutoLinkApplyRaw() {
     aiUpdateHotspot,
     aiUpdateScene,
   )
-  showToast('Tour edited by AI!')
+  showToast(
+    completed ? 'Tour edited by AI!' : 'Some changes were applied. Review the remaining items and try again.',
+    completed ? 'success' : 'error',
+  )
 }
 
 // ── AI assistant ──────────────────────────────────────────────────────────────
@@ -3509,6 +3530,9 @@ defineExpose({
 }
 .al-loading__text { font-size: 14px; font-weight: 600; color: #111; }
 .al-loading__sub  { font-size: 12px; color: #888; }
+.al-loading__hint { max-width: 360px; text-align: center; font-size: 12px; line-height: 1.45; color: #777; }
+.al-progress { width: min(360px, 100%); height: 6px; overflow: hidden; border-radius: 999px; background: #e7e9ed; }
+.al-progress span { display: block; height: 100%; border-radius: inherit; background: #3b82f6; transition: width 160ms ease; }
 
 .al-error {
   display: flex;
@@ -3633,6 +3657,7 @@ defineExpose({
 .al-notes p { margin: 0; }
 .al-notes strong { color: #1f1a0b; }
 .al-notes__sub { color: #6b5e35; font-size: 12px; }
+.al-notes--warning .al-btn { align-self: flex-start; margin-top: 2px; }
 /* The topbar classes are styled inside ShareModal.vue (scoped), so this window needs its own. */
 .al-modal .share-modal__topbar { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin: -4px 0 12px; }
 .al-modal .share-modal__title { margin: 0; font-size: 17px; font-weight: 700; color: #202124; }
@@ -3674,6 +3699,10 @@ defineExpose({
 .al-btn--secondary:hover:not(:disabled) { background: #e5e5e5; }
 .al-btn--primary { background: #3b82f6; color: #fff; }
 .al-btn--primary:hover:not(:disabled) { background: #2563eb; }
+
+@media (prefers-reduced-motion: reduce) {
+  .al-progress span { transition: none; }
+}
 
 .al-spinner {
   width: 22px;
