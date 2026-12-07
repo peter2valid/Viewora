@@ -1,12 +1,12 @@
 // Ground arrows: thick white chevrons lying on the floor, one per direction
 // you can walk, like the arrows in a street-level map viewer.
 //
-// They are real flat shapes fixed on the floor of the room, around the spot
-// the photo was taken from (groundArrowLayout.ts), projected through the same
-// camera as the photo every frame. So they behave like part of the room:
-// turning only turns the camera (nothing slides); look up and they sink out
-// of view with the floor; look down and you see them all round your feet.
-// They never stand up and face the screen.
+// They are real flat shapes on a small ring on the floor in front of the
+// visitor (groundArrowLayout.ts), projected through the same camera as the
+// photo every frame: the arrow ahead and the one behind show side by side,
+// turning spins the ring in place, and looking up or down they stay on the
+// photographed floor. They never stand up and face the screen. Size and
+// spacing follow the device (groundArrowMetrics → fitFloorRing).
 //
 // Drawn as SVG polygons over the panorama (crisp, cheap on low-end phones),
 // with an invisible real <button> over each one for taps, keyboard and screen
@@ -15,8 +15,9 @@
 
 import type { PsvViewerHandle } from './psvAdapter'
 import {
-  angleDiff, arrowDistance, arrowOnFloor, ARROW_THICKNESS, focalPx, groundArrows, HOVER_GROW,
-  inFrontOfCamera, MERGE_ANGLE, projectFloorPoint, spreadYaws, underDock, type ArrowLink,
+  angleDiff, arrowOnFloor, fitFloorRing, focalPx, groundArrowMetrics, groundArrows, HOVER_GROW,
+  inFrontOfCamera, MERGE_ANGLE, projectFloorPoint, ringCentre, smallestGap, spreadYaws, THICKNESS_SHARE, underDock,
+  type ArrowLink,
 } from './groundArrowLayout'
 export { GROUND_ARROW_CHEVRON } from './groundArrowLayout'
 
@@ -105,12 +106,13 @@ export function attachGroundArrows(
 
   type Drawn = {
     link: ArrowLink; drawYaw: number; btn: HTMLButtonElement
-    shadow: SVGPolygonElement; side: SVGPathElement; top: SVGPolygonElement; distance: number
+    shadow: SVGPolygonElement; side: SVGPathElement; top: SVGPolygonElement
     /** Where its label goes (top centre of the drawn arrow), or null when off screen. */
     anchor: { x: number; y: number } | null
   }
   let arrows: Drawn[] = []
   let focused: ArrowLink | null = null
+  let gap = Math.PI
 
   let hovered: ArrowLink | null = null
   let highlighted: ArrowLink | null = null
@@ -134,6 +136,7 @@ export function attachGroundArrows(
     const links = sceneId ? groundArrows(opts.getLinks(sceneId)) : []
     // Rooms in nearly the same direction: fan their arrows apart.
     const drawn = spreadYaws(links.map(l => l.yaw))
+    gap = smallestGap(drawn)
     arrows = links.map((link, i) => {
       const shadow = svgEl('polygon', 'vo-ga__shadow')
       const side = svgEl('path', 'vo-ga__side')
@@ -165,7 +168,7 @@ export function attachGroundArrows(
         schedule()
       })
       buttons.appendChild(btn)
-      return { link, drawYaw: drawn[i], btn, shadow, side, top, distance: arrowDistance(link.pitch), anchor: null }
+      return { link, drawYaw: drawn[i], btn, shadow, side, top, anchor: null }
     })
     place()
   }
@@ -201,7 +204,12 @@ export function attachGroundArrows(
     const width = container!.clientWidth
     const vFov = Number(viewer.state?.vFov) || 60
     // Things under the arrows (dock, badge): the floor runs on underneath them.
-    const clearance = measuredClearance(width / 2)
+    const clearance = measuredClearance(Math.min(width / 2, 180))
+    // Size and spacing for this device and this many arrows, then onto the floor.
+    const metrics = groundArrowMetrics(width, height, arrows.length, clearance, gap)
+    const ring = fitFloorRing({ height, vFovDeg: vFov, icon: metrics.icon, radius: metrics.radius, bottom: metrics.bottom, clearance })
+    const centre = ringCentre(ring, pos.pitch)
+    const lift = ring.width * THICKNESS_SHARE
     const dockLine = clearance > 0 ? height - clearance - 2 : height + 1
     const focal = focalPx(height, vFov)
     const cx = width / 2
@@ -215,8 +223,8 @@ export function attachGroundArrows(
       const theta = angleDiff(a.drawYaw, pos.yaw)
       const on = a.link === hovered || a.link === highlighted
       const grow = on ? HOVER_GROW : 1
-      const floor = arrowOnFloor(a.distance, theta, 0, grow)
-      const top = arrowOnFloor(a.distance, theta, ARROW_THICKNESS, grow)
+      const floor = arrowOnFloor(ring, centre, theta, 0, grow)
+      const top = arrowOnFloor(ring, centre, theta, lift, grow)
       const ahead = [...floor, ...top].every(p => inFrontOfCamera(p, pos.pitch))
       const sFloor = ahead ? toScreen(floor) : []
       const sTop = ahead ? toScreen(top) : []
@@ -225,7 +233,7 @@ export function attachGroundArrows(
       for (const el of [a.shadow, a.side, a.top]) el.style.display = visible ? '' : 'none'
       if (!visible) { a.anchor = null; continue }
       // Shadow: the footprint, a touch larger, softened by the CSS blur.
-      a.shadow.setAttribute('points', str(toScreen(arrowOnFloor(a.distance, theta, 0, grow * 1.04))))
+      a.shadow.setAttribute('points', str(toScreen(arrowOnFloor(ring, centre, theta, 0, grow * 1.04))))
       // Side walls: one quad per edge between the footprint and the top face,
       // so the slab's visible edge is solid and joined to the top.
       let walls = ''
