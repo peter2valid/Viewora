@@ -117,37 +117,58 @@ export const CHEVRON_UV: ReadonlyArray<readonly [number, number]> = (() => {
 })()
 
 // ── The floor ────────────────────────────────────────────────────────────
-// The arrows are real flat shapes on the floor plane, projected through the
-// same camera as the photo, like a street-level map viewer: look up and they
-// slide down out of view; look down and you see them from above; turn and
-// they turn with the floor. Nothing is "tilted to look like" a floor.
+// The arrows are real flat shapes on the floor, fixed in the room around the
+// spot the photo was taken from, like a street-level map viewer: each lies a
+// step or two out along its own direction, pointing away from you. Turning
+// is then only the camera turning (nothing slides across the floor); looking
+// up the arrows sink out of view with the floor; looking down you see them
+// all around your feet.
 //
 // Frame: relative to the way the visitor faces. x right, y up, z ahead; the
 // camera at the origin, the floor at y = −EYE. Only angles reach the screen,
-// so the unit is arbitrary: a ring on a floor 1 below at distance d looks
-// exactly like one on a floor 1.6 below at 1.6 d, and so it sits on the
-// photographed floor whatever the tripod height (for a level panorama).
+// so the unit is arbitrary: everything is in eye heights (camera heights).
 
 export const EYE = 1
 
 export interface FloorPoint { x: number; y: number; z: number }
 
-/** The ring on the floor: its centre `ahead` of the camera, arrows `radius` from it, each `width` × `depth`. */
-export interface FloorRing { ahead: number; radius: number; width: number; depth: number; lift: number }
+/** Arrow size on the floor, in eye heights. */
+export const ARROW_WIDTH = 0.65
+/** How far out each arrow lies (eye heights): its default, and the range it is kept in. */
+export const ARROW_DISTANCE = 2
+export const ARROW_DISTANCE_MIN = 1.3
+export const ARROW_DISTANCE_MAX = 2.8
+/** Thickness of the arrow slab (eye heights): just enough for a grey edge. */
+export const ARROW_THICKNESS = 0.012
+/** Hover growth. */
+export const HOVER_GROW = 1.1
 
 /**
- * One arrow lying on the floor, pointing `theta` from straight ahead
- * (radians, positive = to the right), placed on the ring in that direction.
- * `raise` lifts it off the floor (the arrow's top face), `grow` scales it
+ * How far out an arrow lies, from the pitch of the spot it leads to (a floor
+ * link's pitch, negative below the horizon): halfway there, so it sits on the
+ * clear floor before the target, not on a wall or a heap past it, and kept
+ * within ARROW_DISTANCE_MIN…MAX. A link at or above the horizon (no floor
+ * distance to read) gets the default.
+ */
+export function arrowDistance(linkPitch: number): number {
+  if (!Number.isFinite(linkPitch) || linkPitch > -(3 * Math.PI) / 180) return ARROW_DISTANCE
+  const target = EYE / Math.tan(-linkPitch)
+  return Math.max(ARROW_DISTANCE_MIN, Math.min(ARROW_DISTANCE_MAX, target * 0.5))
+}
+
+/**
+ * One arrow on the floor, `distance` out in direction `theta` (radians from
+ * where the visitor faces, positive = right), pointing outwards along it.
+ * `raise` lifts it off the floor (the slab's top face), `grow` scales it
  * about its own centre (hover).
  */
-export function arrowOnFloor(ring: FloorRing, theta: number, raise = 0, grow = 1): FloorPoint[] {
+export function arrowOnFloor(distance: number, theta: number, raise = 0, grow = 1): FloorPoint[] {
   const sin = Math.sin(theta)
   const cos = Math.cos(theta)
-  const cx = ring.radius * sin
-  const cz = ring.ahead + ring.radius * cos
-  const w = ring.width * grow
-  const d = ring.depth * grow
+  const cx = distance * sin
+  const cz = distance * cos
+  const w = ARROW_WIDTH * grow
+  const d = ARROW_WIDTH * CHEVRON_ASPECT * grow
   return CHEVRON_UV.map(([u, v]) => ({
     // across = (cos, −sin), along = (sin, cos)
     x: cx + u * w * cos + v * d * sin,
@@ -182,66 +203,11 @@ export function floorPointDirection(p: FloorPoint, viewYaw: number): { yaw: numb
 
 /**
  * A point is drawable when it is well in front of the camera: less than
- * ~78° off the view axis. Past that, perspective stretches it without limit.
+ * ~70° off the view axis. Past that, perspective stretches it into a giant smear.
  */
 export function inFrontOfCamera(p: FloorPoint, pitch: number): boolean {
   const depth = p.y * Math.sin(pitch) + p.z * Math.cos(pitch)
-  return depth > 0.2 * Math.hypot(p.x, p.y, p.z)
-}
-
-/**
- * Where the ring may sit on the floor, in eye heights ahead of the camera:
- * close enough that the arrows read as arrows (a farther ring is seen too
- * edge-on, as slivers on the horizon), not so close that they sit at your feet.
- * 3.2 eye heights ahead is about 17° below the horizon.
- */
-export const AHEAD_MIN = 1.8
-export const AHEAD_MAX = 3.2
-/** Arrow width on the floor, in eye heights (about 0.8 of a camera's height: a wide floor arrow). */
-export const ARROW_WIDTH_MIN = 0.7
-export const ARROW_WIDTH_MAX = 1.0
-/** An arrow is never further from the ring's centre than this share of the ring's distance (keeps the arrow behind you from looming). */
-export const MAX_RADIUS_SHARE = 0.42
-/** Hover growth. */
-export const HOVER_GROW = 1.1
-/** Camera pitch range a ring is fitted for (radians, −35°…0). */
-const FIT_PITCH_MIN = (-35 * Math.PI) / 180
-
-/**
- * Size and place the ring on the floor so that, seen from `pitch` (the
- * camera's pitch when the visitor arrived in the room), it shows like the
- * screen layout in `metrics`: centre `bottom` px up from the view's bottom
- * edge, arrows `icon` px wide, `radius` px from the centre.
- *
- * Kept to a real-world spot and size (AHEAD_*, ARROW_WIDTH_*): when the
- * dock leaves little floor in view, the ring is not pushed off towards the
- * horizon; the part under the dock is simply covered by it, as if the floor
- * ran on underneath, and looking down a little brings it into view.
- *
- * It does not depend on where the visitor looks afterwards: the arrows stay
- * on one patch of floor while they turn and look up and down.
- */
-export function fitFloorRing(o: {
-  width: number; height: number; vFovDeg: number
-  icon: number; radius: number; bottom: number; pitch?: number
-}): FloorRing {
-  const focal = focalPx(o.height, o.vFovDeg)
-  const pitch = Math.max(FIT_PITCH_MIN, Math.min(0, Number.isFinite(o.pitch) ? o.pitch! : 0))
-  // Direction of the ring's centre: `below` px under the view's middle, seen from `pitch`.
-  const below = o.height / 2 - o.bottom
-  const dip = Math.atan(below / focal) - pitch
-  // Below the horizon: as far along the floor as that direction meets it; at or above it, as far as allowed.
-  const fit = dip > 1e-6 ? EYE / Math.tan(dip) : AHEAD_MAX
-  const ahead = Math.max(AHEAD_MIN, Math.min(AHEAD_MAX, fit))
-  // Pixels → floor units at the ring's distance.
-  const scale = Math.hypot(ahead, EYE) / focal
-  let width = Math.max(ARROW_WIDTH_MIN, Math.min(ARROW_WIDTH_MAX, o.icon * scale)) * EYE
-  // Room for the arrows not to touch (a width apart at 60°), but never far from the centre.
-  const radius = Math.min(Math.max(o.radius * scale, width * 1.05), ahead * MAX_RADIUS_SHARE)
-  width = Math.min(width, radius / 1.05)
-  const depth = width * CHEVRON_ASPECT
-  // The top face sits a little above the floor, so the grey edge shows like the side of a solid piece.
-  return { ahead, radius, width, depth, lift: depth * 0.16 }
+  return depth > 0.34 * Math.hypot(p.x, p.y, p.z)
 }
 
 /** True when all of these screen points (y down, px) are below `limitY` (the top of the dock): the arrow is entirely covered. */
