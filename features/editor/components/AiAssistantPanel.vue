@@ -55,7 +55,7 @@
         <section v-if="scope !== 'region'" class="ai-quality" aria-labelledby="ai-quality-title">
           <p id="ai-quality-title" class="ai-section ai-quality__title">Panorama finish</p>
           <p class="ai-quality__copy">
-            {{ scope === 'tour' ? 'Give every scene consistent lighting and clean mobile detail.' : 'Balance lighting and rebuild this 360° photo at full quality.' }} No paid photo edit is used.
+            {{ scope === 'tour' ? 'Give every scene consistent lighting and crisp 360° detail.' : 'Balance lighting and rebuild this 360° photo with crisp full-resolution detail.' }} No paid photo edit is used.
           </p>
           <div class="ai-quality__options">
             <button
@@ -227,9 +227,9 @@ const scopeOptions: Array<{ value: AiScope; label: string }> = [
 const selectedCount = computed(() => applicable.value.filter(p => selected.value.has(p.id)).length)
 
 const qualityOptions: Array<{ value: PanoramaQualityLook; label: string; detail: string }> = [
-  { value: 'balanced', label: 'Balanced', detail: 'Recommended' },
-  { value: 'bright', label: 'Brighter', detail: 'For dark captures' },
-  { value: 'original', label: 'Camera colour', detail: 'No adaptive grade' },
+  { value: 'balanced', label: 'Enhanced', detail: 'Recommended' },
+  { value: 'bright', label: 'Bright + crisp', detail: 'For dark captures' },
+  { value: 'original', label: 'Camera colour', detail: 'Crisp, original tone' },
 ]
 const confirmQuality = ref<PanoramaQualityLook | null>(null)
 let confirmTimer: ReturnType<typeof setTimeout> | undefined
