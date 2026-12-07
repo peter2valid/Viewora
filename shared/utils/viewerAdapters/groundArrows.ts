@@ -17,7 +17,7 @@
 import type { PsvViewerHandle } from './psvAdapter'
 import {
   angleDiff, arrowOnScreen, arrowRing, groundArrowMetrics, groundArrows, HOVER_GROW, MERGE_ANGLE,
-  RING_GAP, ringOpacity, ringReachPx, smallestGap, spreadYaws, THICKNESS_SHARE, type ArrowLink,
+  RING_GAP, ringOpacity, ringReachPx, ringViewAngle, smallestGap, spreadYaws, THICKNESS_SHARE, type ArrowLink,
 } from './groundArrowLayout'
 export { GROUND_ARROW_CHEVRON } from './groundArrowLayout'
 
@@ -40,7 +40,7 @@ const CSS = `
 .vo-ga--hidden .vo-ga__btn { pointer-events: none; visibility: hidden; }
 .vo-ga__svg { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; transition: opacity 160ms ease; }
 .vo-ga__shadow { fill: #000; opacity: 0.4; filter: blur(3px); }
-.vo-ga__side { fill: #9aa1ab; stroke: #9aa1ab; stroke-width: 1; stroke-linejoin: round; }
+.vo-ga__side { fill: #4b5563; stroke: #4b5563; stroke-width: 1; stroke-linejoin: round; }
 .vo-ga__top { fill: #f3f4f6; stroke: #f3f4f6; stroke-width: 1; stroke-linejoin: round; transition: fill 120ms ease; }
 .vo-ga__top--on { fill: #fff; stroke: #fff; }
 .vo-ga__top--focus { stroke: #2563eb; stroke-width: 4; }
@@ -199,8 +199,9 @@ export function attachGroundArrows(
   function place() {
     frame = 0
     if (destroyed) return
-    // Only the heading moves the ring: pitch, zoom and field of view never
-    // move or resize it. Looking up at the ceiling or sky only fades it out.
+    // The ring stays on one screen spot. The heading spins it; the pitch only
+    // changes the angle it is seen from (from above looking down, edge-on
+    // looking up), like Street View. Zoom and the photo's lens never touch it.
     const pos = viewer.getPosition?.() ?? { yaw: 0, pitch: 0 }
     const yaw = Number(pos.yaw) || 0
     const opacity = ringOpacity(Number(pos.pitch) || 0)
@@ -211,11 +212,11 @@ export function attachGroundArrows(
     const clearance = measuredClearance(Math.min(width / 2, 180))
     // Size and spacing for this device and this many arrows.
     const metrics = groundArrowMetrics(width, height, arrows.length, clearance, gap)
-    const ring = arrowRing(metrics.icon, metrics.radius)
+    const ring = arrowRing(metrics.icon, metrics.radius, ringViewAngle(Number(pos.pitch) || 0))
     const lift = ring.width * THICKNESS_SHARE
-    // One fixed spot: low in the middle, with the arrow behind (the lowest
-    // reach of the ring) clear of the dock by RING_GAP.
-    const bottom = Math.max(metrics.bottom, clearance + ringReachPx(ring) + RING_GAP)
+    // One fixed spot: low in the middle, with the arrow behind (the ring's
+    // lowest reach at ANY viewing angle) clear of the dock by RING_GAP.
+    const bottom = Math.max(metrics.bottom, clearance + ringReachPx(metrics.icon, metrics.radius) + RING_GAP)
     const cx = width / 2
     const cy = height - bottom
     const toScreen = (pts: { x: number; y: number }[]) => pts.map(p => ({ x: cx + p.x, y: cy + p.y }))

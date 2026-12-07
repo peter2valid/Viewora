@@ -117,48 +117,61 @@ export const CHEVRON_UV: ReadonlyArray<readonly [number, number]> = (() => {
 })()
 
 // ── The arrow ring ───────────────────────────────────────────────────────
-// Street View's arrows are a heads-up layer: a small ring of chevrons lying
-// on an imaginary floor, seen by its OWN fixed virtual camera, drawn at one
-// spot low in the middle of the screen. Only the heading turns it (each
-// arrow keeps pointing at its room); the photo's pitch, zoom and field of
-// view never touch it, so it never moves, grows or stretches while the
-// visitor looks around. (Tying the arrows to the photographed floor made
-// them stretch with the panorama's wide lens and land on counters and walls
-// in small rooms, because a single photo has no real floor depth.)
+// Street View's arrows (measured from its screenshots): a ring of thick
+// chevron slabs lying on the ground, drawn at ONE fixed spot low in the
+// middle of the screen, never sliding about with the photo. What changes
+// with where the visitor looks is only the angle the ring is seen from:
+//   looking level → seen at a shallow slant, fairly flat;
+//   looking down  → seen from above, opening up, the shapes in full;
+//   looking up    → seen almost edge-on, thin slivers at the bottom.
+// Turning spins the ring in place so each arrow keeps pointing at its room.
 //
-// The virtual camera looks down at the ring's centre at VIRTUAL_PITCH. Its
-// distance sets the perspective (the arrow ahead a little smaller and
-// flatter than the one behind, like Street View); its focal length is picked
-// so the ring shows exactly the layout's radius in pixels.
+// Built as a tiny 3D scene with its own virtual camera, aimed at the ring's
+// centre. Its angle below the horizontal is ringViewAngle(pitch); its
+// distance (in ring radii) and focal length stay fixed, so the ring keeps
+// its screen spot and the side arrows keep their spacing at every angle.
+// The photo's lens never touches it (tying the arrows to the photographed
+// floor stretched them and put them on counters and walls).
 
 export const EYE = 1
 
 export interface FloorPoint { x: number; y: number; z: number }
 
-/** How steeply the virtual camera looks down on the ring (radians, 32°). */
-export const VIRTUAL_PITCH = (32 * Math.PI) / 180
+/** The angle the ring is seen from when the visitor looks level (radians, 22°), and its limits (5°…66°). */
+export const VIEW_ANGLE_LEVEL = (22 * Math.PI) / 180
+export const VIEW_ANGLE_MIN = (5 * Math.PI) / 180
+export const VIEW_ANGLE_MAX = (66 * Math.PI) / 180
 /** Virtual camera distance from the ring centre, in ring radii: smaller = stronger perspective. */
 export const VIRTUAL_DISTANCE = 3.4
-/** Slab thickness as a share of the arrow width: a grey edge, never a second outline. */
-export const THICKNESS_SHARE = 0.03
+/** Slab thickness as a share of the arrow width: Street View's chunky edge, joined to the top (never a second outline). */
+export const THICKNESS_SHARE = 0.1
 /** Hover growth. */
 export const HOVER_GROW = 1.1
 
-/** The ring in the virtual camera's world (floor at y = −EYE, camera at the origin). */
-export interface ArrowRing { ahead: number; radius: number; width: number; focal: number }
+/**
+ * The angle the ring is seen from for a camera pitch (radians, up positive):
+ * looking down by some angle shows the ground that much more from above,
+ * looking up that much more edge-on, within VIEW_ANGLE_MIN…MAX.
+ */
+export function ringViewAngle(pitch: number): number {
+  const p = Number.isFinite(pitch) ? pitch : 0
+  return Math.max(VIEW_ANGLE_MIN, Math.min(VIEW_ANGLE_MAX, VIEW_ANGLE_LEVEL - p))
+}
+
+/** The ring in its virtual camera's world (floor at y = −EYE, camera at the origin), seen from `angle`. */
+export interface ArrowRing { ahead: number; radius: number; width: number; focal: number; angle: number }
 
 /**
- * The ring for a responsive layout: arrows `icon` px wide, `radius` px from
- * the ring centre on screen. Depends on nothing else (not the photo's
- * camera), so it is the same every frame.
+ * The ring for a responsive layout (arrows `icon` px wide, side arrows
+ * `radiusPx` from the centre) seen from `angle` (ringViewAngle). The centre
+ * is always the screen origin and the side arrows always `radiusPx` out.
  */
-export function arrowRing(icon: number, radiusPx: number): ArrowRing {
-  const dist = EYE / Math.sin(VIRTUAL_PITCH) // camera → ring centre
-  const ahead = EYE / Math.tan(VIRTUAL_PITCH)
+export function arrowRing(icon: number, radiusPx: number, angle = VIEW_ANGLE_LEVEL): ArrowRing {
+  const a = Math.max(VIEW_ANGLE_MIN, Math.min(VIEW_ANGLE_MAX, angle))
+  const dist = EYE / Math.sin(a) // camera → ring centre
+  const ahead = EYE / Math.tan(a)
   const radius = dist / VIRTUAL_DISTANCE
-  // A point `radius` to the side of the centre shows `radiusPx` from it.
-  const focal = (radiusPx * dist) / radius
-  return { ahead, radius, width: (radius * icon) / radiusPx, focal }
+  return { ahead, radius, width: (radius * icon) / radiusPx, focal: radiusPx * VIRTUAL_DISTANCE, angle: a }
 }
 
 /**
@@ -184,20 +197,20 @@ export function arrowOnFloor(ring: ArrowRing, theta: number, raise = 0, grow = 1
 /** An arrow's corners on screen, in px from the ring's centre (y down). */
 export function arrowOnScreen(ring: ArrowRing, theta: number, raise = 0, grow = 1): { x: number; y: number }[] {
   return arrowOnFloor(ring, theta, raise, grow).map((p) => {
-    const s = projectFloorPoint(p, -VIRTUAL_PITCH, ring.focal)
+    const s = projectFloorPoint(p, -ring.angle, ring.focal)
     return { x: s.x, y: s.y }
   })
 }
 
-/** Looking up past FADE_FROM the arrows fade out, gone by FADE_TO (radians, 10° → 25°): they belong to the ground, not the sky. */
-export const FADE_FROM = (10 * Math.PI) / 180
-export const FADE_TO = (25 * Math.PI) / 180
-
 /**
- * The ring's opacity for a camera pitch (up positive): 1 looking level or
- * down, easing to 0 as the visitor looks up at the ceiling or sky. Position
- * and size never change with pitch; only this.
+ * Looking steeply up (past 40°, gone by 60°) the arrows fade: they are already
+ * thin slivers on the ground by then, and the visitor is looking at a
+ * ceiling or the sky. Level or down they are always fully there.
  */
+export const FADE_FROM = (40 * Math.PI) / 180
+export const FADE_TO = (60 * Math.PI) / 180
+
+/** The ring's opacity for a camera pitch (up positive). */
 export function ringOpacity(pitch: number): number {
   if (!Number.isFinite(pitch) || pitch <= FADE_FROM) return 1
   if (pitch >= FADE_TO) return 0
@@ -205,9 +218,20 @@ export function ringOpacity(pitch: number): number {
   return 1 - t * t * (3 - 2 * t)
 }
 
-/** How far below the ring centre any arrow can reach on screen (the one behind, grown by hover), px. */
-export function ringReachPx(ring: ArrowRing): number {
-  return Math.max(...arrowOnScreen(ring, Math.PI, 0, HOVER_GROW).map(p => p.y))
+/**
+ * How far below the ring centre any arrow can reach on screen, at any angle
+ * the ring can be seen from (the arrow behind, grown by hover, its slab
+ * included), px. Placing the ring this far above the dock keeps it clear for
+ * every pitch, so the ring never has to move.
+ */
+export function ringReachPx(icon: number, radiusPx: number): number {
+  let most = 0
+  for (let k = 0; k <= 24; k++) {
+    const ring = arrowRing(icon, radiusPx, VIEW_ANGLE_MIN + ((VIEW_ANGLE_MAX - VIEW_ANGLE_MIN) * k) / 24)
+    for (const raise of [0, ring.width * THICKNESS_SHARE])
+      for (const p of arrowOnScreen(ring, Math.PI, raise, HOVER_GROW)) most = Math.max(most, p.y)
+  }
+  return most
 }
 
 /** Focal length in pixels for a view `height` px tall showing `vFovDeg` vertically. */
