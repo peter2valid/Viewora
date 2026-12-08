@@ -17,6 +17,12 @@ export default defineNuxtPlugin(() => {
   // and continuous DOM/mouse capture competes with the panorama render loop.
   // Pageviews still fire below so view counts are unaffected.
   const isPublicViewer = route.path.startsWith('/p/') || route.path.startsWith('/embed/')
+  // The quote form and the client's quote pages: first-time visitors on
+  // phones, often on slow data, typing their name and number. No recordings
+  // (they would capture personal details), no surveys, and PostHog loads only
+  // after the page is ready. The form's own events still fire.
+  const isQuotePage = /^\/(quote|q|deliver)(\/|$)/.test(route.path)
+  const isLight = isPublicViewer || isQuotePage
 
   let real: any = null
   const queue: Array<[string, unknown[]]> = []
@@ -39,11 +45,11 @@ export default defineNuxtPlugin(() => {
       ui_host: 'https://us.posthog.com',
       capture_pageview: false,
       capture_pageleave: true,
-      disable_session_recording: isPublicViewer,
+      disable_session_recording: isLight,
       // Buyers' phones: don't download extra PostHog bundles (~125 KB) while
       // the tour is loading. Pageviews/events are unaffected.
-      disable_surveys: isPublicViewer,
-      capture_dead_clicks: !isPublicViewer,
+      disable_surveys: isLight,
+      capture_dead_clicks: !isLight,
       session_recording: {
         maskAllInputs: true,
       },
@@ -69,9 +75,9 @@ export default defineNuxtPlugin(() => {
     }
   })
 
-  // Public tours: wait until the page has loaded and the browser is idle, so
-  // PostHog never competes with the panorama's own first requests.
-  if (isPublicViewer && typeof window !== 'undefined') {
+  // Public tours and quote pages: wait until the page has loaded and the browser is idle, so
+  // PostHog never competes with the page's own first requests.
+  if (isLight && typeof window !== 'undefined') {
     const idle = (cb: () => void) =>
       'requestIdleCallback' in window ? (window as any).requestIdleCallback(cb, { timeout: 3000 }) : setTimeout(cb, 2000)
     const go = () => idle(() => { void load() })
