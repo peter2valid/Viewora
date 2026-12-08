@@ -884,7 +884,7 @@ import { buildEmbedCode } from '~/shared/utils/embedCode'
 import LeadForm from '~/components/viewer/LeadForm.vue'
 import { buildSceneGraph, buildVenueFloors, scenePath, venueKindOf, venueWords } from '~/shared/utils/venue'
 import {
-  BACK_ITEM_ID, GROUP_ITEM_PREFIX, buildDockEntries, groupOf, positionLabel, scenesInGroup,
+  BACK_ITEM_ID, GROUP_ITEM_PREFIX, buildDockEntries, groupOf, positionLabel,
   type GroupableScene,
 } from '~/shared/utils/sceneGroups'
 import { toIntlPhoneDigits } from '~/utils/phone'
@@ -1757,12 +1757,9 @@ function onDockSelect(itemId: string) {
   if (itemId === BACK_ITEM_ID) { openGroup.value = null; return }
   if (itemId.startsWith(GROUP_ITEM_PREFIX)) {
     const g = itemId.slice(GROUP_ITEM_PREFIX.length)
+    // Opening a category only shows its shots in the dock; the visitor picks
+    // which one to go to (it used to jump to the first shot straight away).
     openGroup.value = g
-    // Step into the category: first shot, unless we're already in it.
-    if (groupOf(dockScenes.value, activeSceneId.value) !== g) {
-      const first = scenesInGroup(dockScenes.value, g)[0]
-      if (first) void handleDockSelect(first.id)
-    }
     return
   }
   void handleDockSelect(itemId)

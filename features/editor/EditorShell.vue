@@ -812,7 +812,7 @@ import { type EditorHotspot, mapDbHotspot, mapDbHotspots } from '~/features/edit
 import { createSerialWrites, createWriteTracker, mergeById } from '~/shared/utils/editorWrites'
 import { resolveStartView } from '~/domain/scene'
 import {
-  BACK_ITEM_ID, CATEGORY_SUGGESTIONS, GROUP_ITEM_PREFIX, buildDockEntries, groupOf, inDockOrder, normalizeGroup, scenesInGroup,
+  BACK_ITEM_ID, CATEGORY_SUGGESTIONS, GROUP_ITEM_PREFIX, buildDockEntries, groupOf, inDockOrder, normalizeGroup,
   type GroupableScene,
 } from '~/shared/utils/sceneGroups'
 import { useEditorStore } from '~/features/editor/store/useEditorStore'
@@ -1831,11 +1831,8 @@ function onPreviewDockSelect(itemId: string) {
   if (itemId === BACK_ITEM_ID) { previewOpenGroup.value = null; return }
   if (itemId.startsWith(GROUP_ITEM_PREFIX)) {
     const g = itemId.slice(GROUP_ITEM_PREFIX.length)
+    // Same as the viewer: opening a category only shows its shots.
     previewOpenGroup.value = g
-    if (groupOf(previewGroupable.value, selectedSceneId.value) !== g) {
-      const first = scenesInGroup(previewGroupable.value, g)[0]
-      if (first) selectScene(first.id)
-    }
     return
   }
   selectScene(itemId)
