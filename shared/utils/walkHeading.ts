@@ -206,3 +206,25 @@ export function planWalk(
 
   return { travelYaw, arriveYaw, arrivePitch, source, stepScale, step: true }
 }
+
+export type ReturnArrowSource = 'plan' | 'compass' | 'opposite'
+
+/**
+ * Where to put the arrow back: in room `toId`, the yaw that points at room
+ * `fromId`, given the arrow at `forwardYaw` in `fromId` that leads to `toId`.
+ * Best source first:
+ *  - plan:     both pinned on one floor plan and `toId`'s facing is known
+ *              (hand-set or measured from its arrows): aim at the pin.
+ *  - compass:  both rooms' facings are known: the opposite of the walk.
+ *  - opposite: nothing to go on; opposite the forward arrow, which is only
+ *              right when the camera was turned the same way for both shots.
+ */
+export function returnArrowYaw(ctx: WalkContext, fromId: string, toId: string, forwardYaw: number): { yaw: number; source: ReturnArrowSource } {
+  const byId = new Map(ctx.scenes.map(s => [s.id, s]))
+  const northB = facing(ctx, byId, toId)
+  const v = planVector(ctx, byId.get(toId), byId.get(fromId))
+  if (v && northB !== null) return { yaw: normYaw(rad(bearingDeg(v) - northB)), source: 'plan' }
+  const northA = facing(ctx, byId, fromId)
+  if (northA !== null && northB !== null) return { yaw: normYaw(forwardYaw + Math.PI + rad(northA - northB)), source: 'compass' }
+  return { yaw: normYaw(forwardYaw + Math.PI), source: 'opposite' }
+}

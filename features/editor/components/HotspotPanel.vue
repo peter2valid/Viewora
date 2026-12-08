@@ -8,6 +8,7 @@ import { HOTSPOT_LABEL_MAX, HOTSPOT_TEXT_MAX, type EditDraft } from '~/features/
 import { PLOT_STATUS_META, directionsUrl } from '~/shared/utils/viewerAdapters/landMarkers'
 import type { PlotStatus } from '~/domain/hotspot'
 import RoomPicker from '~/features/editor/components/RoomPicker.vue'
+import type { RoomLinkInfo } from '~/features/editor/navLinks'
 import HotspotTypeSwitch from '~/features/editor/components/HotspotTypeSwitch.vue'
 import type { UserHotspotType } from '~/features/editor/hotspotTypeSwitch'
 import { sameFamily, type HotspotStyle } from '~/features/editor/hotspotStyle'
@@ -22,6 +23,8 @@ const props = defineProps<{
   selectedId: string | null
   draft: EditDraft
   otherScenes: Array<{ id: string; label: string; imageUrl?: string | null }>
+  /** Suggested destinations and which rooms link here (see features/editor/navLinks). */
+  roomHints?: RoomLinkInfo | null
   saving: boolean
   deleting: boolean
   /** A style copied from another hotspot (Copy style), or none. */
@@ -681,6 +684,8 @@ function setLinkStyle(style: 'interior' | undefined) {
               <RoomPicker
                 v-else
                 :scenes="otherScenes"
+                :hints="roomHints"
+                :return-toggle="draft.linkStyle !== 'interior'"
                 :model-value="draft.targetSceneId"
                 @update:model-value="updateDraft({ targetSceneId: $event })"
               />

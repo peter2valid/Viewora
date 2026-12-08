@@ -45,6 +45,8 @@
             <template v-else>
               <RoomPicker
                 :scenes="otherScenes"
+                :hints="roomHints"
+                :return-toggle="draft.linkStyle !== 'interior'"
                 :model-value="draft.targetSceneId"
                 @update:model-value="emit('update-draft', { targetSceneId: $event })"
               />
@@ -306,6 +308,7 @@ import { ICON_GROUPS, NAV_SETS, PICKER_ICON_DEFS, isFloorChangeIcon, navIconPrev
 import { DEFAULT_NAV_COLOR, NAV_COLORS } from '~/shared/utils/navGlyphs'
 import { HOTSPOT_LABEL_MAX, HOTSPOT_TEXT_MAX, type EditDraft } from '~/features/editor/hotspotPayload'
 import RoomPicker from '~/features/editor/components/RoomPicker.vue'
+import type { RoomLinkInfo } from '~/features/editor/navLinks'
 import HotspotTypeSwitch from '~/features/editor/components/HotspotTypeSwitch.vue'
 import type { UserHotspotType } from '~/features/editor/hotspotTypeSwitch'
 
@@ -314,6 +317,8 @@ const props = defineProps<{
   visible: boolean
   draft: EditDraft
   otherScenes: Array<{ id: string; label: string; imageUrl?: string | null }>
+  /** Suggested destinations and which rooms link here (see features/editor/navLinks). */
+  roomHints?: RoomLinkInfo | null
   screenX: number
   screenY: number
   saving?: boolean

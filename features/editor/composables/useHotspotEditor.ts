@@ -18,6 +18,8 @@ import {
 import { switchDraftType, draftProblem, type UserHotspotType } from '~/features/editor/hotspotTypeSwitch'
 import { copyStyle, loadCopiedStyle, pasteStyle, sameFamily, saveCopiedStyle, type HotspotStyle } from '~/features/editor/hotspotStyle'
 import { createSerialWrites, createWriteTracker, type SerialWrites, type WriteTracker } from '~/shared/utils/editorWrites'
+import { returnArrowYaw, type WalkContext } from '~/shared/utils/walkHeading'
+import { roomLinkInfo, returnArrowsOn } from '~/features/editor/navLinks'
 
 type SceneChip = { id: string; label: string; ready: boolean; imageUrl?: string | null; group?: string | null }
 
@@ -56,6 +58,8 @@ export function useHotspotEditor(
   serial: SerialWrites = createSerialWrites(),
   // Undo / Redo: wraps each action that changes hotspots (see useEditorUndo).
   capture: <F extends (...args: any[]) => any>(label: string, fn: F) => F = (_l, fn) => fn,
+  // Rooms' floor-plan pins and facings, to aim an automatic arrow back.
+  walkContext: () => Omit<WalkContext, 'linksByScene'> = () => ({ scenes: [], plans: [] }),
 ) {
   const { $posthog } = useNuxtApp() as any
   const editDraft = ref<EditDraft>(emptyDraft())
@@ -170,8 +174,16 @@ export function useHotspotEditor(
 
   // Same order as the dock, so "19 / 65" and the arrows match what you see there.
   const otherScenesForHotspot = computed(() =>
-    inDockOrder(sceneChips.value).filter(s => s.id !== selectedSceneId.value && s.ready).map(s => ({ id: s.id, label: s.label, imageUrl: s.imageUrl }))
+    inDockOrder(sceneChips.value).filter(s => s.id !== selectedSceneId.value && s.ready).map(s => ({ id: s.id, label: s.label, imageUrl: s.imageUrl, group: s.group ?? null }))
   )
+
+  // Destination suggestions for the arrow being placed or edited: rooms that
+  // already link here, the rooms either side in the tour, the same category.
+  const roomHints = computed(() => {
+    const current = selectedSceneId.value
+    const rooms = inDockOrder(sceneChips.value).filter(s => s.ready || s.id === current)
+    return roomLinkInfo(current, rooms, hotspotsByScene.value, quickEditHotspotId.value ?? editorStore.selectedHotspotId)
+  })
 
   const plotCount = computed(() =>
     Object.values(hotspotsByScene.value).reduce((n, list) => n + list.filter(h => h.kind === 'plot').length, 0)
@@ -458,7 +470,7 @@ export function useHotspotEditor(
     sceneId: string,
     pos: { yaw: number; pitch: number },
     d: EditDraft,
-    opts: { openPanel?: boolean; existingTempId?: string } = {},
+    opts: { openPanel?: boolean; existingTempId?: string; quiet?: boolean } = {},
   ): string | null {
     const id = opts.existingTempId || `temp_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`
     const entry: EditorHotspot = {
@@ -472,7 +484,9 @@ export function useHotspotEditor(
     if (exists) replaceHotspot(sceneId, id, entry)
     else hotspotsByScene.value = { ...hotspotsByScene.value, [sceneId]: [...(hotspotsByScene.value[sceneId] ?? []), entry] }
 
-    if (opts.openPanel) {
+    if (opts.quiet) {
+      // Made on the side (an arrow back in another room): selection stays put.
+    } else if (opts.openPanel) {
       editDraft.value = { ...d }
       editorStore.selectHotspot(id)
       editorStore.setPanel('hotspots')
@@ -516,7 +530,7 @@ export function useHotspotEditor(
           replaceHotspot(sceneId, id, next)
         }
         if (editorStore.selectedHotspotId === id) editorStore.selectHotspot(mapped.id)
-        if (!opts.openPanel) showToast(beforeCount === 0 ? 'Your tour is now interactive' : 'Hotspot added')
+        if (!opts.openPanel && !opts.quiet) showToast(beforeCount === 0 ? 'Your tour is now interactive' : 'Hotspot added')
         $posthog?.capture('hotspot_added', { hotspot_type: mapped.type, hotspot_kind: mapped.kind, scene_id: sceneId })
         return mapped.id
       })
@@ -540,6 +554,12 @@ export function useHotspotEditor(
   // ── Placement ──────────────────────────────────────────────
 
   function resolveTargetSceneId(currentSceneId: string): string | null {
+    // The likeliest room (one that links here, else the next one along) so the
+    // picker opens on it instead of always on the next scene.
+    if (currentSceneId === selectedSceneId.value) {
+      const best = roomHints.value.suggestions[0]?.id
+      if (best) return best
+    }
     const ordered = sceneChips.value.map(s => s.id)
     if (ordered.length < 2) return null
     const idx = ordered.findIndex(id => id === currentSceneId)
@@ -636,7 +656,31 @@ export function useHotspotEditor(
     if (problem) { quickEditHotspotId.value = id; showToast(problem, 'error'); return }
     // Roads continue into the full panel, which is where the directions link is set.
     createHotspot(sceneId, { yaw: hs.yaw, pitch: hs.pitch }, d, { openPanel: openPanel || d.kind === 'road', existingTempId: id })
+    if (d.type === 'scene_link') void addReturnArrow(sceneId, { yaw: hs.yaw, pitch: hs.pitch }, d)
   }
+
+  // ── Arrow back ─────────────────────────────────────────────
+  /**
+   * After an arrow from `fromId` to the draft's room is saved: when that room
+   * has no arrow back yet, add one there, aimed at `fromId` (floor plan when
+   * it knows, else opposite the way in) and styled like this one.
+   */
+  const addReturnArrow = capture('Arrow back', async (fromId: string, pos: { yaw: number; pitch: number }, d: EditDraft) => {
+    const toId = d.targetSceneId
+    if (!returnArrowsOn.value || !toId || toId === fromId || d.linkStyle === 'interior') return
+    if (isLocalSceneId(fromId) || isLocalSceneId(toId)) return
+    if (hotspotsByScene.value[toId] === undefined) await fetchHotspots(toId)
+    const there = hotspotsByScene.value[toId] ?? []
+    if (there.some(h => h.type === 'scene_link' && h.targetSceneId === fromId)) return
+    const { yaw, source } = returnArrowYaw({ ...walkContext(), linksByScene: hotspotsByScene.value }, fromId, toId, pos.yaw)
+    const back: EditDraft = { ...pasteStyle(emptyDraft('scene_link'), copyStyle(d)), targetSceneId: fromId }
+    back.label = defaultLabel(back)
+    if (!createHotspot(toId, { yaw, pitch: pos.pitch }, back, { quiet: true })) return
+    const name = sceneChips.value.find(s => s.id === toId)?.label || 'the other room'
+    showToast(source === 'opposite'
+      ? `Arrow back added in ${name}. Open it to check where it points.`
+      : `Arrow back added in ${name}`)
+  })
 
   /** Saves a hotspot whose quick editor is open, if any (the user moved on to something else). */
   function commitOpenQuickEdit(sceneId = selectedSceneId.value) {
@@ -776,7 +820,9 @@ export function useHotspotEditor(
     if (id) deleteHotspot(id)
   }
 
-  function saveHotspotEdit() {
+  /** addBack: also add the arrow back when the room it leads to has none (the panel's checkbox). */
+  function saveHotspotEdit(opts?: { addBack?: boolean }) {
+    const addBack = opts?.addBack !== false
     const id = editorStore.selectedHotspotId
     if (!id || savingHotspot.value) return
     const sceneId = selectedSceneId.value
@@ -790,6 +836,7 @@ export function useHotspotEditor(
       content,
     }
     if (d.type === 'scene_link' && d.targetSceneId) patch.target_scene_id = d.targetSceneId
+    const before = (hotspotsByScene.value[sceneId] ?? []).find(h => h.id === id)
 
     patchHotspotLocal(sceneId, id, {
       type: d.type, label: patch.label, description: content.text, url: content.url, targetSceneId: patch.target_scene_id,
@@ -804,6 +851,7 @@ export function useHotspotEditor(
 
     if (isLocalSceneId(sceneId)) return // synced with the scene once its upload completes
     void sendPatch(sceneId, id, patch, 'Failed to update hotspot')
+    if (addBack && before && d.type === 'scene_link') void addReturnArrow(sceneId, { yaw: before.yaw, pitch: before.pitch }, d)
   }
 
   // ── Copy and paste a hotspot's look (Canva-style "Copy style") ──────────────
@@ -833,7 +881,7 @@ export function useHotspotEditor(
     const style = copiedStyle.value
     if (!style || !editorStore.selectedHotspotId) return
     editDraft.value = pasteStyle(editDraft.value, style)
-    saveHotspotEdit()
+    saveHotspotEdit({ addBack: false })
   }
 
   /**
@@ -952,6 +1000,7 @@ export function useHotspotEditor(
     hotspotCount,
     activeSceneHotspotsWithPreview,
     otherScenesForHotspot,
+    roomHints,
     startTracing,
     startPlotDrawing,
     cancelTracing,

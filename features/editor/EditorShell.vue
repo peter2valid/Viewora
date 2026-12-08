@@ -97,6 +97,7 @@
       :selected-id="editorStore.selectedHotspotId"
       :draft="editDraft"
       :other-scenes="otherScenesForHotspot"
+      :room-hints="roomHints"
       :saving="savingHotspot"
       :deleting="deletingHotspot"
       @close="closeHotspotPanel"
@@ -242,6 +243,7 @@
       :visible="quickEditHotspotId !== null"
       :draft="editDraft"
       :other-scenes="otherScenesForHotspot"
+      :room-hints="roomHints"
       :screen-x="quickEditScreenPos.x"
       :screen-y="quickEditScreenPos.y"
       :saving="addingHotspot"
@@ -1099,6 +1101,7 @@ const {
   pastingToTour,
   liveId: liveHotspotId,
   isDraftHotspot,
+  roomHints,
 } = useHotspotEditor(
   apiFetch,
   editorStore,
@@ -1111,9 +1114,21 @@ const {
   writes,
   serial,
   undo.capture,
+  () => ({ scenes: scenes.value as any[], plans: editorFloorPlans.value }),
 )
 liveHotspotIdFn = liveHotspotId
 isDraftHotspotFn = isDraftHotspot
+
+// Floor plans' sizes, so an automatic arrow back can aim from pin to pin.
+// Optional: a tour without plans (or a failed load) falls back to other cues.
+const editorFloorPlans = ref<{ id: string; width?: number | null; height?: number | null }[]>([])
+onMounted(async () => {
+  try {
+    const res: any = await apiFetch(`/spaces/${props.spaceId}/floor-plans`)
+    const list: any[] = res?.floor_plans ?? res?.data?.floor_plans ?? []
+    editorFloorPlans.value = list.filter(f => f?.id).map(f => ({ id: f.id, width: f.width ?? null, height: f.height ?? null }))
+  } catch { /* no plans */ }
+})
 
 // Scene and tour actions that can be undone (hotspot ones are wrapped in useHotspotEditor).
 const saveStartView = undo.capture('Start view', saveStartViewRaw)
