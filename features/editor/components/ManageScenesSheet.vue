@@ -2,7 +2,7 @@
   <Teleport to="body">
     <Transition name="ms-fade">
       <div v-if="open" class="ms-overlay" role="dialog" aria-modal="true" aria-label="Manage scenes" @pointerdown.self="emit('close')">
-        <div class="ms-panel" @pointerdown="onPanelPointerDown">
+        <div class="ms-panel" :class="{ 'ms-panel--dragging': dragging }" @pointerdown="onPanelPointerDown">
           <header class="ms-head">
             <div class="ms-head__text">
               <h2 class="ms-title">Manage scenes</h2>
@@ -43,14 +43,14 @@
                   :class="{ 'ms-card--active': item.id === activeId }"
                   :data-ms-id="item.id"
                 >
-                  <button type="button" class="ms-card__thumb" :title="`Open ${item.label}`" @click="openScene(item.id)">
+                  <button type="button" class="ms-card__thumb" :aria-label="`Open ${item.label}`" @click="openScene(item.id)">
                     <img v-if="item.imageUrl" :src="item.imageUrl" alt="" loading="lazy" draggable="false" />
                     <span v-else class="ms-card__noimg">{{ item.badge === 'loading' ? 'Uploading…' : 'No preview' }}</span>
                     <span class="ms-card__pos">{{ positionOf(item.id) }}</span>
                     <span v-if="item.id === activeId" class="ms-card__here">Editing</span>
                     <span v-else-if="item.tag" class="ms-card__tag">{{ item.tag }}</span>
                   </button>
-                  <span class="ms-card__grip" aria-hidden="true" title="Drag to move">
+                  <span class="ms-card__grip" aria-hidden="true">
                     <svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><circle cx="9" cy="6" r="1.6" /><circle cx="15" cy="6" r="1.6" /><circle cx="9" cy="12" r="1.6" /><circle cx="15" cy="12" r="1.6" /><circle cx="9" cy="18" r="1.6" /><circle cx="15" cy="18" r="1.6" /></svg>
                   </span>
                   <div class="ms-card__bar">
@@ -218,6 +218,7 @@ function commitRename() {
 const bodyEl = ref<HTMLElement | null>(null)
 const gridEls = new Map<string, HTMLElement>()
 let sortables: Sortable[] = []
+const dragging = ref(false)
 
 function setGridEl(key: string, el: HTMLElement | null) {
   if (el) gridEls.set(key, el)
@@ -234,7 +235,8 @@ function initSortables() {
   if (!props.open) return
   for (const el of gridEls.values()) {
     sortables.push(Sortable.create(el, {
-      animation: 160,
+      animation: 140,
+      easing: 'cubic-bezier(0.2, 0.8, 0.2, 1)',
       draggable: '.ms-card',
       filter: '.ms-card__more, .ms-card__input',
       preventOnFilter: false,
@@ -250,8 +252,10 @@ function initSortables() {
       bubbleScroll: true,
       ghostClass: 'ms-card--ghost',
       chosenClass: 'ms-card--chosen',
-      onStart: () => { menu.value = null },
+      fallbackClass: 'ms-card--lifted',
+      onStart: () => { menu.value = null; dragging.value = true },
       onEnd: (evt) => {
+        dragging.value = false
         if (evt.oldIndex === undefined || evt.newIndex === undefined || evt.oldIndex === evt.newIndex) return
         const ids = Array.from(bodyEl.value?.querySelectorAll('[data-ms-id]') ?? [])
           .map(n => n.getAttribute('data-ms-id'))
@@ -302,9 +306,9 @@ onBeforeUnmount(() => {
   align-items: center;
   justify-content: center;
   padding: 24px;
-  background: rgba(4, 6, 12, 0.55);
-  backdrop-filter: blur(6px);
-  -webkit-backdrop-filter: blur(6px);
+  /* A plain scrim, not a blur: the 360 viewer behind keeps animating
+     (beacons), and a full-screen blur re-ran on every one of its frames. */
+  background: rgba(4, 6, 12, 0.72);
 }
 .ms-panel {
   position: relative;
@@ -313,9 +317,9 @@ onBeforeUnmount(() => {
   width: min(1240px, 100%);
   max-height: 100%;
   border-radius: 20px;
-  background: rgba(12, 14, 22, 0.9);
-  backdrop-filter: blur(20px) saturate(120%);
-  -webkit-backdrop-filter: blur(20px) saturate(120%);
+  /* Solid enough on its own: a second blur here made every drag frame
+     re-blur the whole panel. The backdrop behind is blurred once. */
+  background: rgba(12, 14, 22, 0.96);
   border: 1px solid rgba(255, 255, 255, 0.10);
   box-shadow: 0 30px 80px rgba(0, 0, 0, 0.55), inset 0 1px 0 rgba(255, 255, 255, 0.06);
   color: #fff;
@@ -415,11 +419,30 @@ onBeforeUnmount(() => {
   border: 1px solid rgba(255, 255, 255, 0.08);
   cursor: grab;
   user-select: none;
-  transition: border-color 0.15s, transform 0.15s;
+  /* Never transition transform: Sortable moves the dragged copy with it, and
+     an eased transform makes the card trail behind the pointer. */
+  transition: border-color 0.15s;
 }
 .ms-card:hover { border-color: rgba(255, 255, 255, 0.22); }
 .ms-card--active { border-color: #f59e0b; box-shadow: 0 0 0 1px #f59e0b; }
 .ms-card--ghost { opacity: 0.3; }
+/* The copy under the pointer (on <body>): no easing, no hit-testing. */
+.ms-card--lifted {
+  transition: none !important;
+  opacity: 0.96 !important;
+  pointer-events: none;
+  will-change: transform;
+  cursor: grabbing;
+  border-color: #3b82f6;
+  box-shadow: 0 18px 40px rgba(0, 0, 0, 0.55);
+}
+.ms-card--lifted * { transition: none !important; }
+.ms-card--lifted .ms-card__grip,
+.ms-card--lifted .ms-card__more { visibility: hidden; }
+/* While dragging, cards don't react to the pointer passing over them. */
+.ms-panel--dragging .ms-card { cursor: grabbing; }
+.ms-panel--dragging .ms-card:hover { border-color: rgba(255, 255, 255, 0.08); }
+.ms-panel--dragging .ms-card__grip { opacity: 0 !important; }
 .ms-card--chosen { border-color: #3b82f6; }
 
 .ms-card__thumb {
