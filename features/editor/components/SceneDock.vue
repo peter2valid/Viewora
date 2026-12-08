@@ -15,6 +15,8 @@
     :lift-px="14"
     branches
     combinable
+    :manageable="(scenes?.length ?? 0) > 1"
+    @manage="$emit('manage-scenes')"
     @select="onSelect"
     @add="$emit('add-scene')"
     @reorder="$emit('reorder-scenes', $event)"
@@ -44,6 +46,7 @@ const emit = defineEmits<{
   (e: 'rename-scene', id: string): void
   (e: 'combine-scenes', payload: { dragId: string; targetId?: string; group?: string | null }): void
   (e: 'rename-group', group: string): void
+  (e: 'manage-scenes'): void
 }>()
 
 // Tapping the scene you're already on opens its name/category editor — the

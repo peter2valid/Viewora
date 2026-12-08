@@ -188,6 +188,21 @@
       @rename-scene="handleRenameScene"
       @combine-scenes="handleCombineScenes"
       @rename-group="handleRenameGroup"
+      @manage-scenes="manageScenesOpen = true"
+    />
+
+    <!-- Every scene in one grid: reorder a long tour without scrolling the dock. -->
+    <ManageScenesSheet
+      :open="manageScenesOpen && !isPreviewMode"
+      :items="manageSceneItems"
+      :active-id="selectedSceneId"
+      :show-add="!atSceneLimit"
+      @close="manageScenesOpen = false"
+      @add="manageScenesOpen = false; handleAddScene()"
+      @select="selectScene"
+      @reorder="handleReorderScenes"
+      @rename="renameSceneInline"
+      @edit="handleRenameScene"
     />
 
     <!-- Preview Mode Overlays -->
@@ -300,6 +315,15 @@
             <p v-if="pickCar" class="cat-pick__note">
               Its interior views always stay together. Clear the name to use the automatic one.
             </p>
+          </div>
+          <!-- Long tours: jump the scene to either end without dragging. -->
+          <div v-if="renameEdge && renameEdge.size > 1" class="rename-popover__moves">
+            <button type="button" class="rename-popover__move" :disabled="renameEdge.first" @click="moveSceneToEdge(renameCandidate.id, 'start')">
+              ⇤ Move to start<template v-if="renameEdge.group"> of {{ renameEdge.group }}</template>
+            </button>
+            <button type="button" class="rename-popover__move" :disabled="renameEdge.last" @click="moveSceneToEdge(renameCandidate.id, 'end')">
+              Move to end ⇥
+            </button>
           </div>
           <div class="rename-popover__actions">
             <button class="rename-popover__save" @click="saveRenameScene">Save</button>
@@ -804,6 +828,8 @@ import { resolveNadirCover, type NadirCoverSettings } from '~/shared/utils/viewe
 import TopBar from '~/features/editor/components/TopBar.vue'
 import LeftToolbar from '~/features/editor/components/LeftToolbar.vue'
 import SceneDock from '~/features/editor/components/SceneDock.vue'
+import ManageScenesSheet from '~/features/editor/components/ManageScenesSheet.vue'
+import { edgeState, orderWithEdge } from '~/features/editor/dockOrder'
 import { interiorScenes, sceneFolders } from '~/shared/utils/interiorLinks'
 import GlassDock from '~/components/ui/GlassDock.vue'
 import { useSceneUpload } from '~/features/editor/composables/useSceneUpload'
@@ -2036,6 +2062,39 @@ watch(renameCandidate, async (val) => {
   renameInputRef.value?.select()
 })
 
+// ── Manage scenes sheet + move to start / end ───────────────────────────────
+const manageScenesOpen = ref(false)
+const manageSceneItems = computed(() =>
+  sceneChips.value.map((s: any) => ({
+    id: s.id,
+    label: s.name ?? s.label,
+    group: s.group ?? null,
+    imageUrl: s.imageUrl || null,
+    badge: s.badge ?? (s.ready ? null : 'loading'),
+    tag: s.guidedOnly ? 'Guided' : s.exploreOnly ? 'Explore' : null,
+  }))
+)
+
+/** The open popover's scene: is it already first / last in its category? */
+const renameEdge = computed(() => (renameCandidate.value ? edgeState(sceneChips.value as any[], renameCandidate.value.id) : null))
+
+/** To the start or end of the scene's category (of the tour, when there are none). */
+function moveSceneToEdge(id: string, edge: 'start' | 'end') {
+  const order = orderWithEdge(sceneChips.value as any[], id, edge)
+  if (order) handleReorderScenes(order)
+}
+
+/** A name typed on a card in the Manage scenes sheet; the category stays. */
+function renameSceneInline({ id, name }: { id: string; name: string }) {
+  const scene = scenes.value.find((s) => s.id === id)
+  if (!scene) return
+  renameDraft.value = name
+  renameGroupDraft.value = effectiveGroup(scene as any)
+  renameCandidate.value = { id, name: scene.name || '' }
+  // Clears renameCandidate before its first await, so the popover never shows.
+  void saveRenameScene()
+}
+
 function handleRenameScene(id: string) {
   const scene = scenes.value.find((s) => s.id === id)
   if (!scene) return
@@ -3100,6 +3159,25 @@ defineExpose({
 .rename-popover__input:focus { border-color: rgba(59, 130, 246, 0.5); }
 .rename-popover__input::placeholder { color: rgba(255, 255, 255, 0.2); }
 .rename-popover__actions { display: flex; gap: 8px; }
+.rename-popover__moves { display: flex; gap: 6px; margin: 10px 0 8px; }
+.rename-popover__move {
+  flex: 1;
+  min-width: 0;
+  height: 28px;
+  padding: 0 8px;
+  border-radius: 7px;
+  border: 1px solid rgba(255, 255, 255, 0.10);
+  background: rgba(255, 255, 255, 0.04);
+  color: rgba(255, 255, 255, 0.75);
+  font-size: 11px;
+  font-weight: 700;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  cursor: pointer;
+}
+.rename-popover__move:hover:not(:disabled) { background: rgba(255, 255, 255, 0.09); color: #fff; }
+.rename-popover__move:disabled { opacity: 0.3; cursor: default; }
 .rename-popover__hint { display: block; margin: 8px 0 10px; font-size: 11px; line-height: 1.35; color: rgba(255, 255, 255, 0.5); }
 .rename-popover__save {
   flex: 1;

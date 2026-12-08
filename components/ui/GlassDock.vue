@@ -48,6 +48,20 @@
               <path d="m9 18 6-6-6-6"/>
             </svg>
           </button>
+
+          <!-- Editor only: every scene in one grid, to reorder a long tour. -->
+          <button
+            v-if="manageable"
+            class="glass-dock__ctrl-btn glass-dock__ctrl-btn--manage"
+            aria-label="Manage scenes"
+            title="See all scenes to reorder and rename them"
+            @click="emit('manage')"
+          >
+            <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/>
+            </svg>
+            <span>Manage</span>
+          </button>
         </div>
 
         <div
@@ -331,6 +345,8 @@ const props = withDefaults(defineProps<{
    * branch for them (the viewer's back card sits beside the open folder).
    */
   ungroupedLabel?: string | null
+  /** Show a "Manage" control beside prev/next that emits `manage`. */
+  manageable?: boolean
 }>(), {
   activeId: '',
   showAdd: false,
@@ -358,6 +374,8 @@ const emit = defineEmits<{
   (e: 'select', id: string): void
   (e: 'add'): void
   (e: 'reorder', ids: string[]): void
+  /** The "Manage" control (shown with `manageable`). */
+  (e: 'manage'): void
   (e: 'context', id: string): void
   (e: 'update:collapsed', value: boolean): void
   /** Card `dragId` dropped onto card `targetId`, or onto category `group` (null = "No category"). */
@@ -841,6 +859,14 @@ onBeforeUnmount(() => {
   cursor: pointer;
   transition: all 0.2s cubic-bezier(0.4, 0, 0.2, 1);
   padding: 0;
+}
+
+.glass-dock__ctrl-btn--manage {
+  width: auto;
+  gap: 6px;
+  padding: 0 13px;
+  font-size: 11.5px;
+  font-weight: 700;
 }
 
 .glass-dock__ctrl-btn:hover {
