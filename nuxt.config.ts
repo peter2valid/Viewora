@@ -72,6 +72,8 @@ export default defineNuxtConfig({
       quoteEngine: process.env.NUXT_PUBLIC_QUOTE_ENGINE === '1',
       // A/B test: ask for WhatsApp first (control) or after the extras. Off unless set
       quoteAbContact: process.env.NUXT_PUBLIC_QUOTE_AB_CONTACT === '1',
+      // Self-hosted tour downloads (pages/app/self-hosting.vue): off unless NUXT_PUBLIC_SELF_HOST=1
+      selfHost: process.env.NUXT_PUBLIC_SELF_HOST === '1',
     },
   },
 

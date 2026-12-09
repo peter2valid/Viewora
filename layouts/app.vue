@@ -166,6 +166,15 @@
             @click="isSidebarOpen = false"
           />
           <SidebarLink
+            v-if="selfHostEnabled"
+            to="/app/self-hosting"
+            icon="self-host"
+            label="Self-hosting"
+            :is-active="route.path.startsWith('/app/self-hosting')"
+            :collapsed="isSidebarCollapsed"
+            @click="isSidebarOpen = false"
+          />
+          <SidebarLink
             v-if="isStaff"
             to="/app/partners"
             icon="partners"
@@ -390,6 +399,8 @@ const isExactRoute = (path: string) => route.path === path;
 
 // Staff see Partners in the sidebar. The check answers role null for everyone else.
 const isStaff = ref(false)
+// Self-hosting downloads: owners with a license see their tours there (NUXT_PUBLIC_SELF_HOST=1)
+const selfHostEnabled = Boolean((useRuntimeConfig().public as any).selfHost)
 const { apiFetch: staffFetch } = useApiFetch()
 async function checkStaff() {
   if (!useRuntimeConfig().public.quoteEngine || !user.value) { isStaff.value = false; return }

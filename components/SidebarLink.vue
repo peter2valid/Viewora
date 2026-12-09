@@ -21,7 +21,7 @@ import type { IconName } from '~/types/icon'
 const props = defineProps<{
   to: string
   label: string
-  icon: 'dashboard' | 'spaces' | 'showcases' | 'leads' | 'analytics' | 'billing' | 'settings' | 'capture' | 'route-gaps' | 'partners'
+  icon: 'dashboard' | 'spaces' | 'showcases' | 'leads' | 'analytics' | 'billing' | 'settings' | 'capture' | 'route-gaps' | 'partners' | 'self-host'
   isActive?: boolean
   collapsed?: boolean
 }>()
@@ -37,6 +37,7 @@ const iconMap: Record<typeof props.icon, IconName> = {
   capture: 'camera',
   'route-gaps': 'map-pin',
   partners: 'briefcase',
+  'self-host': 'world-www',
 }
 
 const iconName = iconMap[props.icon]
