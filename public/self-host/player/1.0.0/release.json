@@ -1,0 +1,274 @@
+{
+  "version": "1.0.0",
+  "built_on": "2026-12-09",
+  "key_ids": [
+    "k1"
+  ],
+  "files": [
+    {
+      "path": "assets/Inter-normal-400-latin-Dx4kXJAl.woff2",
+      "size": 48256,
+      "sha256": "3100e775e8616cd2611beecfa23a4263d7037586789b43f035236a2e6fbd4c62"
+    },
+    {
+      "path": "assets/Inter-normal-400-latin-ext-DO1Apj_S.woff2",
+      "size": 85068,
+      "sha256": "34b9c504cab7a73e37b746343a449132e56cf7b5481af2cb81dc74dcff25c956"
+    },
+    {
+      "path": "assets/Outfit-normal-600-latin-Bc-8i84L.woff2",
+      "size": 32292,
+      "sha256": "6c18d579fd87c3776be068b762cbc83fde3acb543d49eabd3ade842eb987e887"
+    },
+    {
+      "path": "assets/Outfit-normal-600-latin-ext-DdQaqQDo.woff2",
+      "size": 14808,
+      "sha256": "0f53d1c03b3918d744a843b5039001ee31695ca1e255e3914188df81beb461e9"
+    },
+    {
+      "path": "assets/tileDecode.worker-C9ylt0LL.js",
+      "size": 391,
+      "sha256": "ceab24b2fe9a897694e53bdd5ef96615bbbe421c422cb95e0c1495c614bc8528"
+    },
+    {
+      "path": "chunks/CarTour-Cw6csFsN.js",
+      "size": 82561,
+      "sha256": "b0e5da367f26a4bee38e857c0d9f02c2743f1d50bbe2ba139c2b9140f57f4e7a"
+    },
+    {
+      "path": "chunks/index.module-BXwGeTEf.js",
+      "size": 28325,
+      "sha256": "c96108b2ef52fed34759357500bfaddf8651d6a6c6843d740660466dc76bb5df"
+    },
+    {
+      "path": "chunks/noble-ed25519-DmKWuJ9v.js",
+      "size": 7376,
+      "sha256": "491bf0aee405140f62944a25126b59c16f313b2d762da39f5b683ee020574808"
+    },
+    {
+      "path": "chunks/PsvViewer-Cc2OKuZO.js",
+      "size": 1270062,
+      "sha256": "999efae6dc82d33c87465148ab1acbe99e49039dce3655faed21a4fc2cc364a2"
+    },
+    {
+      "path": "chunks/runSpotlight-BKFwEOUs.js",
+      "size": 96726,
+      "sha256": "46e33018f419ef4193fec504c3cfc24c38f0d36b971d713e775fd3570ca7a65f"
+    },
+    {
+      "path": "static/basis/basis_transcoder.js",
+      "size": 57548,
+      "sha256": "9042facffa0b63ec1c897919c5db43f000c3dee03d9698b6b2465bb06446d298"
+    },
+    {
+      "path": "static/basis/basis_transcoder.wasm",
+      "size": 527333,
+      "sha256": "6cf17dc889352c42e9acf8897107978d127005fe3386c36a0e3845e27967630a"
+    },
+    {
+      "path": "static/globe-icon-160.png",
+      "size": 6279,
+      "sha256": "49298a5ef58aa321c6e5aae89bf93eb765ef5302dffd3df757ee761fd7fc3546"
+    },
+    {
+      "path": "static/hotspot-icons/camera-3d-grey.png",
+      "size": 13586,
+      "sha256": "8426c47188a4a43b8026bd9dc4cc813f8aad8138296f557b81f782f5d9012b7d"
+    },
+    {
+      "path": "static/hotspot-icons/camera-3d-light.png",
+      "size": 8812,
+      "sha256": "771af0f2487b03958ed888de6bc1c849c28b16d625a86de5d6cb33847a221d4e"
+    },
+    {
+      "path": "static/hotspot-icons/camera-outline.png",
+      "size": 11524,
+      "sha256": "3f4e9b7abe88771951f5a751168ea85d26284e569c492d22755b3309ebe500ee"
+    },
+    {
+      "path": "static/hotspot-icons/camera-solid.png",
+      "size": 9994,
+      "sha256": "75a0c9a6327c58f9602f6e5583b4b1a4dc1d105532ca565f063d829b58377f22"
+    },
+    {
+      "path": "static/hotspot-icons/info-3d-grey.png",
+      "size": 11438,
+      "sha256": "4101bc284dedfddf0e93bf859dd172aa410cf0700a2ed6c8d60c201747102e14"
+    },
+    {
+      "path": "static/hotspot-icons/info-3d-light.png",
+      "size": 18136,
+      "sha256": "cc584b500f8fea56f4efe388c1c15547360e7ff6924cf13bf541a110ab3f7890"
+    },
+    {
+      "path": "static/hotspot-icons/info-bubble-3d.png",
+      "size": 19423,
+      "sha256": "33b277965430cdb299813c052258c4848d7c025f237e0a5d316885217e77c7cb"
+    },
+    {
+      "path": "static/hotspot-icons/info-bubble-outline.png",
+      "size": 22006,
+      "sha256": "b0eb72a2dc9c653c093471973bb59c688a8ab90ad5ffa614456f1f2c709a2ac4"
+    },
+    {
+      "path": "static/hotspot-icons/info-outline.png",
+      "size": 18061,
+      "sha256": "14a935274cea4f9b39acee424ed5f5ba307ccf5238b3c43e89b5d14cef1417d2"
+    },
+    {
+      "path": "static/hotspot-icons/info-solid.png",
+      "size": 12412,
+      "sha256": "cff147c74ceb5aefca9990b1bdc65641e77ab2d040b47650aab94dc2f3b77d1f"
+    },
+    {
+      "path": "static/hotspot-icons/marzipano/camera.png",
+      "size": 2271,
+      "sha256": "18bc2823fed5db825f436ea69d3237711f8a741c66e980d18d03c536d1f0eb7f"
+    },
+    {
+      "path": "static/hotspot-icons/marzipano/info-dark.png",
+      "size": 1190,
+      "sha256": "acfba646443efdf358e972fefcfb60245efb2c8dc429e45d1c571f71f0494451"
+    },
+    {
+      "path": "static/hotspot-icons/marzipano/info.png",
+      "size": 1027,
+      "sha256": "22e40ecb80793050c5722592914744c634b6992ebb69fac665fa9e872149a7c5"
+    },
+    {
+      "path": "static/hotspot-icons/marzipano/person.png",
+      "size": 1240,
+      "sha256": "f307965aec2544a14438c1f5e425a36496896ce941454f69b6bfbfd62fcff82c"
+    },
+    {
+      "path": "static/hotspot-icons/marzipano/ring-shadow.png",
+      "size": 15116,
+      "sha256": "5827b991c9694cacdcbd027a6cd6013173f397de12f52265b0ecafd186d57094"
+    },
+    {
+      "path": "static/hotspot-icons/marzipano/ring.png",
+      "size": 7550,
+      "sha256": "84c2fdfd76c4b0fd3165f3d1c5d31d88f4d137fef1c3fe4698d18272d87f81ae"
+    },
+    {
+      "path": "static/hotspot-icons/nav-floor-black.svg",
+      "size": 410,
+      "sha256": "cc9fa1dc97da7f02764409a25790aa485427c6b4586a42d133e1f6fc128d661a"
+    },
+    {
+      "path": "static/hotspot-icons/nav-floor-white.svg",
+      "size": 411,
+      "sha256": "912b4f7da0456779ae117be03c12de9376dd51ae0ca07c145df8b86cdc288b4e"
+    },
+    {
+      "path": "static/hotspot-icons/nav-portal.svg",
+      "size": 3199,
+      "sha256": "675f91ddbcd5ba2992491e7e3268d1b94e9141d77f5de3e51ef4c148e113b6d7"
+    },
+    {
+      "path": "static/hotspot-icons/nav-sphere.png",
+      "size": 94689,
+      "sha256": "156466958451fa8b31ff58c5f94ece6015fca8a873f1d1cdebc3dd0acc03eba2"
+    },
+    {
+      "path": "static/hotspot-icons/star-blue.png",
+      "size": 17523,
+      "sha256": "f06334b1f64a4179e4f3a00b0ba7a88552fd6ab08e8eac90bb2e9fb0c9a63011"
+    },
+    {
+      "path": "static/hotspot-icons/star-green.png",
+      "size": 17047,
+      "sha256": "51866256b860fc4ef8052348f41735b072e8c751e68cce427a330989244bb6e0"
+    },
+    {
+      "path": "static/hotspot-icons/star-red.png",
+      "size": 15979,
+      "sha256": "7af2fae0cc0c992f001c2fb7cd7d58ef091ee22aceba0fcc8893840d0f409c5e"
+    },
+    {
+      "path": "static/hotspot-icons/star-yellow.png",
+      "size": 16614,
+      "sha256": "0d4fd81e858abcbf469da71d759b04e2c07e5e004994387b71e4642a5c1c6f9f"
+    },
+    {
+      "path": "static/hotspot-icons/video-3d-grey.png",
+      "size": 20377,
+      "sha256": "52b8897c88d06319aae21940ac89789e328394839d1103cb206daef9fc04d8ee"
+    },
+    {
+      "path": "static/hotspot-icons/video-3d-light.png",
+      "size": 16098,
+      "sha256": "fdbbef22ad7244228f5e167976ddb7b341483a00e054b8a81bd0a46b290d7664"
+    },
+    {
+      "path": "static/hotspot-icons/video-outline.png",
+      "size": 18572,
+      "sha256": "9c7e4b8e7c61f23e43f17682ca28d8d2d34085d2fa036ff42f312aaadd94cbb2"
+    },
+    {
+      "path": "static/hotspot-icons/video-solid.png",
+      "size": 13770,
+      "sha256": "472f108da6d7e5729a0f69bee55a1dc9655d05278ee7f8cbaaf5b7df0c7b5953"
+    },
+    {
+      "path": "static/images/floor-cursor/arrow.svg",
+      "size": 752,
+      "sha256": "17502a068bd132b44e6100a5a4c480c281771bd41a9853b7f61200701a7e1821"
+    },
+    {
+      "path": "static/images/floor-cursor/ring.svg",
+      "size": 330,
+      "sha256": "e0501ca41eeaa90007b77e426893e2260c90e454ed2f2ae3eafd10f2872d7280"
+    },
+    {
+      "path": "static/images/floor-cursor/spot-active.svg",
+      "size": 205,
+      "sha256": "e165023dcefc88e336eb14e3bb2e83ce556416130e36b0eb0be8d5c4b2999990"
+    },
+    {
+      "path": "static/images/floor-cursor/spot-beacon.svg",
+      "size": 353,
+      "sha256": "fd679e7e0fddfaad1b5aa43ab9ac319c44145e8393cc0d044676997bacbe8cc0"
+    },
+    {
+      "path": "static/images/floor-cursor/spot.svg",
+      "size": 300,
+      "sha256": "2f0995252482148acf53d566241e9399f046caf398c5b84440a4925f74403828"
+    },
+    {
+      "path": "template.index.html",
+      "size": 862,
+      "sha256": "490b5eb35f9421a9d9a41382c45e12cc0cc44e4b79c561af272d4c67c3913b06"
+    },
+    {
+      "path": "template.README.md",
+      "size": 5717,
+      "sha256": "065959ba0f972f2f0bd8497a7ccd9e0cafc6fad880fe6382b52bb3437ac920a6"
+    },
+    {
+      "path": "template.viewora-sync.mjs",
+      "size": 15477,
+      "sha256": "7be5b8fd9b3dac41cb447403e42b42f2e75d8f85452780eab4c2407ece53864b"
+    },
+    {
+      "path": "template.viewora.config.json",
+      "size": 94,
+      "sha256": "3a8eabe93b936a5996b823e6accb1465d9a770b605ac1ecb9aa3a1c0d4e59c15"
+    },
+    {
+      "path": "THIRD-PARTY-noble-ed25519.txt",
+      "size": 1109,
+      "sha256": "394c2e6e5552e5dba202bee6390b9d6aa2754d657f5b9869e83b3d265a315501"
+    },
+    {
+      "path": "viewora-player.css",
+      "size": 305756,
+      "sha256": "bc03325dc48f60cca2bd2de17f39d370373f7f6fd93eafcd58a39e415821677a"
+    },
+    {
+      "path": "viewora-player.js",
+      "size": 92688,
+      "sha256": "45d0b3fec67348e0e8069b914db5d8912f7fee39b16cdf0bfde84304853fb4d5"
+    }
+  ]
+}

@@ -974,6 +974,7 @@ const props = defineProps<{
   poweredBy?: boolean
   poweredByHref?: string
   quoteHref?: string          // the price form, for "Get a tour like this"; unset hides it
+  hideEmbedShare?: boolean    // self-hosted exports: no "Embed" tab in the share dialog
 }>()
 
 const img = useImage()
@@ -1319,11 +1320,12 @@ function teardownHintDismissListener() {
   }
 }
 
-const shareTabs = [
+// A self-hosted copy has no Viewora embed address to hand out, so it hides that tab.
+const shareTabs = ([
   { id: 'link', label: 'Send a link' },
   { id: 'embed', label: 'Embed' },
   { id: 'qr', label: 'QR code' },
-] as const
+] as const).filter(tab => !(props.hideEmbedShare && tab.id === 'embed'))
 
 // ── Determines which mode we're in ────────────────────────────────────────
 const hasTourData = computed(() => (props.tour?.scenes?.length ?? 0) > 0)
