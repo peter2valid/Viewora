@@ -58,7 +58,7 @@ if (res.status !== 0) process.exit(res.status ?? 1)
 for (const f of fs.readdirSync(path.join(here, 'template'))) {
   fs.copyFileSync(path.join(here, 'template', f), path.join(out, `template.${f}`))
 }
-fs.copyFileSync(path.join(here, 'vendor/noble-ed25519.LICENSE'), path.join(out, 'THIRD-PARTY-noble-ed25519.txt'))
+// Third-party notices are written by the build (THIRD-PARTY-NOTICES.txt, vite.config.ts).
 
 function walk(dir) {
   return fs.readdirSync(dir, { withFileTypes: true }).flatMap((e) => {

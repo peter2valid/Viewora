@@ -190,6 +190,7 @@ export default defineConfig(async () => {
       vue(),
       nuxtComponents(),
       publicPaths(),
+      thirdPartyNotices(version),
     ],
     build: {
       outDir: process.env.VO_PLAYER_OUT || path.join(here, 'dist'),
@@ -210,3 +211,54 @@ export default defineConfig(async () => {
     },
   }
 })
+
+// THIRD-PARTY-NOTICES.txt: every npm package that ends up in the bundle, with its license text,
+// plus the vendored and static files (Ed25519 check, fonts, Basis decoder). Clients receive
+// copies of this code, and MIT, Apache-2.0 and OFL all ask for their notices to travel with it.
+function thirdPartyNotices(version: string): Plugin {
+  const read = (f: string) => fs.readFileSync(f, 'utf8').trim()
+  const LICENSE_FILES = ['LICENSE', 'LICENSE.md', 'LICENSE.txt', 'LICENCE', 'LICENCE.md', 'license', 'license.md', 'LICENSE-MIT']
+  return {
+    name: 'vo-third-party-notices',
+    apply: 'build',
+    generateBundle() {
+      const pkgs = new Map<string, { name: string; version: string; license: string; text: string }>()
+      for (const id of this.getModuleIds()) {
+        const norm = slash(id).split('?')[0]
+        const at = norm.lastIndexOf('/node_modules/')
+        if (at < 0) continue
+        const rest = norm.slice(at + 14).split('/')
+        const name = rest[0].startsWith('@') ? `${rest[0]}/${rest[1]}` : rest[0]
+        const dir = `${norm.slice(0, at + 14)}${name}`
+        if (pkgs.has(dir) || !fs.existsSync(`${dir}/package.json`)) continue
+        const pkg = JSON.parse(read(`${dir}/package.json`))
+        const file = LICENSE_FILES.map(f => `${dir}/${f}`).find(f => fs.existsSync(f))
+        pkgs.set(dir, {
+          name: pkg.name ?? name,
+          version: pkg.version ?? '',
+          license: typeof pkg.license === 'string' ? pkg.license : (pkg.license?.type ?? 'see package'),
+          text: file ? read(file) : `No license file in the package. Declared license: ${pkg.license ?? 'unknown'}.`,
+        })
+      }
+      const list = [...pkgs.values()].sort((a, b) => a.name.localeCompare(b.name))
+      const lic = (f: string) => read(path.join(here, 'vendor/licenses', f))
+      const NL = String.fromCharCode(10)
+      const sections = [
+        ...list.map(p => `${p.name} ${p.version} (${p.license})${NL}${NL}${p.text}`),
+        `@noble/ed25519 2.3.0 (MIT), vendored in player/vendor${NL}${NL}${read(path.join(here, 'vendor/noble-ed25519.LICENSE'))}`,
+        `Inter font (SIL Open Font License 1.1), files assets/Inter-*.woff2${NL}${NL}${lic('Inter-OFL.txt')}`,
+        `Outfit font (SIL Open Font License 1.1), files assets/Outfit-*.woff2${NL}${NL}${lic('Outfit-OFL.txt')}`,
+        `Basis Universal transcoder (Apache-2.0), files static/basis/*, by Binomial LLC, https://github.com/BinomialLLC/basis_universal${NL}${NL}${lic('Apache-2.0.txt')}`,
+      ]
+      const head = [
+        `Third-party software in the Viewora tour player ${version}`,
+        'The Viewora player itself is licensed to you under your Viewora self-hosting license.',
+        'The components below keep their own licenses.',
+        '',
+        `Components: ${list.map(p => p.name).join(', ')}, @noble/ed25519, Inter, Outfit, Basis Universal.`,
+      ].join(NL)
+      const rule = NL + NL + '='.repeat(78) + NL + NL
+      this.emitFile({ type: 'asset', fileName: 'THIRD-PARTY-NOTICES.txt', source: [head, ...sections].join(rule) + NL })
+    },
+  }
+}

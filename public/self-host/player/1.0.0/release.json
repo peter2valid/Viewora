@@ -242,8 +242,8 @@
     },
     {
       "path": "template.README.md",
-      "size": 6905,
-      "sha256": "6609cc560e382f90a7c95a494581da69ffeae5d1b798283d1f48ff6651c0ba9b"
+      "size": 7132,
+      "sha256": "7982d5a86e96476dda30a8c60fe53a6e16ae8da126e2725ab1b9673a6ec59034"
     },
     {
       "path": "template.viewora-sync.mjs",
@@ -256,9 +256,9 @@
       "sha256": "3a8eabe93b936a5996b823e6accb1465d9a770b605ac1ecb9aa3a1c0d4e59c15"
     },
     {
-      "path": "THIRD-PARTY-noble-ed25519.txt",
-      "size": 1109,
-      "sha256": "394c2e6e5552e5dba202bee6390b9d6aa2754d657f5b9869e83b3d265a315501"
+      "path": "THIRD-PARTY-NOTICES.txt",
+      "size": 56724,
+      "sha256": "b205bc05137931dcff09c316371f1f59a94f57437a7aedb306685b791ef4cb66"
     },
     {
       "path": "viewora-player.css",

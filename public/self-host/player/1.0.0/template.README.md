@@ -10,7 +10,7 @@ it does not call Viewora's servers, so it keeps working even if Viewora is down.
 | `index.html`           | The tour page                                                 | You may change the `<title>` and add your own tags |
 | `tour.json`            | Scenes, hotspots, floor plans and guided tours                | No: change the tour on Viewora, then update this copy |
 | `media/`               | 360° tiles, images and narration audio                        | No |
-| `player/`              | The viewer (compiled JavaScript, styles, fonts, decoders)     | No |
+| `player/`              | The viewer (compiled JavaScript, styles, fonts, decoders). `player/THIRD-PARTY-NOTICES.txt` lists the open-source parts and their licenses; keep it with the files | No |
 | `license.json`         | Your signed license                                           | No: any change makes it invalid |
 | `viewora.config.json`  | Your settings: where enquiries go                             | Yes |
 | `manifest.json`        | Every file with its size and SHA-256 checksum                 | No |
