@@ -23,7 +23,28 @@ top of a domain (`https://tours.example.co.ke/`) or in a subfolder
 (`https://example.co.ke/tours/acme-house/`): every address inside is relative.
 
 - **Apache or Nginx:** copy the folder into the web root. Make sure `.ktx2` is served as
-  `image/ktx2` and `.wasm` as `application/wasm` (most servers already do).
+  `image/ktx2` and `.wasm` as `application/wasm`. Apache: add
+  `AddType image/ktx2 .ktx2` and `AddType application/wasm .wasm` to the site config or an
+  `.htaccess` in the folder. Nginx: add `image/ktx2 ktx2;` (and `application/wasm wasm;` on old
+  versions) inside the `types { }` block of `mime.types`, then reload.
+- **IIS (Windows Server):** IIS refuses files whose type it doesn't know, so the tour would
+  open without its images. Save this as `web.config` in the tour folder:
+
+  ```xml
+  <?xml version="1.0" encoding="UTF-8"?>
+  <configuration>
+    <system.webServer>
+      <staticContent>
+        <remove fileExtension=".ktx2" /><mimeMap fileExtension=".ktx2" mimeType="image/ktx2" />
+        <remove fileExtension=".wasm" /><mimeMap fileExtension=".wasm" mimeType="application/wasm" />
+        <remove fileExtension=".webp" /><mimeMap fileExtension=".webp" mimeType="image/webp" />
+        <remove fileExtension=".woff2" /><mimeMap fileExtension=".woff2" mimeType="font/woff2" />
+        <remove fileExtension=".json" /><mimeMap fileExtension=".json" mimeType="application/json" />
+        <remove fileExtension=".mjs" /><mimeMap fileExtension=".mjs" mimeType="text/javascript" />
+      </staticContent>
+    </system.webServer>
+  </configuration>
+  ```
 - **Netlify, Vercel or Cloudflare Pages:** drag the folder into a new site.
 - **Amazon S3, Cloudflare R2 or Google Cloud Storage:** upload the folder and enable
   static website hosting.

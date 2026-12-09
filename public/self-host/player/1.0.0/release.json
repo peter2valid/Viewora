@@ -242,8 +242,8 @@
     },
     {
       "path": "template.README.md",
-      "size": 5717,
-      "sha256": "065959ba0f972f2f0bd8497a7ccd9e0cafc6fad880fe6382b52bb3437ac920a6"
+      "size": 6905,
+      "sha256": "6609cc560e382f90a7c95a494581da69ffeae5d1b798283d1f48ff6651c0ba9b"
     },
     {
       "path": "template.viewora-sync.mjs",
