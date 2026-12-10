@@ -1,23 +1,12 @@
 <template>
   <div class="embed-viewer" data-fullscreen-root>
-    <img
-      v-if="!firstFrameReady && !fetchError"
-      class="embed-poster"
-      :src="embedPosterUrl"
-      alt=""
-      aria-hidden="true"
-      width="1200"
-      height="630"
-      loading="eager"
-      fetchpriority="high"
-      decoding="async"
-    />
+    <Transition name="embed-loading">
+      <div v-if="!firstFrameReady && !fetchError" class="embed-center embed-loading">
+        <UiSpiralLoader class="embed-loader" label="Loading virtual tour" />
+      </div>
+    </Transition>
 
-    <div v-if="pending" class="embed-center">
-      <div class="embed-loader" aria-hidden="true"></div>
-    </div>
-
-    <div v-else-if="fetchError" class="embed-center">
+    <div v-if="fetchError" class="embed-center">
       <p>{{ fetchError }}</p>
     </div>
 
@@ -115,11 +104,6 @@ const runtimeConfig = useRuntimeConfig()
 const route = useRoute()
 const slug = route.params.slug as string
 const CarTour = defineAsyncComponent(() => import('~/features/viewer/car/CarTour.vue'))
-const embedPosterUrl = computed(() => {
-  const base = String(runtimeConfig.public.apiBaseUrl || '').replace(/\/+$/, '')
-  const path = `/embed/${encodeURIComponent(slug)}/poster-v1.jpg`
-  return base ? `${base}${path}` : `/api${path}`
-})
 
 if (import.meta.client) performance.mark('viewora:embed-boot')
 
@@ -321,35 +305,28 @@ useHead(computed(() => {
 .embed-car { position: absolute; inset: 0; --ct-ribbon-right: 84px; --vsv-tl-right: 70px; }
 
 .embed-center {
+  position: absolute;
+  inset: 0;
+  z-index: 60;
   display: flex;
   align-items: center;
   justify-content: center;
-  height: 100%;
+  background: #090909;
   color: #fff;
 }
 
-.embed-poster {
-  position: absolute;
-  inset: 0;
-  z-index: 30;
-  width: 100%;
-  height: 100%;
-  object-fit: cover;
+.embed-loader {
+  width: 44px;
+  height: 44px;
+  color: rgba(255,255,255,0.94);
+}
+
+.embed-loading {
   pointer-events: none;
 }
 
-.embed-loader {
-  position: relative;
-  z-index: 31;
-  width: 30px;
-  height: 30px;
-  border: 2px solid rgba(255,255,255,0.2);
-  border-top-color: #fff;
-  border-radius: 50%;
-  animation: spin 0.8s linear infinite;
-}
-
-@keyframes spin { to { transform: rotate(360deg); } }
+.embed-loading-leave-active { transition: opacity 240ms ease; }
+.embed-loading-leave-to { opacity: 0; }
 
 .embed-gallery {
   width: 100%;

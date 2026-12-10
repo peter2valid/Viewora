@@ -8,14 +8,6 @@
       </div>
     </Transition>
 
-    <!-- Room-to-room loading: compact enough to preserve the panorama while
-         making it clear that the next scene is opening. -->
-    <Transition name="scene-loader">
-      <div v-if="vtReady && vtTransitioning && !vtError" class="scene-loader">
-        <UiSpiralLoader class="scene-loader__spiral" label="Opening scene" />
-      </div>
-    </Transition>
-
     <!-- Aerial plot map: flat drone photos with plots drawn on them -->
     <button
       v-if="aerialMaps.length && hasTourData && !chromeHidden && !showAerial"
@@ -5197,48 +5189,6 @@ watch(() => vtTransitioning.value, (loading) => {
 }
 .viewer-progress-enter-active, .viewer-progress-leave-active { transition: opacity 280ms ease; }
 .viewer-progress-enter-from, .viewer-progress-leave-to { opacity: 0; }
-
-/* Scene changes keep the current panorama visible. A small, high-contrast
-   loader confirms the tap without turning every doorway into a full-screen
-   loading event. */
-.scene-loader {
-  position: absolute;
-  left: 50%;
-  top: 50%;
-  z-index: 101;
-  width: 64px;
-  height: 64px;
-  display: grid;
-  place-items: center;
-  border: 1px solid rgba(255, 255, 255, 0.16);
-  border-radius: 50%;
-  background: rgba(8, 10, 10, 0.82);
-  box-shadow: 0 12px 36px rgba(0, 0, 0, 0.34);
-  color: rgba(255, 255, 255, 0.92);
-  pointer-events: none;
-  translate: -50% -50%;
-  backdrop-filter: blur(12px);
-  -webkit-backdrop-filter: blur(12px);
-}
-
-.scene-loader__spiral { width: 38px; height: 38px; }
-
-.scene-loader-enter-active {
-  transition: opacity 150ms ease 80ms, scale 180ms cubic-bezier(0.22, 1, 0.36, 1) 80ms;
-}
-.scene-loader-leave-active {
-  transition: opacity 120ms ease, scale 120ms ease;
-}
-.scene-loader-enter-from,
-.scene-loader-leave-to {
-  opacity: 0;
-  scale: 0.86;
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .scene-loader-enter-active,
-  .scene-loader-leave-active { transition: opacity 100ms linear; }
-}
 
 /* ── Initial tour loading overlay ────────────────────── */
 /* ── Opening screen ── */
