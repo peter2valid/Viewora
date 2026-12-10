@@ -205,6 +205,25 @@
         </div>
       </div>
 
+      <!-- Light: brighten dark photos, tone down glare (our own engine, no paid AI) -->
+      <div v-if="hasScene && retouchAvailable" class="lt-item">
+        <button
+          class="lt-btn"
+          :class="{ 'lt-btn--on': lightOpen }"
+          aria-label="Light: brighten or tone down this photo (B)"
+          @click="emit('light')"
+        >
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/>
+          </svg>
+          <span class="lt-label">Light</span>
+        </button>
+        <div class="lt-tip">
+          <span class="lt-tip__text">Brighten dark areas, tone down glare</span>
+          <kbd class="lt-tip__key">B</kbd>
+        </div>
+      </div>
+
       <!-- AI Assistant -->
       <div class="lt-item">
         <button
@@ -280,6 +299,7 @@ const props = withDefaults(defineProps<{
   settingsOpen?: boolean
   aiAssistantOpen?: boolean
   retouchOpen?: boolean
+  lightOpen?: boolean
   /** The retouch engine is configured on the server (hidden until then) */
   retouchAvailable?: boolean
   hasScene?: boolean
@@ -296,6 +316,7 @@ const emit = defineEmits<{
   (e: 'auto-link'): void
   (e: 'ai-assistant'): void
   (e: 'retouch'): void
+  (e: 'light'): void
 }>()
 
 const route = useRoute()
@@ -353,6 +374,7 @@ const keyMap: Record<string, () => void> = {
   l: handleAutoLink,
   a: handleAiAssistant,
   t: () => { if (props.hasScene && props.retouchAvailable) emit('retouch') },
+  b: () => { if (props.hasScene && props.retouchAvailable) emit('light') },
 }
 
 function onKeydown(e: KeyboardEvent) {

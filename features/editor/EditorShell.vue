@@ -131,6 +131,7 @@
       :ai-assistant-open="aiAssistantOpen"
       :retouch-open="retouch.stage.value !== 'idle'"
       :retouch-available="retouch.available.value === true"
+      :light-open="light.stage.value !== 'idle'"
       :land-tools="isLandSpace"
       @place-hotspot="handlePlaceHotspot"
       @open-settings="showSettingsPanel = !showSettingsPanel"
@@ -138,6 +139,7 @@
       @auto-link="openAutoLinkFromPlan"
       @ai-assistant="toggleAiAssistant"
       @retouch="startRetouch"
+      @light="startLight"
     />
 
     <!-- AI assistant: prompt for the tour, this scene, or a drawn area -->
@@ -171,6 +173,14 @@
       :hint="retouch.stage.value === 'opening' ? 'Opening that part of the photo…' : (retouch.error.value || 'around what you want to erase, with some floor or wall around it')"
       @select="onRetouchArea"
       @cancel="retouch.cancel()"
+    />
+    <LightStudio
+      v-if="light.stage.value !== 'idle'"
+      :light="light"
+      :session="light.session.value"
+      :edits-left="retouch.editsLeft.value === Infinity ? null : retouch.editsLeft.value"
+      @close="light.cancel()"
+      @save="saveLight"
     />
     <RetouchStudio
       v-if="retouch.session.value && ['brushing', 'erasing', 'saving'].includes(retouch.stage.value)"
@@ -865,6 +875,8 @@ import { useAiAssistant, type AiProposal, type PanoramaQualityLook } from '~/fea
 import AiAssistantPanel from '~/features/editor/components/AiAssistantPanel.vue'
 import AreaSelectOverlay from '~/features/editor/components/AreaSelectOverlay.vue'
 import RetouchStudio from '~/features/editor/components/RetouchStudio.vue'
+import LightStudio from '~/features/editor/components/LightStudio.vue'
+import { useLight } from '~/features/editor/composables/useLight'
 import { useRetouch } from '~/features/editor/composables/useRetouch'
 import HotspotPanel from '~/features/editor/components/HotspotPanel.vue'
 import HotspotTypePicker from '~/features/editor/components/HotspotTypePicker.vue'
@@ -1628,6 +1640,7 @@ onMounted(() => { retouch.loadStatus() })
 async function startRetouch() {
   if (retouch.stage.value !== 'idle') { retouch.cancel(); return }
   if (!activeScene.value?.id) return
+  if (light.stage.value !== 'idle') light.cancel()
   aiAssistant.close()
   closeHotspotPanel()
   const reason = await retouch.start()
@@ -1646,6 +1659,42 @@ async function saveRetouch() {
   else if (result === 'slow') showToast('Still saving. Check back in a few minutes.', 'error')
   // 'failed': the studio stays open and shows what went wrong
 }
+
+// ── Light (brighten / tone down the whole photo; same engine as Retouch) ────
+const light = useLight()
+
+async function startLight() {
+  if (light.stage.value !== 'idle') { light.cancel(); return }
+  const sceneId = activeScene.value?.id
+  if (!sceneId) return
+  aiAssistant.close()
+  closeHotspotPanel()
+  if (retouch.stage.value !== 'idle') retouch.cancel()
+  await retouch.loadStatus()   // same switch and allowance as Retouch
+  if (retouch.available.value === false) { showToast('Light isn’t switched on yet.', 'error'); return }
+  const a = retouch.allowance.value
+  if (a && retouch.editsLeft.value === 0) {
+    showToast(a.limit === 0 ? `Light isn’t included in the ${a.planName} plan.` : `You’ve used all ${a.limit} photo edits for this month.`, 'error')
+    return
+  }
+  const reason = await light.open(sceneId)
+  if (reason) showToast(reason, 'error')
+}
+
+async function saveLight() {
+  const result = await light.save(waitForSceneVariant, (usage) => {
+    if (usage?.imageEdits && retouch.allowance.value) retouch.allowance.value = { ...retouch.allowance.value, ...usage.imageEdits }
+    showToast('Saving the new light. The photo updates in about a minute.')
+  })
+  if (result === 'saved') showToast('Photo updated')
+  else if (result === 'slow') showToast('Still saving. Check back in a few minutes.', 'error')
+}
+
+watch(() => light.stage.value, (now, before) => {
+  const open = now !== 'idle', was = before !== 'idle'
+  if (open && !was) editorStore.openModal()
+  if (!open && was) editorStore.closeModal()
+})
 
 // Keep the editor's own shortcuts quiet while the studio is open
 watch(() => retouch.stage.value, (now, before) => {
