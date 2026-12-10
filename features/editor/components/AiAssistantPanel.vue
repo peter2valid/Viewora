@@ -54,7 +54,7 @@
         <img v-if="regionArea.previewUrl" :src="regionArea.previewUrl" alt="Your selected area, outlined in red" class="ai-region__img" :class="{ 'ai-area__img--busy': regionArea.status === 'checking' }" />
         <div class="ai-region__text">
           <p v-if="regionArea.status === 'checking' && !regionArea.previewUrl" class="ai-status"><span class="ai-spinner" /> Showing your area…</p>
-          <p v-else-if="regionArea.tooLarge" class="ai-error">Too big to edit, even in parts. Redraw a smaller area.</p>
+          <p v-else-if="regionArea.tooLarge" class="ai-error">Too big for one edit: it would take {{ regionArea.parts }} parts (12 at most). Do it in two goes: edit and apply the left half, then the right half. The second edit sees the first, so they match.</p>
           <p v-else-if="(regionArea.parts ?? 1) > 1" class="ai-note">Big area: it will be edited in {{ regionArea.parts }} overlapping parts ({{ regionArea.parts }} photo edits).</p>
           <p v-else-if="regionArea.status === 'ready'" class="ai-note">Red outline = what will change.</p>
           <p v-if="regionArea.status === 'error'" class="ai-error">{{ regionArea.error }}</p>
@@ -204,7 +204,7 @@
               <p v-else-if="areas[p.id]?.status === 'checking'" class="ai-status"><span class="ai-spinner" /> Showing the area…</p>
 
               <p v-if="areas[p.id]?.status === 'error'" class="ai-error">{{ areas[p.id].error }}</p>
-              <p v-else-if="areas[p.id]?.tooLarge" class="ai-error">This area is too big to edit, even in parts. Make it smaller.</p>
+              <p v-else-if="areas[p.id]?.tooLarge" class="ai-error">Too big for one edit: it would take {{ areas[p.id]?.parts }} parts (12 at most). Make it smaller, or do it in two goes.</p>
               <p v-else-if="partsOf(p.id) > 1" class="ai-note">
                 This area is big, so it will be edited in {{ partsOf(p.id) }} overlapping parts, one after another (the white lines). Each part uses 1 photo edit.
               </p>
