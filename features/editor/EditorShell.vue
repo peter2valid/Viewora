@@ -1868,6 +1868,12 @@ async function waitForSceneVariant(sceneId: string, variant: string): Promise<bo
       const res = await apiFetch<any>(`/scenes/${sceneId}`)
       const scene = res?.scene
       if (scene?.tile_manifest_url?.includes(variant)) {
+        // The reload would turn back to the start view: keep looking where you were
+        // (an applied AI edit has already chosen to face its area)
+        if (sceneId === activeScene.value?.id && faceAfterReload.value?.sceneId !== sceneId) {
+          const v = viewerCanvasRef.value?.currentView() as { yaw: number; pitch: number } | null
+          if (v) faceAfterReload.value = { sceneId, yaw: v.yaw, pitch: v.pitch }
+        }
         await fetchScenes()
         return true
       }
@@ -1877,7 +1883,25 @@ async function waitForSceneVariant(sceneId: string, variant: string): Promise<bo
   return false
 }
 
+// Where the viewer faces when a scene reloads after its photo changed (see activeViewerScene)
+const faceAfterReload = ref<{ sceneId: string; yaw: number; pitch: number } | null>(null)
+watch(() => activeScene.value?.id, (id) => {
+  if (faceAfterReload.value && faceAfterReload.value.sceneId !== id) faceAfterReload.value = null
+})
+
+/** Middle of an edit area, as seen from the camera (average of its corner directions). */
+function areaCentre(corners: Array<{ yaw: number; pitch: number }>) {
+  let x = 0, y = 0, z = 0
+  for (const c of corners) {
+    x += Math.cos(c.pitch) * Math.sin(c.yaw); y += Math.sin(c.pitch); z += Math.cos(c.pitch) * Math.cos(c.yaw)
+  }
+  const len = Math.hypot(x, y, z) || 1
+  return { yaw: Math.atan2(x, z), pitch: Math.asin(Math.max(-1, Math.min(1, y / len))) }
+}
+
 async function handleAiApplyPhoto(p: AiProposal) {
+  // When the new photo loads, look at what was changed
+  if (p.sceneId && p.corners?.length === 4) faceAfterReload.value = { sceneId: p.sceneId, ...areaCentre(p.corners) }
   await aiAssistant.applyPhotoEdit(p, waitForSceneVariant)
   if (aiAssistant.photoEdits[p.id]?.status === 'applied') showToast('Photo updated')
 }
@@ -2081,10 +2105,13 @@ const activeViewerScene = computed(() => {
   // Same fallback as the public viewer: unset → face the arrow to the next scene.
   const ordered = [...scenes.value].sort((a: any, b: any) => (a.order_index ?? 0) - (b.order_index ?? 0))
   const idx = ordered.findIndex((x: any) => x.id === activeScene.value?.id)
-  const startView = resolveStartView(activeScene.value, s, {
+  const resolved = resolveStartView(activeScene.value, s, {
     arrows: hotspotsByScene.value[activeScene.value?.id ?? ''] ?? [],
     nextSceneId: idx >= 0 ? ordered[idx + 1]?.id ?? null : null,
   })
+  // After the photo is re-tiled the scene reloads: face the edit, not the start view
+  const face = faceAfterReload.value?.sceneId === activeScene.value?.id ? faceAfterReload.value : null
+  const startView = face ?? resolved
   return {
     id: activeScene.value?.id ?? 'editor-scene',
     imageUrl: url,
