@@ -21,6 +21,8 @@ export type AiProposal = {
   payload?: Record<string, any>
   instruction?: string
   corners?: SphericalPoint[]
+  /** Photo edits: another scene whose applied edits this one copies the look of */
+  matchSceneId?: string
 }
 
 export type AiAllowance = { used: number; limit: number | null }
@@ -32,7 +34,11 @@ export type PhotoEditState = {
   beforeUrl?: string
   afterUrl?: string
   error?: string
+  matchSceneId?: string
 }
+
+/** An edit already applied to a scene's photo (GET /scenes/:id/ai/image-edits). */
+export type AppliedPhotoEdit = { editId: string; instruction: string; afterUrl: string; beforeUrl: string; createdAt: string }
 
 export type AiMessage = { role: 'user' | 'ai'; text: string; scope?: AiScope }
 
@@ -89,6 +95,15 @@ export function useAiAssistant(spaceId: string) {
   const region     = ref<SphericalPoint[] | null>(null)
 
   const photoEdits = reactive<Record<string, PhotoEditState>>({})
+
+  // "Match the look from another scene": the same spot seen from two scenes
+  // (e.g. trees planted in front of a building) must look the same in both.
+  // The chosen scene's applied edits go to the image model as references.
+  const matchSceneId = ref<string | null>(null)
+  const matchEdits   = ref<AppliedPhotoEdit[]>([])
+  const matchLoading = ref(false)
+  const matchError   = ref<string | null>(null)
+  let matchLoadSeq = 0
   const quality = reactive<PanoramaQualityState>({ status: 'idle' })
 
   const canEditPhotos = computed(() => {
@@ -218,18 +233,59 @@ export function useAiAssistant(spaceId: string) {
     return done.size
   }
 
+  /**
+   * Choose the scene whose applied edits new photo edits should match (null = don't match).
+   * Loads those edits so the owner sees what will be copied, and offers the
+   * newest instruction as a starting point when the composer is empty.
+   */
+  async function setMatchScene(sceneId: string | null) {
+    const seq = ++matchLoadSeq
+    matchSceneId.value = sceneId
+    matchEdits.value   = []
+    matchError.value   = null
+    if (!sceneId) { matchLoading.value = false; return }
+    matchLoading.value = true
+    try {
+      const res = await apiFetch(`/scenes/${sceneId}/ai/image-edits`) as { edits: AppliedPhotoEdit[] }
+      if (seq !== matchLoadSeq) return
+      matchEdits.value = res.edits
+      if (!res.edits.length) matchError.value = 'That scene has no applied AI edits yet. Apply an edit there first.'
+      else if (!prompt.value.trim()) prompt.value = res.edits[0].instruction
+    } catch (err: any) {
+      if (seq === matchLoadSeq) matchError.value = errMessage(err, 'Could not load that scene’s edits.')
+    } finally {
+      if (seq === matchLoadSeq) matchLoading.value = false
+    }
+  }
+
+  /** After applying an edit: carry its look to another scene that sees the same spot. */
+  function startMatching(fromSceneId: string) {
+    prompt.value = ''
+    void setMatchScene(fromSceneId)
+    scope.value     = 'region'
+    isDrawing.value = false
+    region.value    = null
+  }
+
+  /** The match to send for an edit in `sceneId` (never the scene itself). */
+  function matchFor(sceneId: string): string | undefined {
+    return matchSceneId.value && matchSceneId.value !== sceneId && matchEdits.value.length ? matchSceneId.value : undefined
+  }
+
   /** Billed step: asks the image model for the edit and returns before/after crops. */
-  async function previewPhotoEdit(p: { id: string; sceneId: string; instruction: string; corners: SphericalPoint[] }) {
-    photoEdits[p.id] = { status: 'generating' }
+  async function previewPhotoEdit(p: { id: string; sceneId: string; instruction: string; corners: SphericalPoint[]; matchSceneId?: string }) {
+    const match = p.matchSceneId ?? matchFor(p.sceneId)
+    photoEdits[p.id] = { status: 'generating', matchSceneId: match }
     try {
       const res = await apiFetch(`/scenes/${p.sceneId}/ai/image-edit`, {
         method: 'POST',
-        body: { instruction: p.instruction, corners: p.corners },
+        body: { instruction: p.instruction, corners: p.corners, ...(match ? { matchSceneId: match } : {}) },
       }) as { editId: string; beforeUrl: string; afterUrl: string; usage: AiUsage }
-      photoEdits[p.id] = { status: 'ready', editId: res.editId, beforeUrl: res.beforeUrl, afterUrl: res.afterUrl }
+      photoEdits[p.id] = { status: 'ready', editId: res.editId, beforeUrl: res.beforeUrl, afterUrl: res.afterUrl, matchSceneId: match }
       usage.value = res.usage
+      $posthog?.capture('ai_photo_edit_previewed', { matched: !!match })
     } catch (err: any) {
-      photoEdits[p.id] = { status: 'error', error: errMessage(err, 'Photo edit failed.') }
+      photoEdits[p.id] = { status: 'error', error: errMessage(err, 'Photo edit failed.'), matchSceneId: match }
     }
   }
 
@@ -238,13 +294,14 @@ export function useAiAssistant(spaceId: string) {
     const text = prompt.value.trim()
     if (!region.value || text.length < 3) return
     const id = `direct-${Date.now()}`
+    const match = matchFor(sceneId)
     proposals.value = [...proposals.value, {
       id, kind: 'edit_image', summary: `Photo edit: ${text}`, why: 'Your instruction',
-      sceneId, instruction: text, corners: region.value,
+      sceneId, instruction: text, corners: region.value, matchSceneId: match,
     }]
     messages.value = [...messages.value, { role: 'user', text: `🖌️ ${text}`, scope: 'region' }]
     prompt.value = ''
-    await previewPhotoEdit({ id, sceneId, instruction: text, corners: region.value })
+    await previewPhotoEdit({ id, sceneId, instruction: text, corners: region.value, matchSceneId: match })
   }
 
   /**
@@ -397,11 +454,13 @@ export function useAiAssistant(spaceId: string) {
     proposals.value = []
     selected.value  = new Set()
     for (const k of Object.keys(photoEdits)) delete photoEdits[k]
+    void setMatchScene(null)
   }
 
   return {
     isOpen, scope, prompt, isSending, isApplying, error, messages, proposals, selected, usage,
     isDrawing, region, photoEdits, quality,
+    matchSceneId, matchEdits, matchLoading, matchError, setMatchScene, startMatching,
     canEditPhotos, promptsLeft, editsLeft, applicable, photoProposals,
     open, close, setScope, startDrawing, setRegion, fetchUsage,
     send, toggle, applySelected,

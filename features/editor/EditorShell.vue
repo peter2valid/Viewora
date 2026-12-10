@@ -146,11 +146,13 @@
       :space-type="space?.space_type"
       :scene-has-edits="Boolean(activeScene?.original_raw_image_url)"
       :restoring="aiRestoring"
+      :scenes="aiScenes"
       @close="aiAssistant.close()"
       @apply="handleAiApply"
       @quality="handleAiQuality"
       @apply-photo="handleAiApplyPhoto"
       @revert-photo="handleAiRevertPhoto"
+      @go-scene="selectScene"
     />
     <AreaSelectOverlay
       v-if="aiDrawing && hasPanorama"
@@ -1592,6 +1594,10 @@ async function handleAutoLinkApplyRaw() {
 // ── AI assistant ──────────────────────────────────────────────────────────────
 const aiAssistant = useAiAssistant(props.spaceId)
 const { isOpen: aiAssistantOpen, isDrawing: aiDrawing } = aiAssistant
+// Scenes for "Match the look from…": which ones already have applied AI edits
+const aiScenes = computed(() => scenes.value.map((s: any) => ({
+  id: s.id as string, name: (s.name || '') as string, hasEdits: Boolean(s.original_raw_image_url),
+})))
 // ── Replace a scene's photo (POST /scenes/:id/replace-image) ──
 const replaceInput = ref<HTMLInputElement | null>(null)
 const replacing = ref<'' | 'uploading' | 'building'>('')
@@ -1878,9 +1884,12 @@ watch([isPreviewMode, activeLimit, () => activeScene.value?.id], ([preview, limi
 }, { flush: 'post' })
 
 
-// A drawn area belongs to the scene it was drawn on
-watch(() => activeScene.value?.id, () => {
+// A drawn area belongs to the scene it was drawn on. While matching another
+// scene's edit, arriving in a different scene goes straight to drawing the box.
+watch(() => activeScene.value?.id, (id) => {
   if (aiAssistant.region.value || aiDrawing.value) aiAssistant.setRegion(null)
+  const match = aiAssistant.matchSceneId.value
+  if (id && match && id !== match && aiAssistantOpen.value) aiAssistant.startDrawing()
 })
 
 // The hotspot and settings panels share the AI panel's spot on the right edge

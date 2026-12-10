@@ -52,6 +52,34 @@
 
       <!-- Body -->
       <div ref="bodyEl" class="ai-body">
+        <!-- Matching another scene: three steps, the current one highlighted -->
+        <section v-if="matchSceneId && scope !== 'tour'" class="ai-match" aria-live="polite" aria-labelledby="ai-match-title">
+          <div class="ai-match__head">
+            <p id="ai-match-title" class="ai-section">Matching “{{ matchName }}”</p>
+            <button class="ai-link ai-match__stop" @click="setMatchScene(null)">Stop matching</button>
+          </div>
+          <ol class="ai-match__steps">
+            <li :class="stepClass(1)"><span class="ai-match__num">1</span>Open a scene that sees the same spot</li>
+            <li :class="stepClass(2)"><span class="ai-match__num">2</span>Draw a box over that spot</li>
+            <li :class="stepClass(3)"><span class="ai-match__num">3</span>Press 🖌️ Edit photo, check it, then Apply</li>
+          </ol>
+
+          <div v-if="matchStep === 1" class="ai-match__scenes">
+            <button v-for="s in otherScenes" :key="s.id" class="ai-chip" @click="emit('go-scene', s.id)">{{ s.name || 'Untitled scene' }}</button>
+          </div>
+          <button v-else-if="matchStep === 2 && !isDrawing" class="ai-btn ai-btn--primary ai-btn--block" @click="startDrawing">Draw the box</button>
+          <p v-else-if="matchStep === 2" class="ai-status">Drag a box on the photo over the same spot…</p>
+
+          <p v-if="matchLoading" class="ai-status"><span class="ai-spinner" /> Loading what to match…</p>
+          <p v-else-if="matchError" class="ai-error">{{ matchError }}</p>
+          <template v-else-if="matchEdits.length">
+            <div class="ai-match__refs">
+              <img v-for="e in matchEdits.slice(0, 3)" :key="e.editId" :src="e.afterUrl" :alt="`Edit in ${matchName}: ${e.instruction}`" :title="e.instruction" />
+            </div>
+            <p class="ai-note">The AI copies what was added in “{{ matchName }}” (the same trees, plants and ground), seen from this scene’s angle. Your instruction says what to do here.</p>
+          </template>
+        </section>
+
         <section v-if="scope !== 'region'" class="ai-quality" aria-labelledby="ai-quality-title">
           <p id="ai-quality-title" class="ai-section ai-quality__title">Panorama finish</p>
           <p class="ai-quality__copy">
@@ -148,6 +176,7 @@
           <div v-for="p in photoProposals" :key="p.id" class="ai-photo">
             <p class="ai-item__summary">{{ p.instruction }}</p>
             <p v-if="p.why && p.why !== 'Your instruction'" class="ai-item__why">{{ p.why }}</p>
+            <p v-if="photoEdits[p.id]?.matchSceneId" class="ai-tag">Matching “{{ nameOf(photoEdits[p.id].matchSceneId) }}”</p>
 
             <template v-if="photoEdits[p.id]?.status === 'idle'">
               <button class="ai-btn ai-btn--primary ai-btn--block" :disabled="!canEditPhotos" @click="previewPhotoEdit(p as any)">
@@ -169,7 +198,18 @@
                 <button class="ai-btn ai-btn--primary" @click="emit('apply-photo', p)">Apply to photo</button>
               </div>
               <p v-else-if="photoEdits[p.id].status === 'applying'" class="ai-status"><span class="ai-spinner" /> Applying to the full photo — about a minute…</p>
-              <p v-else class="ai-status ai-status--ok">✓ Applied. You can restore the original photo any time.</p>
+              <template v-else>
+                <p class="ai-status ai-status--ok">✓ Applied. You can restore the original photo any time.</p>
+                <p v-if="photoEdits[p.id].matchSceneId" class="ai-note">
+                  Check that both views agree: open Preview and walk between “{{ nameOf(photoEdits[p.id].matchSceneId) }}” and “{{ nameOf(p.sceneId) }}”.
+                </p>
+                <div v-if="scenes.length > 1 && p.sceneId && matchSceneId !== (photoEdits[p.id].matchSceneId ?? p.sceneId)" class="ai-match-cta">
+                  <p class="ai-note">Can this spot be seen from another scene? Make it look the same there.</p>
+                  <button class="ai-btn ai-btn--secondary ai-btn--block" @click="startMatching(photoEdits[p.id].matchSceneId ?? p.sceneId!)">
+                    Match this in another scene →
+                  </button>
+                </div>
+              </template>
             </template>
 
             <template v-else-if="photoEdits[p.id]?.status === 'error'">
@@ -190,6 +230,17 @@
       <!-- Composer -->
       <div class="ai-composer">
         <p v-if="error" class="ai-error">{{ error }}</p>
+        <label v-if="scope === 'region' && matchStep !== 1 && matchOptions.length" class="ai-match-pick">
+          <span>Match the look from</span>
+          <select
+            class="ai-match-pick__select"
+            :value="matchSceneId ?? ''"
+            @change="setMatchScene(($event.target as HTMLSelectElement).value || null)"
+          >
+            <option value="">Don’t match</option>
+            <option v-for="s in matchOptions" :key="s.id" :value="s.id">{{ s.name || 'Untitled scene' }}</option>
+          </select>
+        </label>
         <textarea
           v-model="prompt"
           class="ai-input"
@@ -207,7 +258,7 @@
             :title="canEditPhotos ? 'Send straight to the photo editor (uses 1 photo edit, no AI request)' : 'No photo edits left on your plan'"
             @click="sceneId && editDrawnArea(sceneId)"
           >
-            🖌️ Edit photo
+            🖌️ {{ matching ? 'Edit & match' : 'Edit photo' }}
           </button>
           <button class="ai-btn ai-btn--primary" :disabled="isSending || prompt.trim().length < 2 || promptsLeft === 0" @click="send(sceneId)">
             <span v-if="isSending" class="ai-spinner" />
@@ -233,6 +284,8 @@ const props = defineProps<{
   spaceType?: string | null
   sceneHasEdits?: boolean
   restoring?: boolean
+  /** Every scene of the tour; hasEdits = its photo has applied AI edits */
+  scenes?: Array<{ id: string; name: string; hasEdits: boolean }>
 }>()
 
 const emit = defineEmits<{
@@ -241,6 +294,7 @@ const emit = defineEmits<{
   (e: 'apply-photo', p: AiProposal): void
   (e: 'revert-photo'): void
   (e: 'quality', look: PanoramaQualityLook): void
+  (e: 'go-scene', sceneId: string): void
 }>()
 
 // Top-level bindings so the template unwraps the composable's refs
@@ -248,7 +302,27 @@ const {
   isOpen, scope, prompt, isSending, isApplying, error, messages, selected, usage,
   isDrawing, region, photoEdits, quality, canEditPhotos, promptsLeft, editsLeft, applicable, photoProposals,
   setScope, startDrawing, send, toggle, previewPhotoEdit, editDrawnArea, discardPhotoEdit, clearConversation,
+  matchSceneId, matchEdits, matchLoading, matchError, setMatchScene, startMatching,
 } = props.ai
+
+// ── Matching another scene ──
+const scenes = computed(() => props.scenes ?? [])
+function nameOf(id: string | null | undefined): string {
+  return scenes.value.find(s => s.id === id)?.name || 'the other scene'
+}
+const matchName    = computed(() => nameOf(matchSceneId.value))
+const otherScenes  = computed(() => scenes.value.filter(s => s.id !== matchSceneId.value))
+const matchOptions = computed(() => scenes.value.filter(s => s.hasEdits && s.id !== props.sceneId))
+/** 1 = go to another scene, 2 = draw the box, 3 = edit (only meaningful while matching) */
+const matchStep = computed<1 | 2 | 3 | 0>(() => {
+  if (!matchSceneId.value) return 0
+  if (!props.sceneId || props.sceneId === matchSceneId.value) return 1
+  return region.value ? 3 : 2
+})
+const matching = computed(() => matchStep.value >= 2 && matchEdits.value.length > 0)
+function stepClass(n: number) {
+  return { 'ai-match__step--on': matchStep.value === n, 'ai-match__step--done': matchStep.value > n }
+}
 
 const showBefore = reactive<Record<string, boolean>>({})
 const qualityShowBefore = ref(false)
@@ -427,6 +501,25 @@ onBeforeUnmount(clearQualityConfirmation)
 .ai-status--ok { color: #4ade80; }
 .ai-error { font-size: 11.5px; color: #f87171; }
 .ai-note { font-size: 11px; color: rgba(255,255,255,0.45); }
+.ai-tag { align-self: flex-start; font-size: 10.5px; font-weight: 700; padding: 2px 8px; border-radius: 999px; background: rgba(59,130,246,0.18); color: #93c5fd; }
+.ai-match { display: flex; flex-direction: column; gap: 8px; padding: 10px; border-radius: 12px; background: rgba(59,130,246,0.08); border: 1px solid rgba(59,130,246,0.28); }
+.ai-match__head { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; }
+.ai-match__head .ai-section { margin-top: 0; color: #93c5fd; }
+.ai-match__stop { font-size: 11px; }
+.ai-match__steps { display: flex; flex-direction: column; gap: 4px; margin: 0; padding: 0; list-style: none; }
+.ai-match__steps li { display: flex; align-items: center; gap: 8px; font-size: 11.5px; color: rgba(255,255,255,0.45); }
+.ai-match__num { display: inline-grid; place-items: center; width: 18px; height: 18px; flex: none; border-radius: 999px; font-size: 10px; font-weight: 800; background: rgba(255,255,255,0.08); }
+.ai-match__step--on { color: #fff !important; font-weight: 700; }
+.ai-match__step--on .ai-match__num { background: #3b82f6; color: #fff; }
+.ai-match__step--done { text-decoration: line-through; }
+.ai-match__step--done .ai-match__num { background: rgba(74,222,128,0.25); color: #4ade80; }
+.ai-match__scenes { display: flex; flex-wrap: wrap; gap: 6px; max-height: 120px; overflow-y: auto; }
+.ai-match__refs { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; }
+.ai-match__refs img { width: 100%; aspect-ratio: 1; object-fit: cover; border-radius: 8px; }
+.ai-match-cta { display: flex; flex-direction: column; gap: 6px; padding-top: 4px; border-top: 1px solid rgba(255,255,255,0.07); }
+.ai-match-pick { display: flex; align-items: center; justify-content: space-between; gap: 8px; font-size: 11px; color: rgba(255,255,255,0.6); }
+.ai-match-pick__select { flex: 1; min-width: 0; max-width: 60%; height: 28px; padding: 0 8px; border-radius: 8px; font-size: 11.5px; color: #fff; background: rgba(255,255,255,0.08); border: 1px solid rgba(255,255,255,0.12); }
+.ai-match-pick__select option { color: #111; }
 
 .ai-composer { padding: 12px 18px 16px; border-top: 1px solid rgba(255,255,255,0.06); display: flex; flex-direction: column; gap: 8px; }
 .ai-input {
