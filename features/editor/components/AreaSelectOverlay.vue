@@ -8,6 +8,8 @@
       whole — the whole 360° photo, flattened, for areas too big for one screen
     Picking an area closes it and everything comes back.
   -->
+  <!-- On body: the editor sits in a lower stacking layer than the page tabs -->
+  <Teleport to="body">
   <div
     class="area-overlay"
     :class="[`area-overlay--${mode}`]"
@@ -92,6 +94,7 @@
       </div>
     </div>
   </div>
+  </Teleport>
 </template>
 
 <script setup lang="ts">
@@ -213,14 +216,16 @@ onBeforeUnmount(() => {
 </script>
 
 <style>
-/* Focus mode: everything but the photo and this overlay fades out */
+/* Focus mode: everything but the photo and this overlay is hidden.
+   visibility (not opacity): it reaches through display:contents wrappers
+   such as the dock's, which opacity cannot. */
 body.viewora-area-focus .editor-root > :not(main):not(.area-overlay),
 body.viewora-area-focus .editor-root main .phone-toggle,
 body.viewora-area-focus .editor-root main .phone-warn,
-body.viewora-area-focus .editor-root .psv-marker {
-  opacity: 0 !important;
+body.viewora-area-focus .editor-root .psv-marker,
+body.viewora-area-focus .mode-switch {
+  visibility: hidden !important;
   pointer-events: none !important;
-  transition: opacity 0.2s ease;
 }
 </style>
 
@@ -228,7 +233,7 @@ body.viewora-area-focus .editor-root .psv-marker {
 .area-overlay {
   position: fixed;
   inset: 0;
-  z-index: 60;
+  z-index: 1000;   /* above the page tabs and the dock */
   pointer-events: none;   /* only the active surface and the guide take input */
   animation: area-in 0.2s ease;
 }
