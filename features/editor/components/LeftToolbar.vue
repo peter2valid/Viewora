@@ -224,6 +224,25 @@
         </div>
       </div>
 
+      <!-- Blur faces: find and blur people's faces (and plates) before publishing -->
+      <div v-if="hasScene && retouchAvailable" class="lt-item">
+        <button
+          class="lt-btn"
+          :class="{ 'lt-btn--on': blurOpen }"
+          aria-label="Blur faces in this photo (F)"
+          @click="emit('blur')"
+        >
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <circle cx="12" cy="9" r="4"/><path d="M4 21c1.5-4 4.5-6 8-6s6.5 2 8 6"/><path d="M3 3l18 18"/>
+          </svg>
+          <span class="lt-label">Blur faces</span>
+        </button>
+        <div class="lt-tip">
+          <span class="lt-tip__text">Blur faces and number plates</span>
+          <kbd class="lt-tip__key">F</kbd>
+        </div>
+      </div>
+
       <!-- AI Assistant -->
       <div class="lt-item">
         <button
@@ -300,6 +319,7 @@ const props = withDefaults(defineProps<{
   aiAssistantOpen?: boolean
   retouchOpen?: boolean
   lightOpen?: boolean
+  blurOpen?: boolean
   /** The retouch engine is configured on the server (hidden until then) */
   retouchAvailable?: boolean
   hasScene?: boolean
@@ -317,6 +337,7 @@ const emit = defineEmits<{
   (e: 'ai-assistant'): void
   (e: 'retouch'): void
   (e: 'light'): void
+  (e: 'blur'): void
 }>()
 
 const route = useRoute()
@@ -375,6 +396,7 @@ const keyMap: Record<string, () => void> = {
   a: handleAiAssistant,
   t: () => { if (props.hasScene && props.retouchAvailable) emit('retouch') },
   b: () => { if (props.hasScene && props.retouchAvailable) emit('light') },
+  f: () => { if (props.hasScene && props.retouchAvailable) emit('blur') },
 }
 
 function onKeydown(e: KeyboardEvent) {

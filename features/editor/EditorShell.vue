@@ -132,6 +132,7 @@
       :retouch-open="retouch.stage.value !== 'idle'"
       :retouch-available="retouch.available.value === true"
       :light-open="light.stage.value !== 'idle'"
+      :blur-open="blur.stage.value !== 'idle'"
       :land-tools="isLandSpace"
       @place-hotspot="handlePlaceHotspot"
       @open-settings="showSettingsPanel = !showSettingsPanel"
@@ -140,6 +141,7 @@
       @ai-assistant="toggleAiAssistant"
       @retouch="startRetouch"
       @light="startLight"
+      @blur="startBlur"
     />
 
     <!-- AI assistant: prompt for the tour, this scene, or a drawn area -->
@@ -175,6 +177,13 @@
       :hint="retouch.stage.value === 'opening' ? 'Opening that part of the photo…' : (retouch.error.value || 'around what you want to erase, with some floor or wall around it')"
       @select="onRetouchArea"
       @cancel="retouch.cancel()"
+    />
+    <BlurStudio
+      v-if="blur.stage.value !== 'idle'"
+      :blur="blur"
+      :session="blur.session.value"
+      @close="blur.cancel()"
+      @save="saveBlur"
     />
     <LightStudio
       v-if="light.stage.value !== 'idle'"
@@ -879,6 +888,8 @@ import AreaSelectOverlay from '~/features/editor/components/AreaSelectOverlay.vu
 import RetouchStudio from '~/features/editor/components/RetouchStudio.vue'
 import LightStudio from '~/features/editor/components/LightStudio.vue'
 import { useLight } from '~/features/editor/composables/useLight'
+import BlurStudio from '~/features/editor/components/BlurStudio.vue'
+import { useBlur } from '~/features/editor/composables/useBlur'
 import { useRetouch } from '~/features/editor/composables/useRetouch'
 import HotspotPanel from '~/features/editor/components/HotspotPanel.vue'
 import HotspotTypePicker from '~/features/editor/components/HotspotTypePicker.vue'
@@ -1643,6 +1654,7 @@ async function startRetouch() {
   if (retouch.stage.value !== 'idle') { retouch.cancel(); return }
   if (!activeScene.value?.id) return
   if (light.stage.value !== 'idle') light.cancel()
+  if (blur.stage.value !== 'idle') blur.cancel()
   aiAssistant.close()
   closeHotspotPanel()
   const reason = await retouch.start()
@@ -1672,6 +1684,7 @@ async function startLight() {
   aiAssistant.close()
   closeHotspotPanel()
   if (retouch.stage.value !== 'idle') retouch.cancel()
+  if (blur.stage.value !== 'idle') blur.cancel()
   await retouch.loadStatus()   // same switch and allowance as Retouch
   if (retouch.available.value === false) { showToast('Light isn’t switched on yet.', 'error'); return }
   const a = retouch.allowance.value
@@ -1691,6 +1704,35 @@ async function saveLight() {
   if (result === 'saved') showToast('Photo updated')
   else if (result === 'slow') showToast('Still saving. Check back in a few minutes.', 'error')
 }
+
+// ── Blur faces (free on every plan; same engine as Retouch) ────────────────
+const blur = useBlur()
+
+async function startBlur() {
+  if (blur.stage.value !== 'idle') { blur.cancel(); return }
+  const sceneId = activeScene.value?.id
+  if (!sceneId) return
+  aiAssistant.close()
+  closeHotspotPanel()
+  if (retouch.stage.value !== 'idle') retouch.cancel()
+  if (light.stage.value !== 'idle') light.cancel()
+  await retouch.loadStatus()
+  if (retouch.available.value === false) { showToast('Blur faces isn’t switched on yet.', 'error'); return }
+  const reason = await blur.open(sceneId)
+  if (reason) showToast(reason, 'error')
+}
+
+async function saveBlur() {
+  const result = await blur.save(waitForSceneVariant, () => showToast('Blurring and saving. The photo updates in about a minute.'))
+  if (result === 'saved') showToast('Photo updated')
+  else if (result === 'slow') showToast('Still saving. Check back in a few minutes.', 'error')
+}
+
+watch(() => blur.stage.value, (now, before) => {
+  const open = now !== 'idle', was = before !== 'idle'
+  if (open && !was) editorStore.openModal()
+  if (!open && was) editorStore.closeModal()
+})
 
 watch(() => light.stage.value, (now, before) => {
   const open = now !== 'idle', was = before !== 'idle'
