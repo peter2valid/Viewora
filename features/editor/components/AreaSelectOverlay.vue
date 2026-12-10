@@ -2,14 +2,14 @@
   <div
     class="area-overlay"
     role="application"
-    aria-label="Drag a box around the area you want the AI to work on"
+    :aria-label="hint ? `Drag a box: ${hint}` : 'Drag a box around the area you want the AI to work on'"
     @pointerdown="onDown"
     @pointermove="onMove"
     @pointerup="onUp"
     @pointercancel="cancel"
   >
     <div v-if="!box" class="area-overlay__hint">
-      <strong>Drag a box</strong> around what you want to change, remove, or add something to
+      <strong>Drag a box</strong> {{ hint || 'around what you want to change, remove, or add something to' }}
       <span class="area-overlay__esc">Esc to cancel</span>
     </div>
     <div
@@ -28,6 +28,8 @@ type Point = { yaw: number; pitch: number }
 const props = defineProps<{
   /** Page coords → panorama position (from the viewer). */
   toSpherical: (clientX: number, clientY: number) => Point | null
+  /** Replaces the default "what to change" wording after "Drag a box". */
+  hint?: string
 }>()
 
 const emit = defineEmits<{

@@ -129,12 +129,15 @@
       :active-placement-type="activePlacementType"
       :settings-open="showSettingsPanel"
       :ai-assistant-open="aiAssistantOpen"
+      :retouch-open="retouch.stage.value !== 'idle'"
+      :retouch-available="retouch.available.value === true"
       :land-tools="isLandSpace"
       @place-hotspot="handlePlaceHotspot"
       @open-settings="showSettingsPanel = !showSettingsPanel"
       @cancel-placement="onCancelPlacement"
       @auto-link="openAutoLinkFromPlan"
       @ai-assistant="toggleAiAssistant"
+      @retouch="startRetouch"
     />
 
     <!-- AI assistant: prompt for the tour, this scene, or a drawn area -->
@@ -159,6 +162,22 @@
       :to-spherical="aiClientToSpherical"
       @select="aiAssistant.setRegion"
       @cancel="aiAssistant.setRegion(null)"
+    />
+
+    <!-- Retouch: pick an area on the 360° view, then brush on a flat copy of it -->
+    <AreaSelectOverlay
+      v-if="hasPanorama && (retouch.stage.value === 'picking' || retouch.stage.value === 'opening')"
+      :to-spherical="aiClientToSpherical"
+      :hint="retouch.stage.value === 'opening' ? 'Opening that part of the photo…' : (retouch.error.value || 'around what you want to erase, with some floor or wall around it')"
+      @select="onRetouchArea"
+      @cancel="retouch.cancel()"
+    />
+    <RetouchStudio
+      v-if="retouch.session.value && ['brushing', 'erasing', 'saving'].includes(retouch.stage.value)"
+      :retouch="retouch"
+      :session="retouch.session.value"
+      @close="retouch.cancel()"
+      @save="saveRetouch"
     />
 
     <!-- Preview mode: identical GlassDock to what the public viewer shows -->
@@ -845,6 +864,8 @@ import { useAutoLink } from '~/features/editor/composables/useAutoLink'
 import { useAiAssistant, type AiProposal, type PanoramaQualityLook } from '~/features/editor/composables/useAiAssistant'
 import AiAssistantPanel from '~/features/editor/components/AiAssistantPanel.vue'
 import AreaSelectOverlay from '~/features/editor/components/AreaSelectOverlay.vue'
+import RetouchStudio from '~/features/editor/components/RetouchStudio.vue'
+import { useRetouch } from '~/features/editor/composables/useRetouch'
 import HotspotPanel from '~/features/editor/components/HotspotPanel.vue'
 import HotspotTypePicker from '~/features/editor/components/HotspotTypePicker.vue'
 import HotspotQuickEditor from '~/features/editor/components/HotspotQuickEditor.vue'
@@ -1598,6 +1619,40 @@ const { isOpen: aiAssistantOpen, isDrawing: aiDrawing } = aiAssistant
 const aiScenes = computed(() => scenes.value.map((s: any) => ({
   id: s.id as string, name: (s.name || '') as string, hasEdits: Boolean(s.original_raw_image_url),
 })))
+
+// ── Retouch (erase objects; our own engine) ─────────────────────────────────
+const retouch = useRetouch()
+// Show the Retouch button only once the server has the engine configured
+onMounted(() => { retouch.loadStatus() })
+
+async function startRetouch() {
+  if (retouch.stage.value !== 'idle') { retouch.cancel(); return }
+  if (!activeScene.value?.id) return
+  aiAssistant.close()
+  closeHotspotPanel()
+  const reason = await retouch.start()
+  if (reason) showToast(reason, 'error')
+}
+
+async function onRetouchArea(corners: { yaw: number; pitch: number }[]) {
+  const sceneId = activeScene.value?.id
+  if (!sceneId || retouch.stage.value !== 'picking') return
+  await retouch.open(sceneId, corners)
+}
+
+async function saveRetouch() {
+  const result = await retouch.save(waitForSceneVariant, () => showToast('Saving your retouch. The photo updates in about a minute.'))
+  if (result === 'saved') showToast('Photo updated')
+  else if (result === 'slow') showToast('Still saving. Check back in a few minutes.', 'error')
+  // 'failed': the studio stays open and shows what went wrong
+}
+
+// Keep the editor's own shortcuts quiet while the studio is open
+watch(() => retouch.stage.value, (now, before) => {
+  const open = now !== 'idle', was = before !== 'idle'
+  if (open && !was) editorStore.openModal()
+  if (!open && was) editorStore.closeModal()
+})
 // ── Replace a scene's photo (POST /scenes/:id/replace-image) ──
 const replaceInput = ref<HTMLInputElement | null>(null)
 const replacing = ref<'' | 'uploading' | 'building'>('')

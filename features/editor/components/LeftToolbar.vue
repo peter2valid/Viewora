@@ -185,6 +185,26 @@
         </div>
       </div>
 
+      <!-- Retouch: erase things from the photo (our own engine, no paid AI) -->
+      <div v-if="hasScene && retouchAvailable" class="lt-item">
+        <button
+          class="lt-btn"
+          :class="{ 'lt-btn--on': retouchOpen }"
+          aria-label="Retouch: erase things from this photo (T)"
+          @click="emit('retouch')"
+        >
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="m7 21-4.3-4.3a1 1 0 0 1 0-1.4l10-10a1 1 0 0 1 1.4 0l5.6 5.6a1 1 0 0 1 0 1.4L11 21"/>
+            <path d="M22 21H7M5 11l9 9"/>
+          </svg>
+          <span class="lt-label">Retouch</span>
+        </button>
+        <div class="lt-tip">
+          <span class="lt-tip__text">Erase things from this photo</span>
+          <kbd class="lt-tip__key">T</kbd>
+        </div>
+      </div>
+
       <!-- AI Assistant -->
       <div class="lt-item">
         <button
@@ -259,6 +279,9 @@ const props = withDefaults(defineProps<{
   activePlacementType?: PlacementType | null
   settingsOpen?: boolean
   aiAssistantOpen?: boolean
+  retouchOpen?: boolean
+  /** The retouch engine is configured on the server (hidden until then) */
+  retouchAvailable?: boolean
   hasScene?: boolean
   landTools?: boolean
 }>(), {
@@ -272,6 +295,7 @@ const emit = defineEmits<{
   (e: 'cancel-placement'): void
   (e: 'auto-link'): void
   (e: 'ai-assistant'): void
+  (e: 'retouch'): void
 }>()
 
 const route = useRoute()
@@ -328,6 +352,7 @@ const keyMap: Record<string, () => void> = {
   s: handleSettings,
   l: handleAutoLink,
   a: handleAiAssistant,
+  t: () => { if (props.hasScene && props.retouchAvailable) emit('retouch') },
 }
 
 function onKeydown(e: KeyboardEvent) {
