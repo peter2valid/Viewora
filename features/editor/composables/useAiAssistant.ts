@@ -35,7 +35,21 @@ export type PhotoEditState = {
   afterUrl?: string
   error?: string
   matchSceneId?: string
+  /** A large area edited part by part: how far it got */
+  progress?: { done: number; parts: number }
 }
+
+/** The free area check shown before a photo edit is spent (POST /scenes/:id/ai/area-check). */
+export type AreaCheck = {
+  status: 'checking' | 'ready' | 'error'
+  previewUrl?: string
+  parts?: number
+  tooLarge?: boolean
+  error?: string
+}
+
+/** A large area's edit in progress: started on the server, `done` of `parts` finished. */
+type GroupRun = { editId: string; parts: number; done: number }
 
 /** An edit already applied to a scene's photo (GET /scenes/:id/ai/image-edits). */
 export type AppliedPhotoEdit = { editId: string; instruction: string; afterUrl: string; beforeUrl: string; createdAt: string }
@@ -104,6 +118,13 @@ export function useAiAssistant(spaceId: string) {
   const matchLoading = ref(false)
   const matchError   = ref<string | null>(null)
   let matchLoadSeq = 0
+
+  // What each photo edit will change, shown before an edit is spent; and large
+  // areas that are edited part by part (kept so a failed part can be resumed)
+  const areas     = reactive<Record<string, AreaCheck>>({})
+  const groups    = reactive<Record<string, GroupRun>>({})
+  /** The photo edit whose area the owner is redrawing on the photo */
+  const redrawFor = ref<string | null>(null)
   const quality = reactive<PanoramaQualityState>({ status: 'idle' })
 
   const canEditPhotos = computed(() => {
@@ -147,6 +168,17 @@ export function useAiAssistant(spaceId: string) {
 
   function setRegion(corners: SphericalPoint[] | null) {
     isDrawing.value = false
+    if (redrawFor.value) {
+      // A redraw of one photo edit's area, not the composer's area
+      const id = redrawFor.value
+      redrawFor.value = null
+      if (corners) {
+        proposals.value = proposals.value.map(x => x.id === id ? { ...x, corners } : x)
+        delete groups[id]
+        void checkArea(id)
+      }
+      return
+    }
     region.value    = corners
     if (!corners && scope.value === 'region') scope.value = 'scene'
   }
@@ -188,7 +220,11 @@ export function useAiAssistant(spaceId: string) {
       proposals.value = res.proposals
       selected.value  = new Set(res.proposals.filter(p => p.kind !== 'edit_image').map(p => p.id))
       usage.value     = res.usage
-      for (const p of res.proposals) if (p.kind === 'edit_image') photoEdits[p.id] = { status: 'idle' }
+      for (const p of res.proposals) {
+        if (p.kind !== 'edit_image') continue
+        photoEdits[p.id] = { status: 'idle' }
+        void checkArea(p.id)   // show where the AI aimed before anything is spent
+      }
     } catch (err: any) {
       error.value = errMessage(err, 'The AI assistant couldn’t answer right now.')
       prompt.value = text   // give the owner their text back
@@ -272,20 +308,99 @@ export function useAiAssistant(spaceId: string) {
     return matchSceneId.value && matchSceneId.value !== sceneId && matchEdits.value.length ? matchSceneId.value : undefined
   }
 
-  /** Billed step: asks the image model for the edit and returns before/after crops. */
-  async function previewPhotoEdit(p: { id: string; sceneId: string; instruction: string; corners: SphericalPoint[]; matchSceneId?: string }) {
+  /**
+   * Free: outlines the photo edit's area and says how it will be edited
+   * (one go, or N parts). With `scale` the area first grows or shrinks.
+   */
+  async function checkArea(id: string, scale?: number): Promise<AreaCheck | undefined> {
+    const p = proposals.value.find(x => x.id === id)
+    if (!p?.sceneId || !p.corners) return
+    const prev = areas[id]
+    areas[id] = { ...prev, status: 'checking', error: undefined }
+    try {
+      const res = await apiFetch(`/scenes/${p.sceneId}/ai/area-check`, {
+        method: 'POST',
+        body: { corners: p.corners, ...(scale ? { scale } : {}) },
+      }) as { corners: SphericalPoint[]; parts: number; tooLarge: boolean; previewUrl: string }
+      if (scale) {
+        proposals.value = proposals.value.map(x => x.id === id ? { ...x, corners: res.corners } : x)
+        delete groups[id]   // a started large edit was planned for the old area
+      }
+      areas[id] = { status: 'ready', previewUrl: res.previewUrl, parts: res.parts, tooLarge: res.tooLarge }
+    } catch (err: any) {
+      areas[id] = { ...prev, status: 'error', error: errMessage(err, 'Could not show the area.') }
+    }
+    return areas[id]
+  }
+
+  function resizeArea(id: string, factor: number) {
+    return checkArea(id, factor)
+  }
+
+  /** Lets the owner drag a new box on the photo for this edit. */
+  function redrawArea(id: string) {
+    redrawFor.value = id
+    isDrawing.value = true
+  }
+
+  function httpStatus(err: any): number | undefined {
+    return err?.statusCode ?? err?.status ?? err?.response?.status
+  }
+
+  /** Edits the remaining parts of a large area one by one, then puts them together. */
+  async function runGroup(id: string, sceneId: string, match: string | undefined) {
+    const g = groups[id]
+    photoEdits[id] = { status: 'generating', matchSceneId: match, progress: { done: g.done, parts: g.parts } }
+    for (let i = g.done; i < g.parts; i++) {
+      const r = await apiFetch(`/scenes/${sceneId}/ai/image-edit/${g.editId}/part/${i}`, { method: 'POST' }) as { done: number; parts: number; usage: AiUsage }
+      g.done = r.done
+      usage.value = r.usage
+      photoEdits[id] = { status: 'generating', matchSceneId: match, progress: { done: r.done, parts: r.parts } }
+    }
+    const fin = await apiFetch(`/scenes/${sceneId}/ai/image-edit/${g.editId}/finish`, { method: 'POST' }) as { editId: string; beforeUrl: string; afterUrl: string; usage: AiUsage }
+    delete groups[id]
+    usage.value = fin.usage
+    photoEdits[id] = { status: 'ready', editId: fin.editId, beforeUrl: fin.beforeUrl, afterUrl: fin.afterUrl, matchSceneId: match }
+  }
+
+  /**
+   * Billed step: asks the image model for the edit and returns before/after crops.
+   * A large area comes back as a part-by-part edit: unless the owner already
+   * confirmed it (they saw "N parts" on the card), it waits for that first.
+   */
+  async function previewPhotoEdit(
+    p: { id: string; sceneId: string; instruction: string; corners: SphericalPoint[]; matchSceneId?: string },
+    opts: { confirmed?: boolean } = {},
+  ) {
     const match = p.matchSceneId ?? matchFor(p.sceneId)
     photoEdits[p.id] = { status: 'generating', matchSceneId: match }
     try {
-      const res = await apiFetch(`/scenes/${p.sceneId}/ai/image-edit`, {
-        method: 'POST',
-        body: { instruction: p.instruction, corners: p.corners, ...(match ? { matchSceneId: match } : {}) },
-      }) as { editId: string; beforeUrl: string; afterUrl: string; usage: AiUsage }
-      photoEdits[p.id] = { status: 'ready', editId: res.editId, beforeUrl: res.beforeUrl, afterUrl: res.afterUrl, matchSceneId: match }
-      usage.value = res.usage
-      $posthog?.capture('ai_photo_edit_previewed', { matched: !!match })
+      if (!groups[p.id]) {
+        const res = await apiFetch(`/scenes/${p.sceneId}/ai/image-edit`, {
+          method: 'POST',
+          body: { instruction: p.instruction, corners: p.corners, ...(match ? { matchSceneId: match } : {}) },
+        }) as { editId: string; beforeUrl: string; afterUrl: string; usage: AiUsage } | { group: { editId: string; parts: number } }
+        if ('group' in res) {
+          groups[p.id] = { ...res.group, done: 0 }
+          if (!opts.confirmed) {
+            photoEdits[p.id] = { status: 'idle', matchSceneId: match }
+            void checkArea(p.id)
+            return
+          }
+        } else {
+          photoEdits[p.id] = { status: 'ready', editId: res.editId, beforeUrl: res.beforeUrl, afterUrl: res.afterUrl, matchSceneId: match }
+          usage.value = res.usage
+          $posthog?.capture('ai_photo_edit_previewed', { matched: !!match, parts: 1 })
+          return
+        }
+      }
+      const parts = groups[p.id].parts
+      await runGroup(p.id, p.sceneId, match)
+      $posthog?.capture('ai_photo_edit_previewed', { matched: !!match, parts })
     } catch (err: any) {
-      photoEdits[p.id] = { status: 'error', error: errMessage(err, 'Photo edit failed.'), matchSceneId: match }
+      // A changed photo or a lost plan can't be resumed: the next try starts over
+      if ([404, 409].includes(httpStatus(err) ?? 0)) delete groups[p.id]
+      photoEdits[p.id] = { status: 'error', error: errMessage(err, 'Photo edit failed.'), matchSceneId: match, progress: photoEdits[p.id]?.progress }
     }
   }
 
@@ -326,6 +441,9 @@ export function useAiAssistant(spaceId: string) {
   function discardPhotoEdit(id: string) {
     proposals.value = proposals.value.filter(p => p.id !== id)
     delete photoEdits[id]
+    delete areas[id]
+    delete groups[id]
+    if (redrawFor.value === id) { redrawFor.value = null; isDrawing.value = false }
   }
 
   async function revertPhoto(sceneId: string, waitForScene: (sceneId: string, variant: string) => Promise<boolean>) {
@@ -454,6 +572,8 @@ export function useAiAssistant(spaceId: string) {
     proposals.value = []
     selected.value  = new Set()
     for (const k of Object.keys(photoEdits)) delete photoEdits[k]
+    for (const k of Object.keys(areas)) delete areas[k]
+    for (const k of Object.keys(groups)) delete groups[k]
     void setMatchScene(null)
   }
 
@@ -461,6 +581,7 @@ export function useAiAssistant(spaceId: string) {
     isOpen, scope, prompt, isSending, isApplying, error, messages, proposals, selected, usage,
     isDrawing, region, photoEdits, quality,
     matchSceneId, matchEdits, matchLoading, matchError, setMatchScene, startMatching,
+    areas, groups, redrawFor, checkArea, resizeArea, redrawArea,
     canEditPhotos, promptsLeft, editsLeft, applicable, photoProposals,
     open, close, setScope, startDrawing, setRegion, fetchUsage,
     send, toggle, applySelected,

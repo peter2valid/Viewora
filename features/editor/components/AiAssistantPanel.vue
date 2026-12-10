@@ -178,13 +178,53 @@
             <p v-if="p.why && p.why !== 'Your instruction'" class="ai-item__why">{{ p.why }}</p>
             <p v-if="photoEdits[p.id]?.matchSceneId" class="ai-tag">Matching “{{ nameOf(photoEdits[p.id].matchSceneId) }}”</p>
 
+            <!-- Before anything is spent: where the edit lands, and how -->
             <template v-if="photoEdits[p.id]?.status === 'idle'">
-              <button class="ai-btn ai-btn--primary ai-btn--block" :disabled="!canEditPhotos" @click="previewPhotoEdit(p as any)">
-                Preview edit · uses 1 photo edit{{ editsLeft !== null ? ` (${editsLeft} left)` : '' }}
+              <div v-if="areas[p.id]?.previewUrl" class="ai-area">
+                <img
+                  :src="areas[p.id].previewUrl"
+                  alt="The area this edit will change, outlined in red"
+                  class="ai-area__img"
+                  :class="{ 'ai-area__img--busy': areas[p.id].status === 'checking' }"
+                />
+                <span class="ai-area__tag">{{ p.why === 'Your instruction' ? 'Your area' : 'AI picked this area' }}</span>
+                <span v-if="areas[p.id].status === 'checking'" class="ai-area__busy"><span class="ai-spinner" /></span>
+              </div>
+              <p v-else-if="areas[p.id]?.status === 'checking'" class="ai-status"><span class="ai-spinner" /> Showing the area…</p>
+
+              <p v-if="areas[p.id]?.status === 'error'" class="ai-error">{{ areas[p.id].error }}</p>
+              <p v-else-if="areas[p.id]?.tooLarge" class="ai-error">This area is too big to edit, even in parts. Make it smaller.</p>
+              <p v-else-if="partsOf(p.id) > 1" class="ai-note">
+                This area is big, so it will be edited in {{ partsOf(p.id) }} overlapping parts, one after another (the white lines). Each part uses 1 photo edit.
+              </p>
+              <p v-else-if="areas[p.id]?.status === 'ready'" class="ai-note">Red outline = what will change. Not quite right? Adjust it first, it’s free.</p>
+
+              <div v-if="p.corners" class="ai-area__tools">
+                <button class="ai-btn ai-btn--secondary" :disabled="areas[p.id]?.status === 'checking'" @click="resizeArea(p.id, 0.8)">Smaller</button>
+                <button class="ai-btn ai-btn--secondary" :disabled="areas[p.id]?.status === 'checking'" @click="resizeArea(p.id, 1.25)">Bigger</button>
+                <button class="ai-btn ai-btn--secondary" @click="drawAreaFor(p)">{{ redrawFor === p.id ? 'Drag on the photo…' : 'Draw it' }}</button>
+              </div>
+
+              <button
+                class="ai-btn ai-btn--primary ai-btn--block"
+                :disabled="!canEditPhotos || areas[p.id]?.status === 'checking' || !!areas[p.id]?.tooLarge || notEnoughEdits(p.id)"
+                @click="previewPhotoEdit(p as any, { confirmed: true })"
+              >
+                {{ areas[p.id] ? 'Looks right · ' : '' }}{{ partsOf(p.id) > 1 ? `Edit in ${partsOf(p.id)} parts` : 'Preview edit' }}
+                · uses {{ partsOf(p.id) }} photo edit{{ partsOf(p.id) === 1 ? '' : 's' }}{{ editsLeft !== null ? ` (${editsLeft} left)` : '' }}
               </button>
+              <p v-if="notEnoughEdits(p.id)" class="ai-error">You have {{ editsLeft }} photo edits left this month — make the area smaller.</p>
             </template>
 
-            <p v-else-if="photoEdits[p.id]?.status === 'generating'" class="ai-status"><span class="ai-spinner" /> Editing the photo — about 20 seconds…</p>
+            <template v-else-if="photoEdits[p.id]?.status === 'generating'">
+              <template v-if="photoEdits[p.id].progress">
+                <p class="ai-status"><span class="ai-spinner" /> Editing part {{ Math.min(photoEdits[p.id].progress!.done + 1, photoEdits[p.id].progress!.parts) }} of {{ photoEdits[p.id].progress!.parts }} — about 30 seconds each…</p>
+                <div class="ai-quality__progress" role="progressbar" aria-label="Photo edit progress" aria-valuemin="0" :aria-valuemax="photoEdits[p.id].progress!.parts" :aria-valuenow="photoEdits[p.id].progress!.done">
+                  <span :style="{ width: `${Math.round(100 * photoEdits[p.id].progress!.done / photoEdits[p.id].progress!.parts)}%` }" />
+                </div>
+              </template>
+              <p v-else class="ai-status"><span class="ai-spinner" /> Editing the photo — about 20 seconds…</p>
+            </template>
 
             <template v-else-if="photoEdits[p.id]?.status === 'ready' || photoEdits[p.id]?.status === 'applying' || photoEdits[p.id]?.status === 'applied'">
               <div class="ai-compare">
@@ -216,7 +256,9 @@
               <p class="ai-error">{{ photoEdits[p.id].error }}</p>
               <div class="ai-row">
                 <button class="ai-btn ai-btn--secondary" @click="discardPhotoEdit(p.id)">Dismiss</button>
-                <button v-if="!photoEdits[p.id].editId" class="ai-btn ai-btn--primary" :disabled="!canEditPhotos" @click="previewPhotoEdit(p as any)">Try again</button>
+                <button v-if="!photoEdits[p.id].editId" class="ai-btn ai-btn--primary" :disabled="!canEditPhotos" @click="previewPhotoEdit(p as any, { confirmed: true })">
+                  {{ groups[p.id] ? `Continue from part ${groups[p.id].done + 1}` : 'Try again' }}
+                </button>
               </div>
             </template>
           </div>
@@ -303,7 +345,24 @@ const {
   isDrawing, region, photoEdits, quality, canEditPhotos, promptsLeft, editsLeft, applicable, photoProposals,
   setScope, startDrawing, send, toggle, previewPhotoEdit, editDrawnArea, discardPhotoEdit, clearConversation,
   matchSceneId, matchEdits, matchLoading, matchError, setMatchScene, startMatching,
+  areas, groups, redrawFor, resizeArea, redrawArea,
 } = props.ai
+
+// ── Area check before a photo edit ──
+function partsOf(id: string): number {
+  return groups[id]?.parts ?? areas[id]?.parts ?? 1
+}
+function notEnoughEdits(id: string): boolean {
+  return editsLeft.value !== null && editsLeft.value < partsOf(id) - (groups[id]?.done ?? 0)
+}
+/** Redraw an edit's area — on its own scene, which may not be the one showing */
+async function drawAreaFor(p: AiProposal) {
+  if (p.sceneId && p.sceneId !== props.sceneId) {
+    emit('go-scene', p.sceneId)
+    await nextTick()
+  }
+  redrawArea(p.id)
+}
 
 // ── Matching another scene ──
 const scenes = computed(() => props.scenes ?? [])
@@ -501,6 +560,13 @@ onBeforeUnmount(clearQualityConfirmation)
 .ai-status--ok { color: #4ade80; }
 .ai-error { font-size: 11.5px; color: #f87171; }
 .ai-note { font-size: 11px; color: rgba(255,255,255,0.45); }
+.ai-area { position: relative; border-radius: 10px; overflow: hidden; background: rgba(0,0,0,0.3); }
+.ai-area__img { display: block; width: 100%; aspect-ratio: 1; object-fit: cover; transition: opacity 0.2s; }
+.ai-area__img--busy { opacity: 0.5; }
+.ai-area__tag { position: absolute; top: 8px; left: 8px; padding: 3px 8px; border-radius: 999px; font-size: 10.5px; font-weight: 700; color: #fff; background: rgba(0,0,0,0.6); }
+.ai-area__busy { position: absolute; inset: 0; display: grid; place-items: center; }
+.ai-area__tools { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; }
+.ai-area__tools .ai-btn { padding-left: 4px; padding-right: 4px; }
 .ai-tag { align-self: flex-start; font-size: 10.5px; font-weight: 700; padding: 2px 8px; border-radius: 999px; background: rgba(59,130,246,0.18); color: #93c5fd; }
 .ai-match { display: flex; flex-direction: column; gap: 8px; padding: 10px; border-radius: 12px; background: rgba(59,130,246,0.08); border: 1px solid rgba(59,130,246,0.28); }
 .ai-match__head { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; }
