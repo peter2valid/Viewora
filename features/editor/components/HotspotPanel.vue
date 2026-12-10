@@ -10,6 +10,7 @@ import type { PlotStatus } from '~/domain/hotspot'
 import RoomPicker from '~/features/editor/components/RoomPicker.vue'
 import type { RoomLinkInfo } from '~/features/editor/navLinks'
 import HotspotTypeSwitch from '~/features/editor/components/HotspotTypeSwitch.vue'
+import ScreenFields from '~/features/editor/components/ScreenFields.vue'
 import type { UserHotspotType } from '~/features/editor/hotspotTypeSwitch'
 import { sameFamily, type HotspotStyle } from '~/features/editor/hotspotStyle'
 import { CARD_STYLES, LOOK_ICON, cardAccent, cardIconKey, isCardStyle, type CardStyle } from '~/shared/utils/viewerAdapters/cardStyles'
@@ -98,6 +99,7 @@ const LAND_LABELS: Record<string, { label: string; color: string }> = {
   zone:   { label: 'Estate', color: 'tp-badge--zone' },
   object: { label: 'Highlight', color: 'tp-badge--zone' },
   area:   { label: 'Highlight area', color: 'tp-badge--zone' },
+  screen: { label: 'Screen', color: 'tp-badge--media' },
 }
 
 const PLOT_STATUSES = (Object.keys(PLOT_STATUS_META) as PlotStatus[]).map(key => ({ key, ...PLOT_STATUS_META[key] }))
@@ -358,7 +360,12 @@ function setLinkStyle(style: 'interior' | undefined) {
           @click="$emit('select', hs.id)"
         >
           <div class="hs-item-icon">
+            <svg v-if="hs.kind === 'screen'" class="w-full h-full" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" aria-hidden="true">
+              <path d="M3.5 6.5 L20.5 4.5 L20.5 17.5 L3.5 15.5 Z"/>
+              <path d="M10 8.6v5l4.2-2.5z" fill="currentColor" stroke="none"/>
+            </svg>
             <img
+              v-else
               :src="hs.type === 'scene_link' ? navIconPreview(hs.icon, hs.navColor) : isCardStyle(hs.cardStyle) ? HOTSPOT_ICONS_BY_KEY[cardIconKey(hs.cardStyle, hs.icon) || 'mz-ring'] : HOTSPOT_ICONS_BY_KEY[hs.icon || TYPE_DEFAULT_ICON[hs.type] || 'info-3d-light']"
               class="w-full h-full object-contain"
               draggable="false"
@@ -419,11 +426,23 @@ function setLinkStyle(style: 'interior' | undefined) {
               <input
                 class="hs-input"
                 :value="draft.label"
-                :placeholder="draft.kind === 'plot' ? 'e.g. Plot 4' : draft.kind === 'beacon' ? 'e.g. Beacon PL/23' : draft.kind === 'road' ? 'e.g. Old Namanga Road' : draft.kind === 'zone' ? 'e.g. Phase 2' : isHighlight ? 'e.g. Corner sofa' : 'e.g. Living Room'"
+                :placeholder="draft.kind === 'screen' ? 'e.g. Show flat walk-through' : draft.kind === 'plot' ? 'e.g. Plot 4' : draft.kind === 'beacon' ? 'e.g. Beacon PL/23' : draft.kind === 'road' ? 'e.g. Old Namanga Road' : draft.kind === 'zone' ? 'e.g. Phase 2' : isHighlight ? 'e.g. Corner sofa' : 'e.g. Living Room'"
                 :maxlength="HOTSPOT_LABEL_MAX"
                 @input="updateDraft({ label: ($event.target as HTMLInputElement).value })"
               />
             </div>
+
+            <p v-if="draft.kind === 'screen'" class="hs-field-help hs-screen-name-help">Shown full screen and read out by screen readers.</p>
+
+            <!-- Screen: what it shows, how it plays, its corners -->
+            <ScreenFields
+              v-if="draft.kind === 'screen'"
+              :key="selectedId ?? ''"
+              :draft="draft"
+              :space-id="spaceId"
+              @update-draft="updateDraft"
+              @redraw="$emit('redraw-plot', $event)"
+            />
 
             <!-- Plot: status / size / price / boundary -->
             <template v-if="draft.kind === 'plot'">
@@ -553,7 +572,7 @@ function setLinkStyle(style: 'interior' | undefined) {
             </template>
 
             <!-- Info: description -->
-            <div v-if="draft.type === 'info'" class="hs-field">
+            <div v-if="draft.type === 'info' && draft.kind !== 'screen'" class="hs-field">
               <label class="hs-field-label">{{ draft.kind === 'plot' ? 'Notes for buyers' : 'Description' }}</label>
               <textarea
                 class="hs-input hs-input--textarea"
@@ -1077,6 +1096,7 @@ function setLinkStyle(style: 'interior' | undefined) {
 }
 .hs-field-help { margin-top: 5px; font-size: 10.5px; color: rgba(255,255,255,0.4); }
 .hs-field-error { margin-top: 5px; font-size: 10.5px; color: #f87171; }
+.hs-screen-name-help { margin-top: -8px; }
 .tp-badge--plot   { background: rgba(34,197,94,0.15);  color: #4ade80; }
 .tp-badge--beacon { background: rgba(239,68,68,0.15);  color: #f87171; }
 .hs-grid-box { padding: 10px; border-radius: 12px; background: rgba(255,255,255,0.04); border: 1px solid rgba(255,255,255,0.07); }

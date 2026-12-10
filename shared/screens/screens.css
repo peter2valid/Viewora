@@ -1,0 +1,200 @@
+/* Screens in the room (controller.ts). Sizes inside .vo-screen are element
+   pixels: the element is 1000 px on its long side and drawn through the
+   camera, so they scale with the screen as visitors see it. */
+
+.vo-screens {
+  position: absolute;
+  inset: 0;
+  z-index: 5; /* over the panorama, under hotspot pins (.psv-markers: 10) */
+  overflow: hidden;
+  pointer-events: none;
+}
+
+.vo-screen {
+  position: absolute;
+  left: 0;
+  top: 0;
+  box-sizing: border-box;
+  transform-origin: 0 0;
+  will-change: transform;
+  backface-visibility: hidden;
+  pointer-events: auto;
+  /* Smooths the stair-stepped edge of a turned element in Chrome. */
+  outline: 1px solid transparent;
+}
+.vo-screens--inert .vo-screen,
+.vo-screens--inert .vo-screen iframe,
+.vo-screens--inert .vo-screen video { pointer-events: none !important; }
+
+/* Frames */
+.vo-screen--frame-bezel {
+  background: #0c0c0d;
+  padding: 14px;
+  border-radius: 10px;
+}
+.vo-screen--frame-mat {
+  background: #f6f4ef;
+  border: 10px solid #2b2724;
+  padding: 44px;
+}
+
+.vo-screen__media {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+}
+.vo-screen--youtube .vo-screen__media,
+.vo-screen--vimeo .vo-screen__media,
+.vo-screen--video .vo-screen__media { background: #000; }
+.vo-screen--frame-bezel .vo-screen__media { border-radius: 3px; }
+
+.vo-screen__fill {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: var(--vo-fit, cover);
+  user-select: none;
+  -webkit-user-drag: none;
+}
+.vo-screen iframe {
+  display: block;
+  width: 100%;
+  height: 100%;
+  border: 0;
+  background: #e8e6e1;
+  pointer-events: none; /* idle: the tour takes the drag */
+}
+.vo-screen--youtube iframe,
+.vo-screen--vimeo iframe { background: #000; }
+.vo-screen--active iframe,
+.vo-screen--active video { pointer-events: auto; }
+
+.vo-screen__placeholder {
+  width: 100%;
+  height: 100%;
+  background-color: #e9e6df;
+  background-image:
+    linear-gradient(rgba(0, 0, 0, 0.06) 2px, transparent 2px),
+    linear-gradient(90deg, rgba(0, 0, 0, 0.06) 2px, transparent 2px);
+  background-size: 80px 80px;
+}
+.vo-screen--empty .vo-screen__media {
+  background: rgba(17, 17, 19, 0.55);
+  outline: 6px dashed rgba(255, 255, 255, 0.85);
+  outline-offset: -6px;
+}
+.vo-screen__empty,
+.vo-screen__failed {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  height: 100%;
+  margin: 0;
+  padding: 0 10%;
+  background: #1b1b1d;
+  color: rgba(255, 255, 255, 0.85);
+  font: 600 30px/1.35 var(--vo-font, system-ui, sans-serif);
+  text-align: center;
+}
+
+/* The tap target over an idle screen. */
+.vo-screen__shield {
+  position: absolute;
+  inset: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+}
+.vo-screen__shield:focus-visible {
+  outline: 8px solid #fff;
+  outline-offset: -8px;
+  box-shadow: inset 0 0 0 14px rgba(0, 0, 0, 0.45);
+}
+.vo-screen--active .vo-screen__shield { display: none; }
+
+.vo-screen__badge {
+  position: absolute;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: #fff;
+  background: rgba(10, 10, 12, 0.62);
+  pointer-events: none;
+  transition: background-color 150ms ease;
+}
+.vo-screen__badge svg { width: 55%; height: 55%; }
+.vo-screen__badge--play {
+  left: 50%;
+  top: 50%;
+  width: 120px;
+  height: 120px;
+  margin: -60px 0 0 -60px;
+  border-radius: 50%;
+}
+.vo-screen__badge--play svg { margin-left: 6%; }
+.vo-screen__badge--corner {
+  right: 24px;
+  bottom: 24px;
+  width: 72px;
+  height: 72px;
+  border-radius: 50%;
+}
+.vo-screen__badge--pill {
+  left: 50%;
+  bottom: 28px;
+  transform: translateX(-50%);
+  padding: 14px 26px;
+  border-radius: 999px;
+  font: 600 28px/1 var(--vo-font, system-ui, sans-serif);
+  white-space: nowrap;
+}
+.vo-screen__shield:hover .vo-screen__badge,
+.vo-screen__shield:active .vo-screen__badge { background: rgba(10, 10, 12, 0.82); }
+
+/* Editor: a screen is something to click and edit. */
+.vo-screens--edit .vo-screen__shield:hover {
+  outline: 6px dashed rgba(255, 255, 255, 0.9);
+  outline-offset: -6px;
+}
+
+/* Full screen / Done, above the screen in use (page pixels). */
+.vo-screens__bar {
+  position: absolute;
+  left: 0;
+  top: 0;
+  z-index: 60;
+  display: flex;
+  gap: 8px;
+  pointer-events: auto;
+}
+.vo-screens__bar[hidden] { display: none; }
+.vo-screens__btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 44px;
+  padding: 0 16px;
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  border-radius: 999px;
+  background: rgba(17, 17, 19, 0.88);
+  color: #fff;
+  font: 600 14px/1 var(--vo-font, system-ui, sans-serif);
+  cursor: pointer;
+  transition: background-color 120ms ease, transform 120ms ease;
+}
+.vo-screens__btn:hover { background: rgba(17, 17, 19, 0.98); }
+.vo-screens__btn:active { transform: scale(0.97); }
+.vo-screens__btn:focus-visible { outline: 2px solid #fff; outline-offset: 2px; }
+.vo-screens__btn--done { background: #fff; color: #111113; border-color: #fff; }
+.vo-screens__btn--done:hover { background: #f1f1f1; }
+@media (pointer: coarse) {
+  .vo-screens__btn { height: 48px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .vo-screen__badge, .vo-screens__btn { transition: none; }
+}
+.vo-screen__empty { background: transparent; color: #fff; text-shadow: 0 2px 8px rgba(0, 0, 0, 0.6); }

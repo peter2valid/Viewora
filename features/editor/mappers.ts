@@ -26,6 +26,7 @@ export function mapDbHotspot(h: any): EditorHotspot {
     corners: h?.content?.corners ?? undefined,
     imageUrl: h?.content?.image_url ?? undefined,
     kind: h?.content?.kind ?? undefined,
+    screen: h?.content?.kind === 'screen' && h?.content?.screen ? h.content.screen : undefined,
     points: h?.content?.points ?? undefined,
     plotStatus: h?.content?.plot_status ?? undefined,
     plotPrice: h?.content?.plot_price ?? undefined,

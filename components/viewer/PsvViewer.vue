@@ -878,6 +878,7 @@ import { viewerOptionsOf, dockStartsOpen, exploreOnlySceneIds, guidedOnlySceneId
 import { highlightsByScene } from '~/shared/spotlight/fromHotspot'
 import { attachSpotlights, setSpotlightHighlights, setSpotlightUrls, spotlightWeakDevice, type SpotlightController, type SpotlightObject } from '~/shared/spotlight'
 import { SPOT_TEXT } from '~/shared/spotlight/strings'
+import { attachScreens, screenItems, type ScreensController } from '~/shared/screens'
 import { resolveNadirCover } from '~/shared/utils/viewerAdapters/nadirCover'
 import { floorGlyph, isFloorIcon } from '~/shared/utils/hotspotIcons'
 import { buildDockFloors, dockFloorOf, withInteriorsTab, INTERIORS_TAB_ID, OTHER_FLOOR_ID } from '~/shared/utils/dockFloors'
@@ -1046,6 +1047,16 @@ let spotlightCtl: SpotlightController | null = null
 function destroySpotlights() {
   spotlightCtl?.destroy()
   spotlightCtl = null
+  screensCtl?.destroy()
+  screensCtl = null
+}
+
+// ── Screens (shared/screens): pictures, videos and maps fitted to 4 corners
+// in the room. They go with the spotlights' lifecycle (same viewer).
+let screensCtl: ScreensController | null = null
+function showScreensFor(sceneId: string | null | undefined) {
+  if (!screensCtl || !sceneId) return
+  screensCtl.set(screenItems(buildAllHotspots()[sceneId]))
 }
 // Which scenes have spotlights: the tour data gives each one its file's URL.
 // Only adds (the editor's journey preview passes scenes without them).
@@ -2929,7 +2940,7 @@ async function initVT() {
               glyph: floorGlyph(h.icon), color: h.navColor, floorLabel: h.floorLabel,
               doorway: h.corners?.length === 4 ? h.corners : undefined, scale: Number(h.scale || 1), hoverScale: Number(h.hoverScale || 1.3),
             })),
-          isBlocked: () => vtTransitioning.value || vtFocusing.value || stereoActive.value || chromeHidden.value || spotPlacing.value || !!spotlightCtl?.claimsPointer(),
+          isBlocked: () => vtTransitioning.value || vtFocusing.value || stereoActive.value || chromeHidden.value || spotPlacing.value || !!spotlightCtl?.claimsPointer() || !!screensCtl?.claimsTap(),
           onWalk: (targetSceneId, yaw, via) => walkThroughFloorCursor(handle, targetSceneId, yaw, via),
           cursor: floorNav,
           onTarget: (link) => groundArrowsCtl?.highlightYaw(link ? link.yaw : null),
@@ -2978,6 +2989,8 @@ async function initVT() {
         isBlocked: () => vtTransitioning.value || vtFocusing.value || stereoActive.value || gyroscopeActive.value
           // An open card, or the tap that just closed one, isn't a tap on the object behind it.
           || !!activeInfoMarkerId || performance.now() - cardClosedAt < 400
+          // Nor is a tap on a screen in front of it.
+          || !!screensCtl?.claimsTap()
           // A visit that's playing owns the view; paused or finished, a tap on an object opens it.
           || chromeHidden.value || spotPlacing.value || (journeyRunning.value && journeyState.value === 'playing') || !!routeGuide.value || showVenue.value || autoplaying.value,
         // Autorotate would swing the camera off the object (and close it).
@@ -3002,6 +3015,18 @@ async function initVT() {
     } catch (err) {
       console.warn('[Viewora] Spotlight failed to start', err)
       spotlightCtl = null
+    }
+    try {
+      screensCtl = attachScreens(handle.viewer, {
+        blocked: () => vtTransitioning.value || stereoActive.value || spotPlacing.value,
+        lite: () => isLiteMode.value,
+        onUse: ({ source, how }) => $posthog?.capture('screen_used', { source, how, scene_id: vtActiveNodeId.value }),
+      })
+      screensCtl.setHidden(vtTransitioning.value || stereoActive.value)
+      showScreensFor(vtActiveNodeId.value)
+    } catch (err) {
+      console.warn('[Viewora] Screens failed to start', err)
+      screensCtl = null
     }
     // Buttons follow the real state, however motion/VR turned on or off.
     _removeMotionSync()
@@ -3772,6 +3797,12 @@ function stopVrLoop() {
   vrProgress.value = 0
 }
 
+// Screens hide while the scene changes (they belong to the old one) and in VR.
+watch([vtTransitioning, stereoActive], ([moving, vr]) => {
+  screensCtl?.setHidden(moving || vr)
+  screensCtl?.refresh()
+})
+
 watch(stereoActive, (on) => {
   stopVrLoop()
   if (!on) { vrFullscreenSeen = false; if (hostExpanded) postToHost('exit') }
@@ -3859,6 +3890,7 @@ watch(vtActiveNodeId, (newId, oldId) => {
 
   emit('scene-changed', newId)
   spotlightCtl?.setScene(newId)
+  showScreensFor(newId)
 
   // ── Persist current scene in URL hash ─────────────────────────────────
   // Allows the viewer to resume from this scene on refresh, and makes the

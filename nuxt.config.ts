@@ -9,6 +9,12 @@ import { fileURLToPath } from 'node:url'
 const useSharedVieworaAuthCookie =
   process.env.NODE_ENV !== 'development' && process.env.VERCEL_ENV !== 'preview'
 
+// Screens in tours (shared/screens): YouTube, Vimeo and Google Maps frames,
+// their stills, and Vimeo's oEmbed (for its still). The API only saves these hosts.
+const SCREEN_FRAME_SRC = 'https://www.youtube.com https://youtube.com https://www.youtube-nocookie.com https://player.vimeo.com https://www.google.com https://maps.google.com'
+const SCREEN_IMG_SRC = 'https://i.ytimg.com https://i.vimeocdn.com'
+const SCREEN_CONNECT_SRC = 'https://vimeo.com'
+
 export default defineNuxtConfig({
   css: ['@/assets/css/main.css'],
 
@@ -146,9 +152,9 @@ export default defineNuxtConfig({
         "script-src 'self' 'unsafe-inline' 'unsafe-eval' https://www.googletagmanager.com https://app.posthog.com https://us.posthog.com",
         "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com",
         "font-src 'self' https://fonts.gstatic.com",
-        "img-src 'self' data: blob: https://media.viewora.software https://*.r2.dev https://r2.dev https://www.google-analytics.com https://www.googletagmanager.com https://*.supabase.co https://*.googleusercontent.com https://extension-cdn.getdirecto.com https://app.viewora.software",
-        "connect-src 'self' blob: https://jtezuupnjncguzrpacap.supabase.co https://api.viewora.software https://media.viewora.software https://www.google-analytics.com https://app.posthog.com https://us.posthog.com wss://jtezuupnjncguzrpacap.supabase.co https://*.r2.cloudflarestorage.com",
-        "frame-src 'self' https://www.youtube.com https://youtube.com",
+        `img-src 'self' data: blob: https://media.viewora.software https://*.r2.dev https://r2.dev https://www.google-analytics.com https://www.googletagmanager.com https://*.supabase.co https://*.googleusercontent.com https://extension-cdn.getdirecto.com https://app.viewora.software ${SCREEN_IMG_SRC}`,
+        `connect-src 'self' blob: https://jtezuupnjncguzrpacap.supabase.co https://api.viewora.software https://media.viewora.software https://www.google-analytics.com https://app.posthog.com https://us.posthog.com wss://jtezuupnjncguzrpacap.supabase.co https://*.r2.cloudflarestorage.com ${SCREEN_CONNECT_SRC}`,
+        `frame-src 'self' ${SCREEN_FRAME_SRC}`,
         "worker-src 'self' blob:",
         "upgrade-insecure-requests",
       ].join('; '),
@@ -166,9 +172,9 @@ export default defineNuxtConfig({
         "script-src 'self' 'unsafe-inline' 'unsafe-eval' https://www.googletagmanager.com https://app.posthog.com https://us.posthog.com",
         "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com",
         "font-src 'self' https://fonts.gstatic.com",
-        "img-src 'self' data: blob: https://media.viewora.software https://*.r2.dev https://r2.dev https://www.google-analytics.com https://www.googletagmanager.com https://*.supabase.co https://*.googleusercontent.com",
-        "connect-src 'self' blob: https://jtezuupnjncguzrpacap.supabase.co https://api.viewora.software https://media.viewora.software https://www.google-analytics.com https://app.posthog.com https://us.posthog.com wss://jtezuupnjncguzrpacap.supabase.co",
-        "frame-src 'self'",
+        `img-src 'self' data: blob: https://media.viewora.software https://*.r2.dev https://r2.dev https://www.google-analytics.com https://www.googletagmanager.com https://*.supabase.co https://*.googleusercontent.com ${SCREEN_IMG_SRC}`,
+        `connect-src 'self' blob: https://jtezuupnjncguzrpacap.supabase.co https://api.viewora.software https://media.viewora.software https://www.google-analytics.com https://app.posthog.com https://us.posthog.com wss://jtezuupnjncguzrpacap.supabase.co ${SCREEN_CONNECT_SRC}`,
+        `frame-src 'self' ${SCREEN_FRAME_SRC}`,
         "worker-src 'self' blob:",
         "upgrade-insecure-requests",
       ].join('; '),
@@ -184,9 +190,9 @@ export default defineNuxtConfig({
         "script-src 'self' 'unsafe-inline' 'unsafe-eval' https://www.googletagmanager.com https://app.posthog.com https://us.posthog.com",
         "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com",
         "font-src 'self' https://fonts.gstatic.com",
-        "img-src 'self' data: blob: https://media.viewora.software https://*.r2.dev https://r2.dev https://www.google-analytics.com https://www.googletagmanager.com https://*.supabase.co https://*.googleusercontent.com https://app.viewora.software",
-        "connect-src 'self' blob: https://jtezuupnjncguzrpacap.supabase.co https://api.viewora.software https://media.viewora.software https://www.google-analytics.com https://app.posthog.com https://us.posthog.com wss://jtezuupnjncguzrpacap.supabase.co https://*.r2.cloudflarestorage.com",
-        "frame-src 'self'",
+        `img-src 'self' data: blob: https://media.viewora.software https://*.r2.dev https://r2.dev https://www.google-analytics.com https://www.googletagmanager.com https://*.supabase.co https://*.googleusercontent.com https://app.viewora.software ${SCREEN_IMG_SRC}`,
+        `connect-src 'self' blob: https://jtezuupnjncguzrpacap.supabase.co https://api.viewora.software https://media.viewora.software https://www.google-analytics.com https://app.posthog.com https://us.posthog.com wss://jtezuupnjncguzrpacap.supabase.co https://*.r2.cloudflarestorage.com ${SCREEN_CONNECT_SRC}`,
+        `frame-src 'self' ${SCREEN_FRAME_SRC}`,
         "worker-src 'self' blob:",
         "upgrade-insecure-requests",
       ].join('; '),
@@ -206,9 +212,9 @@ export default defineNuxtConfig({
         "script-src 'self' 'unsafe-inline' 'unsafe-eval' https://www.googletagmanager.com https://app.posthog.com https://us.posthog.com",
         "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com",
         "font-src 'self' https://fonts.gstatic.com",
-        "img-src 'self' data: blob: https://api.viewora.software https://media.viewora.software https://*.r2.dev https://r2.dev https://www.google-analytics.com https://www.googletagmanager.com https://*.supabase.co https://*.googleusercontent.com https://app.viewora.software",
-        "connect-src 'self' blob: https://jtezuupnjncguzrpacap.supabase.co https://api.viewora.software https://media.viewora.software https://www.google-analytics.com https://app.posthog.com https://us.posthog.com wss://jtezuupnjncguzrpacap.supabase.co https://*.r2.cloudflarestorage.com",
-        "frame-src 'self' https://www.youtube.com https://youtube.com",
+        `img-src 'self' data: blob: https://api.viewora.software https://media.viewora.software https://*.r2.dev https://r2.dev https://www.google-analytics.com https://www.googletagmanager.com https://*.supabase.co https://*.googleusercontent.com https://app.viewora.software ${SCREEN_IMG_SRC}`,
+        `connect-src 'self' blob: https://jtezuupnjncguzrpacap.supabase.co https://api.viewora.software https://media.viewora.software https://www.google-analytics.com https://app.posthog.com https://us.posthog.com wss://jtezuupnjncguzrpacap.supabase.co https://*.r2.cloudflarestorage.com ${SCREEN_CONNECT_SRC}`,
+        `frame-src 'self' ${SCREEN_FRAME_SRC}`,
         "worker-src 'self' blob:",
         "upgrade-insecure-requests",
       ].join('; '),
@@ -222,9 +228,9 @@ export default defineNuxtConfig({
         "script-src 'self' 'unsafe-inline' 'unsafe-eval' https://www.googletagmanager.com https://app.posthog.com https://us.posthog.com",
         "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com",
         "font-src 'self' https://fonts.gstatic.com",
-        "img-src 'self' data: blob: https://api.viewora.software https://media.viewora.software https://*.r2.dev https://r2.dev https://www.google-analytics.com https://www.googletagmanager.com https://*.supabase.co https://*.googleusercontent.com https://app.viewora.software",
-        "connect-src 'self' blob: https://jtezuupnjncguzrpacap.supabase.co https://api.viewora.software https://media.viewora.software https://www.google-analytics.com https://app.posthog.com https://us.posthog.com wss://jtezuupnjncguzrpacap.supabase.co https://*.r2.cloudflarestorage.com",
-        "frame-src 'self' https://www.youtube.com https://youtube.com",
+        `img-src 'self' data: blob: https://api.viewora.software https://media.viewora.software https://*.r2.dev https://r2.dev https://www.google-analytics.com https://www.googletagmanager.com https://*.supabase.co https://*.googleusercontent.com https://app.viewora.software ${SCREEN_IMG_SRC}`,
+        `connect-src 'self' blob: https://jtezuupnjncguzrpacap.supabase.co https://api.viewora.software https://media.viewora.software https://www.google-analytics.com https://app.posthog.com https://us.posthog.com wss://jtezuupnjncguzrpacap.supabase.co https://*.r2.cloudflarestorage.com ${SCREEN_CONNECT_SRC}`,
+        `frame-src 'self' ${SCREEN_FRAME_SRC}`,
         "worker-src 'self' blob:",
         "upgrade-insecure-requests",
       ].join('; '),
@@ -244,9 +250,9 @@ export default defineNuxtConfig({
         "script-src 'self' 'unsafe-inline' 'unsafe-eval' https://www.googletagmanager.com https://app.posthog.com https://us.posthog.com",
         "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com",
         "font-src 'self' https://fonts.gstatic.com",
-        "img-src 'self' data: blob: https://media.viewora.software https://*.r2.dev https://r2.dev https://www.google-analytics.com https://www.googletagmanager.com https://*.supabase.co https://*.googleusercontent.com https://extension-cdn.getdirecto.com https://app.viewora.software",
-        "connect-src 'self' blob: https://jtezuupnjncguzrpacap.supabase.co https://api.viewora.software https://media.viewora.software https://www.google-analytics.com https://app.posthog.com https://us.posthog.com wss://jtezuupnjncguzrpacap.supabase.co https://*.r2.cloudflarestorage.com https://open.er-api.com",
-        "frame-src 'self' https://www.youtube.com https://youtube.com",
+        `img-src 'self' data: blob: https://media.viewora.software https://*.r2.dev https://r2.dev https://www.google-analytics.com https://www.googletagmanager.com https://*.supabase.co https://*.googleusercontent.com https://extension-cdn.getdirecto.com https://app.viewora.software ${SCREEN_IMG_SRC}`,
+        `connect-src 'self' blob: https://jtezuupnjncguzrpacap.supabase.co https://api.viewora.software https://media.viewora.software https://www.google-analytics.com https://app.posthog.com https://us.posthog.com wss://jtezuupnjncguzrpacap.supabase.co https://*.r2.cloudflarestorage.com https://open.er-api.com ${SCREEN_CONNECT_SRC}`,
+        `frame-src 'self' ${SCREEN_FRAME_SRC}`,
         "media-src 'self' blob: https://media.viewora.software https://*.r2.dev", // recorded journey voices (▶ in the editor)
         "worker-src 'self' blob:",
         "upgrade-insecure-requests",

@@ -86,6 +86,7 @@ import {
 } from '~/shared/utils/viewerAdapters/psvAdapter'
 import HotspotActionMenu from '~/features/viewer/panorama/HotspotActionMenu.vue'
 import { attachSpotlights, isSpotlightMarkerId, spotlightWeakDevice, type SpotlightController } from '~/shared/spotlight'
+import { attachScreens, screenItems, type ScreensController } from '~/shared/screens'
 
 const props = defineProps<{
   /** A hotspot style is copied: the hover menu offers Paste style. */
@@ -100,6 +101,8 @@ const props = defineProps<{
   traceClosable?: boolean
   /** Draw the trace as an open path (road arrows) instead of a closed shape. */
   traceOpen?: boolean
+  /** A screen's 4 corners: no "+" handles to add points. */
+  traceCorners?: boolean
 }>()
 
 const emit = defineEmits<{
@@ -136,6 +139,7 @@ let spotlightCtl: SpotlightController | null = null
 function attachSpotlightsTo(h: PsvViewerHandle | null, sceneId: string | undefined) {
   detachSpotlights()
   if (!h) return
+  attachScreensTo(h)
   try {
     spotlightCtl = attachSpotlights(h, {
       isBlocked: () => !!props.isEditing || !!props.isTracing || menu.locked || sceneLoadInProgress
@@ -158,6 +162,31 @@ function detachSpotlights() {
   document.documentElement.classList.remove('vo-editor-spot')
   spotlightCtl?.destroy()
   spotlightCtl = null
+  screensCtl?.destroy()
+  screensCtl = null
+}
+
+// Screens (shared/screens): pictures, videos and maps fitted to 4 corners.
+// In the editor (noAutorotate) a click on one opens it for editing; they let
+// clicks through while placing a hotspot or drawing.
+let screensCtl: ScreensController | null = null
+function attachScreensTo(h: PsvViewerHandle) {
+  try {
+    screensCtl = attachScreens(h.viewer, {
+      editing: () => !!props.noAutorotate,
+      blocked: () => !!props.isEditing || !!props.isTracing || menu.locked || sceneLoadInProgress || state.value !== 'ready',
+      onEdit: (id) => { closeMenu(); emit('hotspot-edit', id) },
+    })
+    showScreens()
+  } catch (err) {
+    console.warn('[Viewora] Screens failed to start', err)
+    screensCtl = null
+  }
+}
+function showScreens() {
+  if (!screensCtl) return
+  screensCtl.set(screenItems(props.hotspots, !!props.noAutorotate))
+  screensCtl.setHidden(false)
 }
 /** loadScene clears every marker, the hint rings too: put them back for this scene. */
 function showSpotlights(sceneId: string) {
@@ -497,6 +526,8 @@ async function initWithScene(scene: TourScene) {
       },
       onClick: (payload) => {
         if (sceneLoadInProgress) return
+        // The click opened a screen for editing: it isn't a click on the panorama.
+        if (screensCtl?.claimsTap()) return
         // Clear active hotspots (public viewer)
         if (handle.value && !props.isEditing) {
           props.hotspots?.forEach(h => toggleHotspotActive(handle.value, h.id, false))
@@ -871,10 +902,12 @@ watch(
       )
       
       const loadPromise = (async () => {
+        screensCtl?.setHidden(true)
         await loadScene(handle.value, next, props.hotspots ?? [])
         if (!signal.aborted) {
           state.value = 'ready'
           showSpotlights(next.id)
+          showScreens()
           // Second enforcement check after a short delay for safety
           setTimeout(() => {
             if (!signal.aborted && handle.value && props.hotspots) {
@@ -928,6 +961,7 @@ watch(
       if (sceneLoadInProgress) return
       try {
         syncHotspots(handle.value, next ?? [])
+        showScreens()
       } catch (err) {
         errorLogger.logHotspotError(err, {
           component: 'PsvViewer',
@@ -951,12 +985,14 @@ watch(() => props.isEditing, (isEditing) => {
 // Placing a hotspot or drawing a boundary needs the view: close an open spotlight.
 watch(() => [props.isEditing, props.isTracing], ([editing, tracing]) => {
   if (editing || tracing) spotlightCtl?.close()
+  // Screens let those clicks through to the panorama.
+  screensCtl?.refresh()
 })
 
 // Tracing visualization
 watch(
-  [() => props.isTracing, () => props.tracePoints, () => props.traceClosable, () => props.traceOpen],
-  ([isTracing, points, closable, open]) => {
+  [() => props.isTracing, () => props.tracePoints, () => props.traceClosable, () => props.traceOpen, () => props.traceCorners],
+  ([isTracing, points, closable, open, corners]) => {
     if (!handle.value?.markers) return
     try {
       if (!isTracing || !points?.length) {
@@ -966,7 +1002,7 @@ watch(
       const safePoints = (Array.isArray(points) ? points : []).filter(p =>
         p && typeof p === 'object' && typeof p.yaw === 'number' && typeof p.pitch === 'number'
       )
-      renderTrace(handle.value, safePoints, Boolean(closable), Boolean(open))
+      renderTrace(handle.value, safePoints, Boolean(closable), Boolean(open), Boolean(corners))
     } catch (err) {
       errorLogger.logViewerError(err, {
         component: 'PsvViewer',

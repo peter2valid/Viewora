@@ -30,6 +30,7 @@ import '@photo-sphere-viewer/settings-plugin/index.css'
 
 import type { TourScene } from '~/domain/scene'
 import type { Hotspot } from '~/domain/hotspot'
+import { isScreenHotspot } from '~/shared/screens/index'
 import {
   buildLandMarkerEl,
   buildArrowOutline,
@@ -1594,6 +1595,8 @@ export function addHotspot(handle: PsvViewerHandle | null, hotspot: Hotspot): vo
       return
     }
 
+    // Screens are drawn by shared/screens (fitted to their corners every frame), not as markers.
+    if (isScreenHotspot(hotspot)) return
     const isLayerType = hotspot.type === 'video' || hotspot.type === 'youtube'
     const hasCorners = Array.isArray(hotspot.corners) && hotspot.corners.length === 4
 
@@ -1799,7 +1802,8 @@ export function clearTrace(handle: PsvViewerHandle | null): void {
  * polygon from 3. Redrawn from scratch on every change — previously each update
  * re-added dots that already existed, which PSV rejects with a duplicate-id error.
  */
-export function renderTrace(handle: PsvViewerHandle | null, points: Array<{ yaw: number; pitch: number }>, closable = false, open = false): void {
+/** corners: a screen's 4 corners (numbered dots, no "+" handles). */
+export function renderTrace(handle: PsvViewerHandle | null, points: Array<{ yaw: number; pitch: number }>, closable = false, open = false, corners = false): void {
   if (!handle?.markers) return
   clearTrace(handle)
   if (!points.length) return
@@ -1850,7 +1854,7 @@ export function renderTrace(handle: PsvViewerHandle | null, points: Array<{ yaw:
   })
 
   // "+" halfway along each edge: click to add a point there, then drag it.
-  for (const m of traceMidHandles(points, open)) {
+  for (const m of corners ? [] : traceMidHandles(points, open)) {
     const id = `trace-mid-${m.at}`
     handle.markers.addMarker({
       id,
@@ -1990,7 +1994,8 @@ function buildTourNodes(
     // Render ALL hotspots as MarkersPlugin markers using plain-DOM builders.
     // scene_link → floor nav arrow, others → info card.
     // Highlights open through the spotlight (shared/spotlight/fromHotspot.ts), not as markers.
-    const valid = hotspots.filter(h => typeof h.yaw === 'number' && typeof h.pitch === 'number' && !isHighlightHotspot(h))
+    // Screens are drawn by shared/screens, fitted to their corners.
+    const valid = hotspots.filter(h => typeof h.yaw === 'number' && typeof h.pitch === 'number' && !isHighlightHotspot(h) && !isScreenHotspot(h))
     // Plot polygons go first so every pin/label renders above the shaded areas.
     const plotPolygons = sortShapes(valid.map(buildShapeMarker).filter(Boolean))
     const sprites = infoSpritesFor(valid)

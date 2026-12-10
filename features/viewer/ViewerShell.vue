@@ -13,6 +13,7 @@
           :trace-points="tracePoints"
           :trace-closable="traceClosable"
           :trace-open="traceOpen"
+          :trace-corners="traceCorners"
           @loaded="emit('loaded')"
           @error="emit('error', $event)"
           @add-hotspot="emit('add-hotspot', $event)"
@@ -66,6 +67,7 @@ const props = defineProps<{
   tracePoints?: Array<{ yaw: number; pitch: number }>
   traceClosable?: boolean
   traceOpen?: boolean
+  traceCorners?: boolean
 }>()
 
 const emit = defineEmits<{

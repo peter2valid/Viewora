@@ -29,25 +29,40 @@ function onKey(e: KeyboardEvent) {
   if (e.key === 'Escape') { e.stopPropagation(); closeMediaLightbox() }
 }
 
-export function openMediaLightbox(media: { image?: string; youtube?: string }, title: string): void {
+/**
+ * iframe: an embed address already checked by the caller (screens: a
+ * normalised Vimeo or Google Maps address); video: an uploaded video file.
+ * map: the iframe is a map (fills the screen instead of 16:9).
+ */
+export function openMediaLightbox(media: { image?: string; youtube?: string; iframe?: string; video?: string; map?: boolean }, title: string): void {
   closeMediaLightbox()
   const ytId = media.youtube ? youtubeId(media.youtube) : null
-  if (!ytId && !media.image) return
+  if (!ytId && !media.image && !media.iframe && !media.video) return
   const box = document.createElement('div')
   box.className = 'vhs-lb'
   box.setAttribute('role', 'dialog')
   box.setAttribute('aria-modal', 'true')
   box.setAttribute('aria-label', title)
   const stage = document.createElement('div')
-  stage.className = ytId ? 'vhs-lb__stage vhs-lb__stage--video' : 'vhs-lb__stage'
-  if (ytId) {
+  const frameSrc = ytId ? `https://www.youtube-nocookie.com/embed/${ytId}?autoplay=1&rel=0&playsinline=1` : media.iframe
+  stage.className = frameSrc || media.video ? `vhs-lb__stage vhs-lb__stage--video${media.map ? ' vhs-lb__stage--map' : ''}` : 'vhs-lb__stage'
+  if (frameSrc) {
     const f = document.createElement('iframe')
-    f.src = `https://www.youtube-nocookie.com/embed/${ytId}?autoplay=1&rel=0&playsinline=1`
+    f.src = frameSrc
     f.title = title
     f.allow = 'autoplay; encrypted-media; picture-in-picture; fullscreen'
     f.allowFullscreen = true
-    f.referrerPolicy = 'strict-origin-when-cross-origin'
+    f.referrerPolicy = media.map ? 'no-referrer-when-downgrade' : 'strict-origin-when-cross-origin'
     stage.append(f)
+  } else if (media.video) {
+    const v = document.createElement('video')
+    v.src = media.video
+    v.controls = true
+    v.autoplay = true
+    v.playsInline = true
+    v.setAttribute('aria-label', title)
+    v.onerror = () => { stage.textContent = 'This video could not be loaded.'; stage.classList.add('vhs-lb__stage--err') }
+    stage.append(v)
   } else {
     const img = document.createElement('img')
     img.src = media.image!

@@ -6,6 +6,21 @@ export interface HighlightFact { label: string; value: string }
 export type PlotStatus = 'available' | 'reserved' | 'sold'
 export type SphericalPoint = { yaw: number; pitch: number }
 
+/** A screen: a picture, video or live map fitted to 4 corners in the room. */
+export type ScreenKind = 'screen'
+export type ScreenSource = 'image' | 'video' | 'youtube' | 'vimeo' | 'maps'
+export interface ScreenConfig {
+  source: ScreenSource
+  /** Normalised link (shared/screens/sources.ts): the upload, the video page or the map's embed address. */
+  src: string
+  /** Pictures and video files: fill the screen (crop) or show all of it. */
+  fit?: 'cover' | 'contain'
+  /** none: flush on the surface; bezel: a TV's black edge; mat: a framed poster. */
+  frame?: 'none' | 'bezel' | 'mat'
+  /** Videos: start when tapped, or play silently on a loop while in view. */
+  play?: 'tap' | 'auto'
+}
+
 export interface Hotspot {
   id: string
   yaw: number
@@ -28,7 +43,9 @@ export interface Hotspot {
   corners?: Array<{ yaw: number; pitch: number }>
   imageUrl?: string
   // Land listings — stored on `info` hotspots under content.kind
-  kind?: LandKind | HighlightKind
+  kind?: LandKind | HighlightKind | ScreenKind
+  /** kind 'screen' only: what plays on it (corners hold its 4 corners). */
+  screen?: ScreenConfig
   points?: SphericalPoint[]
   // Highlights only (content.display / tag / ask / view / facts)
   display?: HighlightDisplay

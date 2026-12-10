@@ -8,7 +8,8 @@ import { isFloorChangeIcon } from '../../shared/utils/hotspotIcons'
 import { cleanFloorLabel } from '../../shared/utils/navGlyphs'
 import { isCardStyle } from '../../shared/utils/viewerAdapters/cardStyles'
 import { youtubeId } from '../../shared/utils/viewerAdapters/mediaLightbox'
-import type { HighlightDisplay, HighlightFact, HighlightKind, LandKind, PlotStatus, SphericalPoint } from '~/domain/hotspot'
+import type { HighlightDisplay, HighlightFact, HighlightKind, LandKind, PlotStatus, ScreenConfig, ScreenKind, SphericalPoint } from '~/domain/hotspot'
+import { cleanScreen } from '~/shared/screens/sources'
 
 export type HotspotType = 'info' | 'scene_link' | 'url' | 'video' | 'youtube'
 
@@ -30,7 +31,9 @@ export type EditDraft = {
   strokeScale: number
   corners?: Array<{ yaw: number; pitch: number }>
   imageUrl?: string
-  kind?: LandKind | HighlightKind
+  kind?: LandKind | HighlightKind | ScreenKind
+  /** kind 'screen': what plays on it (corners: where). */
+  screen?: ScreenConfig
   points?: SphericalPoint[]
   plotStatus?: PlotStatus
   plotPrice?: string
@@ -59,7 +62,8 @@ export type EditDraft = {
 export const HOTSPOT_LABEL_MAX = 60
 export const HOTSPOT_TEXT_MAX = 500
 
-export const LAND_DEFAULT_LABEL: Record<LandKind | HighlightKind, string> = {
+export const LAND_DEFAULT_LABEL: Record<LandKind | HighlightKind | ScreenKind, string> = {
+  screen: 'Screen',
   object: 'Highlight',
   area: 'Area',
   plot: 'Plot',
@@ -90,6 +94,7 @@ export function draftFromHotspot(h: EditorHotspot, targetSceneId = h.targetScene
     corners: h.corners,
     imageUrl: h.imageUrl || '',
     kind: h.kind,
+    screen: h.screen ? { ...h.screen } : undefined,
     points: h.points,
     plotStatus: h.plotStatus,
     plotPrice: h.plotPrice || '',
@@ -118,7 +123,7 @@ export function defaultLabel(d: Pick<EditDraft, 'kind' | 'type'> & { linkStyle?:
 
 export function buildContent(d: EditDraft): Record<string, any> {
   const content: Record<string, any> = {}
-  if (d.type === 'info') content.text = d.description.trim().slice(0, HOTSPOT_TEXT_MAX)
+  if (d.type === 'info' && d.kind !== 'screen') content.text = d.description.trim().slice(0, HOTSPOT_TEXT_MAX)
   else if (d.type === 'url') { content.url = d.url.trim(); content.button_label = 'Open link' }
   else if (d.type === 'video' || d.type === 'youtube') content.url = d.url.trim()
 
@@ -130,6 +135,11 @@ export function buildContent(d: EditDraft): Record<string, any> {
       content.arrow_width = Math.round((d.arrowWidth ?? 1) * 100) / 100
     }
     if (d.kind === 'zone') content.points = d.points
+    if (d.kind === 'screen') {
+      // Only a source the viewer can show is saved (the API checks the same).
+      const sc = cleanScreen(d.screen)
+      if (sc) content.screen = { source: sc.source, src: sc.src, fit: sc.fit, frame: sc.frame, play: sc.source === 'image' || sc.source === 'maps' ? undefined : sc.play }
+    }
     if (d.kind === 'object' || d.kind === 'area') {
       content.points = d.points
       content.display = d.display || 'tag'

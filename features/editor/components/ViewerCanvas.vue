@@ -28,6 +28,7 @@
       :trace-points="tracePoints"
       :trace-closable="traceClosable"
       :trace-open="traceMode === 'road'"
+      :trace-corners="traceMode === 'screen'"
       @loaded="$emit('loaded')"
       @error="$emit('error', $event)"
       @add-hotspot="$emit('add-hotspot', $event)"
@@ -245,7 +246,7 @@ const props = defineProps<{
   hotspots?: Hotspot[]
   isTracing?: boolean
   tracePoints?: Array<{ yaw: number; pitch: number }>
-  traceMode?: 'surface' | 'plot' | 'zone' | 'road' | 'object' | 'area'
+  traceMode?: 'surface' | 'plot' | 'zone' | 'road' | 'object' | 'area' | 'screen'
   traceClosable?: boolean
   traceCanFinish?: boolean
   redrawingPlot?: boolean
@@ -296,6 +297,7 @@ const traceTitle = computed(() => {
   if (props.traceMode === 'road') return redo ? 'Redraw road arrow' : 'Draw road arrow'
   if (props.traceMode === 'zone') return redo ? 'Redraw estate outline' : 'Draw estate / phase outline'
   if (props.traceMode === 'object' || props.traceMode === 'area') return redo ? 'Redraw the outline' : 'Draw a highlight'
+  if (props.traceMode === 'screen') return redo ? 'Move the screen\'s corners' : 'Put a screen on a wall'
   return redo ? 'Redraw boundary' : 'Draw plot boundary'
 })
 
@@ -305,6 +307,11 @@ const traceHint = computed(() => {
     if (n === 0) return `${isTouch ? 'Tap' : 'Click'} along the road where the arrow starts`
     if (n === 1) return `${isTouch ? 'Tap' : 'Click'} where the arrow should point (add bends on the way)`
     return isTouch ? 'Add points, drag a dot to move it, or tap Finish' : 'Add points, drag a dot to move it, press Enter, or Finish'
+  }
+  if (props.traceMode === 'screen') {
+    if (n === 4) return isTouch ? 'Drag a corner to fit it · Finish to save' : 'Drag a corner to fit it · Enter or Finish to save'
+    if (n === 0) return `${isTouch ? 'Tap' : 'Click'} the 4 corners of the TV, wall or board, in any order. Zoom in for accuracy.`
+    return `${4 - n} more corner${4 - n === 1 ? '' : 's'} · ${isTouch ? 'tap' : 'click'} a dot to remove it`
   }
   const hl = props.traceMode === 'object' || props.traceMode === 'area'
   if (n === 0 && hl) return isTouch ? 'Tap around the edge of the object, in order' : 'Click around the edge of the object, in order. Zoom in for accuracy.'

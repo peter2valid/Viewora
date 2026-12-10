@@ -107,7 +107,7 @@
       @save="saveHotspotEdit"
       @delete="confirmDeleteHotspot"
       @start-tracing="startTracing"
-      @redraw-plot="startPlotDrawing(editorStore.selectedHotspotId, editDraft.kind === 'zone' || editDraft.kind === 'road' || editDraft.kind === 'object' || editDraft.kind === 'area' ? editDraft.kind : 'plot', !!$event)"
+      @redraw-plot="startPlotDrawing(editorStore.selectedHotspotId, editDraft.kind === 'zone' || editDraft.kind === 'road' || editDraft.kind === 'object' || editDraft.kind === 'area' || editDraft.kind === 'screen' ? editDraft.kind : 'plot', !!$event)"
       @use-view="useHighlightView"
       @reorder-highlights="reorderHighlights"
       @toggle-highlight-hidden="setHighlightHidden"
@@ -2469,8 +2469,8 @@ function handleKeydown(e: KeyboardEvent) {
   }
 }
 
-function handlePlaceHotspot(type: 'info' | 'nav' | 'plot' | 'beacon' | 'road' | 'zone' | 'object') {
-  if (type === 'plot' || type === 'zone' || type === 'road' || type === 'object') {
+function handlePlaceHotspot(type: 'info' | 'nav' | 'plot' | 'beacon' | 'road' | 'zone' | 'object' | 'screen') {
+  if (type === 'plot' || type === 'zone' || type === 'road' || type === 'object' || type === 'screen') {
     if (isTracing.value && traceMode.value === type) cancelTracing()
     else startPlotDrawing(null, type)
     return
@@ -2482,7 +2482,7 @@ function handlePlaceHotspot(type: 'info' | 'nav' | 'plot' | 'beacon' | 'road' | 
 
 const isLandSpace = computed(() => space.value?.space_type === 'land')
 
-const activePlacementType = computed<'info' | 'nav' | 'plot' | 'beacon' | 'road' | 'zone' | 'object' | null>(() => {
+const activePlacementType = computed<'info' | 'nav' | 'plot' | 'beacon' | 'road' | 'zone' | 'object' | 'screen' | null>(() => {
   if (isTracing.value && traceMode.value !== 'surface') return traceMode.value === 'area' ? 'object' : traceMode.value
   if (editorStore.mode !== 'hotspot') return null
   if (hotspotDraftKind.value) return hotspotDraftKind.value

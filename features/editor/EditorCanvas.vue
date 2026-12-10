@@ -12,6 +12,7 @@
       :trace-points="tracePoints"
       :trace-closable="traceClosable"
       :trace-open="traceOpen"
+      :trace-corners="traceCorners"
       @loaded="emit('loaded')"
       @error="emit('error', $event)"
       @add-hotspot="emit('add-hotspot', $event)"
@@ -50,6 +51,8 @@ defineProps<{
   tracePoints?: Array<{ yaw: number; pitch: number }>
   traceClosable?: boolean
   traceOpen?: boolean
+  /** A screen's 4 corners: no "+" to add points. */
+  traceCorners?: boolean
 }>()
 
 const emit = defineEmits<{

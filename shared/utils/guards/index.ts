@@ -78,6 +78,7 @@ function normalizeHotspot(h: any): Hotspot {
     cardIconColor: h.cardIconColor ?? h.content?.card_icon_color ?? undefined,
     videoUrl: h.videoUrl ?? h.content?.video_url ?? undefined,
     kind: h.kind ?? h.content?.kind ?? undefined,
+    screen: h.screen ?? ((h.kind ?? h.content?.kind) === 'screen' ? h.content?.screen : undefined) ?? undefined,
     points: h.points ?? h.content?.points ?? undefined,
     plotStatus: h.plotStatus ?? h.content?.plot_status ?? undefined,
     plotPrice: h.plotPrice ?? h.content?.plot_price ?? undefined,

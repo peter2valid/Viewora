@@ -64,6 +64,26 @@
         </div>
       </div>
 
+      <!-- Screen: a picture, video or map fitted to 4 corners in the room -->
+      <div class="lt-item">
+        <button
+          class="lt-btn"
+          :class="{ 'lt-btn--on': activePlacementType === 'screen' }"
+          aria-label="Put a screen on a wall: a picture, video or map (M)"
+          @click="toggle('screen', 'Screen drawing mode: click its 4 corners')"
+        >
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M3.5 6.5 L20.5 4.5 L20.5 17.5 L3.5 15.5 Z"/>
+            <path d="M10 8.6v5l4.2-2.5z" fill="currentColor" stroke="none"/>
+          </svg>
+          <span class="lt-label">Screen</span>
+        </button>
+        <div class="lt-tip">
+          <span class="lt-tip__text">Screen: picture, video or map</span>
+          <kbd class="lt-tip__key">M</kbd>
+        </div>
+      </div>
+
       <!-- Land tools: only for land listings -->
       <template v-if="landTools">
         <div class="lt-divider"/>
@@ -233,7 +253,7 @@ import { useEditorStore } from '~/features/editor/store/useEditorStore'
 // so it stays visible there regardless of scene count — hiding it
 // unconditionally here once made "editing hotspots" look like it had
 // vanished entirely on desktop, which was never the intent.
-type PlacementType = 'info' | 'nav' | 'plot' | 'beacon' | 'road' | 'zone' | 'object'
+type PlacementType = 'info' | 'nav' | 'plot' | 'beacon' | 'road' | 'zone' | 'object' | 'screen'
 
 const props = withDefaults(defineProps<{
   activePlacementType?: PlacementType | null
@@ -277,7 +297,7 @@ function handleNav() {
   }
 }
 
-function toggle(type: 'plot' | 'beacon' | 'road' | 'zone' | 'object', message: string) {
+function toggle(type: 'plot' | 'beacon' | 'road' | 'zone' | 'object' | 'screen', message: string) {
   if (props.activePlacementType === type) {
     // Drawing modes are cancelled through the same event so the parent can clear the trace.
     if (type !== 'beacon') emit('place-hotspot', type)
@@ -304,6 +324,7 @@ const keyMap: Record<string, () => void> = {
   i: handleInfo,
   n: handleNav,
   h: () => toggle('object', 'Highlight drawing mode'),
+  m: () => toggle('screen', 'Screen drawing mode: click its 4 corners'),
   s: handleSettings,
   l: handleAutoLink,
   a: handleAiAssistant,

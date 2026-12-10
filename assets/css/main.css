@@ -4140,7 +4140,9 @@ button.vhs-card__link.vhs-card__media { background: none; color: inherit; cursor
 .vhs-lb__stage { display: flex; align-items: center; justify-content: center; max-width: 100%; max-height: calc(100% - 40px); }
 .vhs-lb__stage img { max-width: 100%; max-height: calc(100vh - 120px); object-fit: contain; border-radius: 4px; }
 .vhs-lb__stage--video { width: min(100%, 1100px); aspect-ratio: 16 / 9; max-height: calc(100vh - 120px); }
-.vhs-lb__stage--video iframe { width: 100%; height: 100%; border: 0; border-radius: 4px; background: #000; }
+.vhs-lb__stage--video iframe, .vhs-lb__stage--video video { width: 100%; height: 100%; border: 0; border-radius: 4px; background: #000; }
+.vhs-lb__stage--map { width: min(100%, 1200px); height: calc(100vh - 120px); aspect-ratio: auto; }
+.vhs-lb__stage--map iframe { background: #e8e6e1; }
 .vhs-lb__stage--err { color: rgba(255, 255, 255, 0.75); font-size: 15px; }
 .vhs-lb__cap { margin: 0; color: rgba(255, 255, 255, 0.85); font-size: 14px; font-weight: 600; text-align: center; }
 .vhs-lb__x {

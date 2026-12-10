@@ -4,6 +4,7 @@ import { isLocalSceneId } from '~/features/editor/composables/useEditorUpload'
 import { inDockOrder } from '~/shared/utils/sceneGroups'
 import type { LandKind, SphericalPoint } from '~/domain/hotspot'
 import { angularDistance, isOnGround, pathAnchor, sphericalCentroid, subdivideBlock } from '~/shared/utils/viewerAdapters/landMarkers'
+import { orderCorners } from '~/shared/screens/geometry'
 import {
   HOTSPOT_LABEL_MAX,
   LAND_DEFAULT_LABEL,
@@ -33,7 +34,7 @@ type EditorStore = {
 
 // 'surface' = the original 4-corner video mapping; 'plot' = an open-ended land
 // boundary (3–64 points) that the user closes themselves.
-type TraceMode = 'surface' | 'plot' | 'zone' | 'road' | 'object' | 'area'
+type TraceMode = 'surface' | 'plot' | 'zone' | 'road' | 'object' | 'area' | 'screen'
 
 const MAX_PLOT_POINTS = 64
 // Clicks this close (≈1.2°) to an existing plot corner snap onto it, so
@@ -164,12 +165,15 @@ export function useHotspotEditor(
     // The hotspot being edited shows the draft live, before Save: the one open in
     // the panel, or a new one in the quick editor (which isn't "selected" yet).
     const editingId = quickEditHotspotId.value ?? editorStore.selectedHotspotId
-    if (!editingId) return hotspots
+    // A screen whose corners are being dragged follows them.
+    const movingScreen = isTracing.value && traceMode.value === 'screen' && tracePoints.value.length === 4 ? redrawPlotId.value : null
+    const live = (h: EditorHotspot): EditorHotspot => h.id === movingScreen ? { ...h, corners: tracePoints.value.map(p => ({ yaw: p.yaw, pitch: p.pitch })) } : h
+    if (!editingId) return movingScreen ? hotspots.map(live) : hotspots
     return hotspots.map(h => {
-      if (h.id !== editingId) return h
+      if (h.id !== editingId) return live(h)
       const d = editDraft.value
-      return { ...h, label: d.label, description: d.description, url: d.url, targetSceneId: d.targetSceneId, type: d.type as any, icon: d.icon, navColor: d.navColor, floorLabel: d.floorLabel, labelColor: d.labelColor, labelBold: d.labelBold, scale: d.scale, hoverScale: d.hoverScale, strokeScale: d.strokeScale, corners: d.corners, imageUrl: d.imageUrl, kind: d.kind, points: d.points, plotStatus: d.plotStatus, plotPrice: d.plotPrice, plotSize: d.plotSize, arrowWidth: d.arrowWidth, linkStyle: d.type === 'scene_link' ? d.linkStyle : undefined, cardStyle: d.type === 'info' ? d.cardStyle || undefined : undefined, cardColor: d.type === 'info' ? d.cardColor || undefined : undefined, cardIconColor: d.type === 'info' ? d.cardIconColor || undefined : undefined, display: d.display, tag: d.tag, ask: d.ask, facts: d.facts, view: d.view, order: d.order, hidden: d.hidden, videoUrl: d.type === 'info' ? d.videoUrl || undefined : undefined, previewOpen: d.type === 'info' && !d.kind && !!d.cardStyle }
-    })
+      return { ...h, label: d.label, description: d.description, url: d.url, targetSceneId: d.targetSceneId, type: d.type as any, icon: d.icon, navColor: d.navColor, floorLabel: d.floorLabel, labelColor: d.labelColor, labelBold: d.labelBold, scale: d.scale, hoverScale: d.hoverScale, strokeScale: d.strokeScale, corners: d.corners, imageUrl: d.imageUrl, kind: d.kind, screen: d.screen, points: d.points, plotStatus: d.plotStatus, plotPrice: d.plotPrice, plotSize: d.plotSize, arrowWidth: d.arrowWidth, linkStyle: d.type === 'scene_link' ? d.linkStyle : undefined, cardStyle: d.type === 'info' ? d.cardStyle || undefined : undefined, cardColor: d.type === 'info' ? d.cardColor || undefined : undefined, cardIconColor: d.type === 'info' ? d.cardIconColor || undefined : undefined, display: d.display, tag: d.tag, ask: d.ask, facts: d.facts, view: d.view, order: d.order, hidden: d.hidden, videoUrl: d.type === 'info' ? d.videoUrl || undefined : undefined, previewOpen: d.type === 'info' && !d.kind && !!d.cardStyle }
+    }).map(live)
   })
 
   // Same order as the dock, so "19 / 65" and the arrows match what you see there.
@@ -195,12 +199,12 @@ export function useHotspotEditor(
 
   const isShapeTrace = computed(() => traceMode.value === 'plot' || traceMode.value === 'zone' || traceMode.value === 'object' || traceMode.value === 'area')
 
-  /** True while drawing a closed shape (plot / estate) with enough points to close it. */
+  /** True while drawing a closed shape (plot / estate) with enough points to close it; a screen has exactly 4. */
   const traceClosable = computed(() =>
-    isTracing.value && isShapeTrace.value && tracePoints.value.length >= 3
+    isTracing.value && (traceMode.value === 'screen' ? tracePoints.value.length === 4 : isShapeTrace.value && tracePoints.value.length >= 3)
   )
 
-  /** True when the current drawing can be finished (shapes: 3+, road paths: 2+). */
+  /** True when the current drawing can be finished (shapes: 3+, road paths: 2+, screens: 4). */
   const traceCanFinish = computed(() =>
     isTracing.value && (traceClosable.value || (traceMode.value === 'road' && tracePoints.value.length >= 2))
   )
@@ -246,7 +250,7 @@ export function useHotspotEditor(
    * (ground arrow) — or redraw an existing one when `redrawId` is given.
    */
   /** keep: start from the shape's own points, to drag them or add more (instead of drawing again). */
-  function startPlotDrawing(redrawId: string | null = null, kind: 'plot' | 'zone' | 'road' | 'object' | 'area' = 'plot', keep = false) {
+  function startPlotDrawing(redrawId: string | null = null, kind: 'plot' | 'zone' | 'road' | 'object' | 'area' | 'screen' = 'plot', keep = false) {
     if (!selectedSceneId.value) { showToast('Upload a drone or 360 photo first.', 'error'); return }
     if (isLocalSceneId(selectedSceneId.value)) { showToast('Wait for the photo to finish uploading, then draw.', 'error'); return }
     showTypePicker.value = false
@@ -254,7 +258,9 @@ export function useHotspotEditor(
     editorStore.setMode('view')
     traceMode.value = kind
     redrawPlotId.value = redrawId
-    const own = keep && redrawId ? (hotspotsByScene.value[selectedSceneId.value] ?? []).find(h => h.id === redrawId)?.points : null
+    const target = keep && redrawId ? (hotspotsByScene.value[selectedSceneId.value] ?? []).find(h => h.id === redrawId) : null
+    // A screen keeps its 4 corners; shapes their outline.
+    const own = kind === 'screen' ? (target?.corners?.length === 4 ? orderCorners(target.corners) ?? target.corners : null) : target?.points
     tracePoints.value = own?.length ? own.map(p => ({ yaw: p.yaw, pitch: p.pitch })) : []
     isTracing.value = true
   }
@@ -267,7 +273,7 @@ export function useHotspotEditor(
 
   /** "+" on an edge: a new point between two others. */
   function insertTracePoint(p: { index: number; yaw: number; pitch: number }) {
-    if (!isTracing.value || tracePoints.value.length >= 64) return
+    if (!isTracing.value || traceMode.value === 'screen' || tracePoints.value.length >= 64) return
     const next = [...tracePoints.value]
     next.splice(Math.max(0, Math.min(p.index, next.length)), 0, { yaw: p.yaw, pitch: p.pitch })
     tracePoints.value = next
@@ -321,6 +327,18 @@ export function useHotspotEditor(
       return
     }
 
+    if (traceMode.value === 'screen') {
+      // Exactly 4 corners, in any order. Once all 4 are down, drag them instead.
+      if (tracePoints.value.length >= 4) {
+        showToast('Drag a corner to move it, then press Finish.')
+        return
+      }
+      tracePoints.value = [...tracePoints.value, point]
+      // The 4th click finishes (Move corners starts with all 4, so clicks never add one there).
+      if (tracePoints.value.length === 4) finishPlotDrawing()
+      return
+    }
+
     if (traceMode.value === 'road') {
       // The arrow is painted on the ground plane, which only exists below the horizon.
       if (!isOnGround(point)) { showToast('Click on the road surface, below the horizon.', 'error'); return }
@@ -343,6 +361,7 @@ export function useHotspotEditor(
 
   function finishPlotDrawing() {
     if (!isTracing.value || traceMode.value === 'surface') return
+    if (traceMode.value === 'screen') { finishScreen(); return }
     const kind = traceMode.value as 'plot' | 'zone' | 'road' | 'object' | 'area'
     const points = [...tracePoints.value]
     const min = kind === 'road' ? 2 : 3
@@ -379,6 +398,35 @@ export function useHotspotEditor(
     else if (kind === 'zone') showToast('Estate outline added. Give it a name.')
     else if (kind === 'object' || kind === 'area') showToast('Highlight added. Give it a name and a few lines about it.')
     else showToast('Road arrow added. Name the road and adjust the arrow width.')
+  }
+
+  /** 4 corners down: a new screen (its panel opens to choose what it shows), or new corners for one. */
+  function finishScreen() {
+    if (tracePoints.value.length !== 4) { showToast('Click all 4 corners of the screen.', 'error'); return }
+    const corners = orderCorners(tracePoints.value)
+    if (!corners) {
+      showToast("Those 4 corners don't make a screen shape. Click its corners going round it, then try again.", 'error')
+      tracePoints.value = []
+      return
+    }
+    const redrawId = redrawPlotId.value
+    cancelTracing()
+    const sceneId = selectedSceneId.value
+    const anchor = sphericalCentroid(corners)
+    if (redrawId) {
+      const hs = (hotspotsByScene.value[sceneId] ?? []).find(h => h.id === redrawId)
+      if (!hs) return
+      const next = { ...draftFromHotspot(hs), corners }
+      patchHotspotLocal(sceneId, redrawId, { corners, yaw: anchor.yaw, pitch: anchor.pitch })
+      if (editorStore.selectedHotspotId === redrawId) editDraft.value = { ...editDraft.value, corners }
+      showToast('Screen corners updated')
+      void sendPatch(sceneId, redrawId, { yaw: anchor.yaw, pitch: anchor.pitch, content: buildContent(next) }, 'Failed to update the screen')
+      return
+    }
+    const draft: EditDraft = { ...emptyDraft('info'), kind: 'screen', corners, label: '', screen: undefined }
+    const tempId = createHotspot(sceneId, anchor, draft, { openPanel: true })
+    if (tempId) showToast('Screen added. Choose what it shows.')
+    $posthog?.capture('screen_traced', { scene_id: sceneId })
   }
 
   // ── Grid split ─────────────────────────────────────────────
@@ -477,7 +525,7 @@ export function useHotspotEditor(
       id, yaw: pos.yaw, pitch: pos.pitch, type: d.type, label: d.label || defaultLabel(d), url: d.url,
       targetSceneId: d.targetSceneId, description: d.description, icon: d.icon, navColor: d.navColor, floorLabel: d.floorLabel, labelColor: d.labelColor,
       labelBold: d.labelBold, scale: d.scale, hoverScale: d.hoverScale, strokeScale: d.strokeScale,
-      corners: d.corners, imageUrl: d.imageUrl, kind: d.kind, points: d.points, plotStatus: d.plotStatus,
+      corners: d.corners, imageUrl: d.imageUrl, kind: d.kind, screen: d.screen, points: d.points, plotStatus: d.plotStatus,
       plotPrice: d.plotPrice, plotSize: d.plotSize, linkStyle: d.type === 'scene_link' ? d.linkStyle : undefined, cardStyle: d.type === 'info' ? d.cardStyle || undefined : undefined, cardColor: d.type === 'info' ? d.cardColor || undefined : undefined, cardIconColor: d.type === 'info' ? d.cardIconColor || undefined : undefined, display: d.display, tag: d.tag, ask: d.ask, facts: d.facts, view: d.view, order: d.order, hidden: d.hidden, videoUrl: d.type === 'info' ? d.videoUrl || undefined : undefined, _pending: true,
     }
     const exists = (hotspotsByScene.value[sceneId] ?? []).some(h => h.id === id)
@@ -842,7 +890,7 @@ export function useHotspotEditor(
       type: d.type, label: patch.label, description: content.text, url: content.url, targetSceneId: patch.target_scene_id,
       icon: d.icon || undefined, navColor: d.navColor || undefined, floorLabel: d.floorLabel || undefined, labelColor: d.labelColor || undefined, labelBold: d.labelBold || undefined,
       scale: Number(d.scale), hoverScale: Number(d.hoverScale), strokeScale: Number(d.strokeScale),
-      corners: d.corners, imageUrl: d.imageUrl, kind: d.kind, points: d.points, plotStatus: d.plotStatus,
+      corners: d.corners, imageUrl: d.imageUrl, kind: d.kind, screen: d.screen, points: d.points, plotStatus: d.plotStatus,
       plotPrice: d.plotPrice, plotSize: d.plotSize, linkStyle: d.type === 'scene_link' ? d.linkStyle : undefined,
       cardStyle: d.type === 'info' ? d.cardStyle || undefined : undefined, cardColor: d.type === 'info' ? d.cardColor || undefined : undefined, cardIconColor: d.type === 'info' ? d.cardIconColor || undefined : undefined, display: d.display, tag: d.tag, ask: d.ask, facts: d.facts, view: d.view, order: d.order, hidden: d.hidden, videoUrl: d.type === 'info' ? d.videoUrl || undefined : undefined,
     })
