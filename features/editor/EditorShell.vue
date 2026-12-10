@@ -162,7 +162,9 @@
     <AreaSelectOverlay
       v-if="aiDrawing && hasPanorama"
       :to-spherical="aiClientToSpherical"
-      @select="aiAssistant.setRegion"
+      :panorama-url="activeScene?.thumbnail_url || null"
+      :facing="aiFacing"
+      @select="(corners, shape) => aiAssistant.setRegion(corners, shape)"
       @cancel="aiAssistant.setRegion(null)"
     />
 
@@ -1775,6 +1777,14 @@ function toggleAiAssistant() {
   showSettingsPanel.value = false
   aiAssistant.open(activeScene.value?.id ? 'scene' : 'tour')
 }
+
+// Where the camera pointed when the area tool opened: the whole-photo view is centred on it
+const aiFacing = ref<{ yaw: number; pitch: number } | null>(null)
+watch(aiDrawing, (on) => {
+  if (!on) return
+  const v = viewerCanvasRef.value?.currentView() as { yaw: number; pitch: number } | null
+  aiFacing.value = v ? { yaw: v.yaw, pitch: v.pitch } : null
+})
 
 function aiClientToSpherical(clientX: number, clientY: number) {
   return viewerCanvasRef.value?.clientToSpherical(clientX, clientY) ?? null

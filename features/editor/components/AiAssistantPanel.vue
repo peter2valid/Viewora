@@ -49,6 +49,17 @@
           <template v-else><button class="ai-link" @click="startDrawing">Draw an area</button> on the photo first.</template>
         </template>
       </p>
+      <!-- The drawn area, shown in the normal view, so a pick on the flat whole photo can be checked -->
+      <div v-if="scope === 'region' && region && regionArea" class="ai-region">
+        <img v-if="regionArea.previewUrl" :src="regionArea.previewUrl" alt="Your selected area, outlined in red" class="ai-region__img" :class="{ 'ai-area__img--busy': regionArea.status === 'checking' }" />
+        <div class="ai-region__text">
+          <p v-if="regionArea.status === 'checking' && !regionArea.previewUrl" class="ai-status"><span class="ai-spinner" /> Showing your area…</p>
+          <p v-else-if="regionArea.tooLarge" class="ai-error">Too big to edit, even in parts. Redraw a smaller area.</p>
+          <p v-else-if="(regionArea.parts ?? 1) > 1" class="ai-note">Big area: it will be edited in {{ regionArea.parts }} overlapping parts ({{ regionArea.parts }} photo edits).</p>
+          <p v-else-if="regionArea.status === 'ready'" class="ai-note">Red outline = what will change.</p>
+          <p v-if="regionArea.status === 'error'" class="ai-error">{{ regionArea.error }}</p>
+        </div>
+      </div>
 
       <!-- Body -->
       <div ref="bodyEl" class="ai-body">
@@ -345,8 +356,14 @@ const {
   isDrawing, region, photoEdits, quality, canEditPhotos, promptsLeft, editsLeft, applicable, photoProposals,
   setScope, startDrawing, send, toggle, previewPhotoEdit, editDrawnArea, discardPhotoEdit, clearConversation,
   matchSceneId, matchEdits, matchLoading, matchError, setMatchScene, startMatching,
-  areas, groups, redrawFor, resizeArea, redrawArea,
+  areas, groups, redrawFor, resizeArea, redrawArea, regionArea, checkRegion, regionShape,
 } = props.ai
+
+// Preview the composer's area whenever a new one is drawn
+watch([region, regionShape, () => props.sceneId], () => {
+  if (region.value && props.sceneId) void checkRegion(props.sceneId)
+  else regionArea.value = null
+})
 
 // ── Area check before a photo edit ──
 function partsOf(id: string): number {
@@ -560,6 +577,9 @@ onBeforeUnmount(clearQualityConfirmation)
 .ai-status--ok { color: #4ade80; }
 .ai-error { font-size: 11.5px; color: #f87171; }
 .ai-note { font-size: 11px; color: rgba(255,255,255,0.45); }
+.ai-region { display: flex; gap: 10px; align-items: center; margin: 8px 18px 0; }
+.ai-region__img { width: 72px; height: 72px; flex: none; border-radius: 8px; object-fit: cover; }
+.ai-region__text { min-width: 0; }
 .ai-area { position: relative; border-radius: 10px; overflow: hidden; background: rgba(0,0,0,0.3); }
 .ai-area__img { display: block; width: 100%; aspect-ratio: 1; object-fit: cover; transition: opacity 0.2s; }
 .ai-area__img--busy { opacity: 0.5; }

@@ -9,6 +9,8 @@ import { computed, reactive, ref } from 'vue'
 export type AiScope = 'tour' | 'scene' | 'region'
 export type PanoramaQualityLook = 'balanced' | 'bright' | 'original'
 export type SphericalPoint = { yaw: number; pitch: number }
+/** 'view' = box drawn on screen; 'latlong' = box drawn on the flat whole-photo picture */
+export type AreaShape = 'view' | 'latlong'
 
 export type AiProposal = {
   id: string
@@ -21,6 +23,7 @@ export type AiProposal = {
   payload?: Record<string, any>
   instruction?: string
   corners?: SphericalPoint[]
+  shape?: AreaShape
   /** Photo edits: another scene whose applied edits this one copies the look of */
   matchSceneId?: string
 }
@@ -107,6 +110,7 @@ export function useAiAssistant(spaceId: string) {
   // Area tool: drawing → owner drags a box on the panorama → region is set
   const isDrawing  = ref(false)
   const region     = ref<SphericalPoint[] | null>(null)
+  const regionShape = ref<AreaShape>('view')
 
   const photoEdits = reactive<Record<string, PhotoEditState>>({})
 
@@ -166,20 +170,21 @@ export function useAiAssistant(spaceId: string) {
     region.value    = null
   }
 
-  function setRegion(corners: SphericalPoint[] | null) {
+  function setRegion(corners: SphericalPoint[] | null, shape: AreaShape = 'view') {
     isDrawing.value = false
     if (redrawFor.value) {
       // A redraw of one photo edit's area, not the composer's area
       const id = redrawFor.value
       redrawFor.value = null
       if (corners) {
-        proposals.value = proposals.value.map(x => x.id === id ? { ...x, corners } : x)
+        proposals.value = proposals.value.map(x => x.id === id ? { ...x, corners, shape } : x)
         delete groups[id]
         void checkArea(id)
       }
       return
     }
     region.value    = corners
+    regionShape.value = shape
     if (!corners && scope.value === 'region') scope.value = 'scene'
   }
 
@@ -204,6 +209,7 @@ export function useAiAssistant(spaceId: string) {
 
     isSending.value = true
     error.value     = null
+    const sentRegion = scope.value === 'region' ? { corners: region.value, shape: regionShape.value } : null
     messages.value  = [...messages.value, { role: 'user', text, scope: scope.value }]
     prompt.value    = ''
     try {
@@ -217,10 +223,12 @@ export function useAiAssistant(spaceId: string) {
         },
       }) as { reply: string; proposals: AiProposal[]; usage: AiUsage }
       messages.value  = [...messages.value, { role: 'ai', text: res.reply }]
-      proposals.value = res.proposals
+      // An edit of exactly the drawn area keeps how it was drawn (screen or whole photo)
+      const sameArea = (c?: SphericalPoint[]) => !!c && !!sentRegion?.corners && JSON.stringify(c) === JSON.stringify(sentRegion.corners)
+      proposals.value = res.proposals.map(p => p.kind === 'edit_image' && sameArea(p.corners) ? { ...p, shape: sentRegion!.shape } : p)
       selected.value  = new Set(res.proposals.filter(p => p.kind !== 'edit_image').map(p => p.id))
       usage.value     = res.usage
-      for (const p of res.proposals) {
+      for (const p of proposals.value) {
         if (p.kind !== 'edit_image') continue
         photoEdits[p.id] = { status: 'idle' }
         void checkArea(p.id)   // show where the AI aimed before anything is spent
@@ -320,7 +328,7 @@ export function useAiAssistant(spaceId: string) {
     try {
       const res = await apiFetch(`/scenes/${p.sceneId}/ai/area-check`, {
         method: 'POST',
-        body: { corners: p.corners, ...(scale ? { scale } : {}) },
+        body: { corners: p.corners, ...(p.shape ? { shape: p.shape } : {}), ...(scale ? { scale } : {}) },
       }) as { corners: SphericalPoint[]; parts: number; tooLarge: boolean; previewUrl: string }
       if (scale) {
         proposals.value = proposals.value.map(x => x.id === id ? { ...x, corners: res.corners } : x)
@@ -331,6 +339,25 @@ export function useAiAssistant(spaceId: string) {
       areas[id] = { ...prev, status: 'error', error: errMessage(err, 'Could not show the area.') }
     }
     return areas[id]
+  }
+
+  /** The composer's drawn area, previewed in the normal view (free) */
+  const regionArea = ref<AreaCheck | null>(null)
+  let regionSeq = 0
+  async function checkRegion(sceneId: string) {
+    const corners = region.value
+    const seq = ++regionSeq
+    if (!corners) { regionArea.value = null; return }
+    regionArea.value = { status: 'checking' }
+    try {
+      const res = await apiFetch(`/scenes/${sceneId}/ai/area-check`, {
+        method: 'POST',
+        body: { corners, shape: regionShape.value },
+      }) as { parts: number; tooLarge: boolean; previewUrl: string }
+      if (seq === regionSeq) regionArea.value = { status: 'ready', previewUrl: res.previewUrl, parts: res.parts, tooLarge: res.tooLarge }
+    } catch (err: any) {
+      if (seq === regionSeq) regionArea.value = { status: 'error', error: errMessage(err, 'Could not show the area.') }
+    }
   }
 
   function resizeArea(id: string, factor: number) {
@@ -369,7 +396,7 @@ export function useAiAssistant(spaceId: string) {
    * confirmed it (they saw "N parts" on the card), it waits for that first.
    */
   async function previewPhotoEdit(
-    p: { id: string; sceneId: string; instruction: string; corners: SphericalPoint[]; matchSceneId?: string },
+    p: { id: string; sceneId: string; instruction: string; corners: SphericalPoint[]; shape?: AreaShape; matchSceneId?: string },
     opts: { confirmed?: boolean } = {},
   ) {
     const match = p.matchSceneId ?? matchFor(p.sceneId)
@@ -378,7 +405,7 @@ export function useAiAssistant(spaceId: string) {
       if (!groups[p.id]) {
         const res = await apiFetch(`/scenes/${p.sceneId}/ai/image-edit`, {
           method: 'POST',
-          body: { instruction: p.instruction, corners: p.corners, ...(match ? { matchSceneId: match } : {}) },
+          body: { instruction: p.instruction, corners: p.corners, ...(p.shape ? { shape: p.shape } : {}), ...(match ? { matchSceneId: match } : {}) },
         }) as { editId: string; beforeUrl: string; afterUrl: string; usage: AiUsage } | { group: { editId: string; parts: number } }
         if ('group' in res) {
           groups[p.id] = { ...res.group, done: 0 }
@@ -412,11 +439,11 @@ export function useAiAssistant(spaceId: string) {
     const match = matchFor(sceneId)
     proposals.value = [...proposals.value, {
       id, kind: 'edit_image', summary: `Photo edit: ${text}`, why: 'Your instruction',
-      sceneId, instruction: text, corners: region.value, matchSceneId: match,
+      sceneId, instruction: text, corners: region.value, shape: regionShape.value, matchSceneId: match,
     }]
     messages.value = [...messages.value, { role: 'user', text: `🖌️ ${text}`, scope: 'region' }]
     prompt.value = ''
-    await previewPhotoEdit({ id, sceneId, instruction: text, corners: region.value, matchSceneId: match })
+    await previewPhotoEdit({ id, sceneId, instruction: text, corners: region.value, shape: regionShape.value, matchSceneId: match })
   }
 
   /**
@@ -579,9 +606,9 @@ export function useAiAssistant(spaceId: string) {
 
   return {
     isOpen, scope, prompt, isSending, isApplying, error, messages, proposals, selected, usage,
-    isDrawing, region, photoEdits, quality,
+    isDrawing, region, regionShape, photoEdits, quality,
     matchSceneId, matchEdits, matchLoading, matchError, setMatchScene, startMatching,
-    areas, groups, redrawFor, checkArea, resizeArea, redrawArea,
+    areas, groups, redrawFor, checkArea, resizeArea, redrawArea, regionArea, checkRegion,
     canEditPhotos, promptsLeft, editsLeft, applicable, photoProposals,
     open, close, setScope, startDrawing, setRegion, fetchUsage,
     send, toggle, applySelected,
