@@ -27,7 +27,7 @@ const SOURCES: Array<{ key: ScreenSource; label: string }> = [
   { key: 'vimeo', label: 'Vimeo' },
 ]
 
-const screen = computed<ScreenConfig>(() => props.draft.screen ?? { source: 'image', src: '', fit: 'cover', frame: 'none', play: 'tap' })
+const screen = computed<ScreenConfig>(() => props.draft.screen ?? { source: 'image', src: '', fit: 'cover', frame: 'none', play: 'auto' })
 const source = computed(() => screen.value.source)
 
 /** What was set for each source, so switching back and forth keeps it. */
@@ -228,13 +228,13 @@ const fileName = computed(() => {
     <div v-if="playable" class="sf-field">
       <span id="sf-play" class="sf-label">Playing</span>
       <div class="sf-seg" role="radiogroup" aria-labelledby="sf-play">
-        <button type="button" role="radio" :aria-checked="screen.play !== 'auto'" :class="{ on: screen.play !== 'auto' }" @click="setScreen({ play: 'tap' })">When tapped</button>
-        <button type="button" role="radio" :aria-checked="screen.play === 'auto'" :class="{ on: screen.play === 'auto' }" @click="setScreen({ play: 'auto' })">Silent loop</button>
+        <button type="button" role="radio" :aria-checked="screen.play !== 'tap'" :class="{ on: screen.play !== 'tap' }" @click="setScreen({ play: 'auto' })">Plays silently</button>
+        <button type="button" role="radio" :aria-checked="screen.play === 'tap'" :class="{ on: screen.play === 'tap' }" @click="setScreen({ play: 'tap' })">Waits for a tap</button>
       </div>
       <p class="sf-help">
-        {{ screen.play === 'auto'
-          ? 'Plays without sound while the screen is in view; a tap plays it with sound. Visitors on slow data see the still instead.'
-          : 'Shows the still with a play button. A tap plays it with sound, on the wall or full screen on small screens.' }}
+        {{ screen.play !== 'tap'
+          ? 'Plays without sound on the wall as soon as the scene opens. A tap turns the sound on and it carries on from where it is. Visitors on slow data see the still until they tap.'
+          : 'Shows the still with a play button. A tap plays it with sound on the wall.' }}
       </p>
     </div>
 

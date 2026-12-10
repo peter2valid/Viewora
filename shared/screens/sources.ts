@@ -45,17 +45,33 @@ export function parseYouTube(input: string): ParseResult {
   return { ok: true, src: `https://www.youtube.com/watch?v=${p.id}${p.start ? `&t=${p.start}` : ''}` }
 }
 
-export function youtubeEmbed(src: string, o: { auto: boolean }): string | null {
+export interface EmbedOptions {
+  /** Starts silent (the screen plays as part of the room). */
+  auto: boolean
+  /** The player's own controls: only when the page can't drive it (an iPhone that refuses sound). */
+  controls?: boolean
+  /** Start here (seconds) instead of the link's own start. */
+  start?: number
+  /** The page's origin, so the player answers the page's commands (sound, pause). */
+  origin?: string
+}
+
+/**
+ * A player the page drives through postMessage: it always starts playing (silent
+ * when auto), loops, and shows no controls of its own, so the screen's own
+ * controls are the only ones visitors see.
+ */
+export function youtubeEmbed(src: string, o: EmbedOptions): string | null {
   const p = youtubeParts(src)
   if (!p) return null
-  const q = new URLSearchParams({ playsinline: '1', rel: '0', modestbranding: '1', enablejsapi: '0' })
-  if (p.start) q.set('start', String(p.start))
-  if (o.auto) {
-    // Silent loop, no controls: it is part of the room until tapped.
-    q.set('autoplay', '1'); q.set('mute', '1'); q.set('loop', '1'); q.set('playlist', p.id); q.set('controls', '0'); q.set('disablekb', '1')
-  } else {
-    q.set('autoplay', '1')
-  }
+  const q = new URLSearchParams({
+    playsinline: '1', rel: '0', modestbranding: '1', iv_load_policy: '3', enablejsapi: '1',
+    autoplay: '1', loop: '1', playlist: p.id, controls: o.controls ? '1' : '0', disablekb: o.controls ? '0' : '1',
+  })
+  if (o.auto) q.set('mute', '1')
+  const start = o.start ?? p.start
+  if (start) q.set('start', String(Math.floor(start)))
+  if (o.origin) q.set('origin', o.origin)
   return `https://www.youtube-nocookie.com/embed/${p.id}?${q}`
 }
 
@@ -86,14 +102,15 @@ export function parseVimeo(input: string): ParseResult {
   return { ok: true, src: `https://player.vimeo.com/video/${p.id}${p.hash ? `?h=${p.hash}` : ''}` }
 }
 
-export function vimeoEmbed(src: string, o: { auto: boolean }): string | null {
+export function vimeoEmbed(src: string, o: EmbedOptions): string | null {
   const p = vimeoParts(src)
   if (!p) return null
-  const q = new URLSearchParams({ playsinline: '1', dnt: '1', title: '0', byline: '0', portrait: '0' })
+  const q = new URLSearchParams({ playsinline: '1', dnt: '1', title: '0', byline: '0', portrait: '0', autoplay: '1', loop: '1', autopause: '0', api: '1' })
   if (p.hash) q.set('h', p.hash)
-  if (o.auto) { q.set('background', '1'); q.set('muted', '1'); q.set('loop', '1'); q.set('autoplay', '1') }
-  else q.set('autoplay', '1')
-  return `https://player.vimeo.com/video/${p.id}?${q}`
+  if (o.auto) q.set('muted', '1')
+  if (!o.controls) q.set('controls', '0')
+  const t = o.start ? `#t=${Math.floor(o.start)}s` : ''
+  return `https://player.vimeo.com/video/${p.id}?${q}${t}`
 }
 
 /** Vimeo's public oEmbed (no key) gives the poster picture. */
@@ -218,7 +235,8 @@ export function cleanScreen(raw: any): ScreenConfig | null {
     src,
     fit: raw.fit === 'contain' ? 'contain' : 'cover',
     frame: raw.frame === 'bezel' || raw.frame === 'mat' ? raw.frame : 'none',
-    play: raw.play === 'auto' ? 'auto' : 'tap',
+    // Videos play silently in the room unless the owner chose to wait for a tap.
+    play: raw.play === 'tap' ? 'tap' : 'auto',
   }
 }
 

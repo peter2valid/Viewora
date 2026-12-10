@@ -3,8 +3,10 @@
 export const SCREEN_TEXT = {
   /** The play button on a video's still (screen readers get the title too). */
   play: (title: string) => `Play ${title}`,
-  /** A silent looping video: tap to hear it. */
-  sound: (title: string) => `${title}: play with sound`,
+  /** A video playing silently on the wall: tap to hear it. */
+  sound: (title: string) => `${title}: turn the sound on`,
+  /** The hint on a silent video. */
+  tapForSound: 'Tap for sound',
   /** A live map, before it takes touches. */
   useMap: (title: string) => `${title}: tap to move the map`,
   useMapBadge: 'Tap to use the map',
@@ -12,10 +14,16 @@ export const SCREEN_TEXT = {
   loadMap: 'Tap to load the map',
   /** A picture: opens full size. */
   seePicture: (title: string) => `${title}: see it full size`,
-  /** Buttons above a screen that is in use. */
+  /** A video in use: a tap on it pauses or plays. */
+  playing: (title: string) => `${title}: tap to pause or play`,
+  /** Controls inside a screen in use. */
+  pause: 'Pause',
+  resume: 'Play',
+  soundOn: 'Turn the sound on',
+  soundOff: 'Turn the sound off',
   fullScreen: 'Full screen',
-  done: 'Done',
-  doneAria: (title: string) => `Stop using ${title}`,
+  exitFullScreen: 'Leave full screen',
+  close: (title: string) => `Close ${title}`,
   /** Shown on the screen when its video or map fails to load. */
   failed: "This couldn't load. Check your connection and tap to try again.",
   /** Editor: what a click on a screen does. */

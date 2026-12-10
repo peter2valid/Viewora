@@ -1,10 +1,15 @@
 // Screens in the room: a picture, a video or a live map fitted to 4 corners
 // traced on the panorama, redrawn with the camera every frame (geometry.ts).
 //
-// Visitors look around over a screen as over the rest of the room: a drag on
-// it turns the view. A tap uses it: a video plays with sound, a map takes
-// touches, a picture opens full size. A tap anywhere else (or Done, or Esc)
-// puts it back. Screens too small to use where they are open full screen.
+// A video plays silently on the wall as soon as its scene opens. A tap turns
+// the sound on and it carries on from where it is: the same player keeps
+// running, the page only tells it to unmute. Its controls (pause, sound, full
+// screen, close) sit inside the screen, sized for a finger wherever the
+// screen is. A map takes touches after a tap. Full screen grows the same
+// element over the tour, so nothing reloads and nothing restarts.
+//
+// Visitors look around over an idle screen as over the rest of the room: a
+// drag on it turns the view. A tap elsewhere, Close or Esc puts it back.
 //
 // Slow data: nothing loads until its screen comes into view; videos show
 // their still until tapped and maps wait for a tap ("lite").
@@ -14,7 +19,6 @@ import type { ScreenConfig, ScreenSource, SphericalPoint } from '../../domain/ho
 import { elementSize, onScreen, pixelSurface, place, surfaceAspect, unitSurface, type Mat3, type Placement, type Vec3 } from './geometry'
 import { vimeoEmbed, vimeoOembed, youtubeEmbed, youtubeThumbs } from './sources'
 import { SCREEN_TEXT } from './strings'
-import { openMediaLightbox } from '../utils/viewerAdapters/mediaLightbox'
 
 export interface ScreenItem {
   id: string
@@ -49,6 +53,23 @@ export interface ScreensController {
   destroy(): void
 }
 
+/** A video the page drives: an uploaded file, or a YouTube / Vimeo player in a frame. */
+interface Player {
+  frame: HTMLIFrameElement | null
+  /** The frame has answered at least once (its state below is real). */
+  known: boolean
+  paused: boolean
+  muted: boolean
+  time: number
+  play(): void
+  pause(): void
+  setMuted(m: boolean): void
+  /** A message from its frame. */
+  receive(data: any): void
+}
+
+type State = 'idle' | 'active' | 'full'
+
 type Entry = {
   item: ScreenItem
   sig: string
@@ -58,20 +79,36 @@ type Entry = {
   el: HTMLElement
   media: HTMLElement
   shield: HTMLButtonElement
+  controls: HTMLElement
+  btn: Record<'toggle' | 'sound' | 'full' | 'close', HTMLButtonElement>
+  player: Player | null
+  state: State
+  /** The player's own controls took over (a phone refused sound from the page). */
+  native: boolean
   mounted: boolean
   /** Its picture or video failed: shown as such until tapped (no retry every frame). */
   broken: boolean
   visible: boolean
   transform: string
+  ui: number
   place: Placement | null
+  uiTimer: ReturnType<typeof setTimeout> | null
 }
 
 const TAP_SLOP_PX = 8
-const SMALL_W = 260, SMALL_H = 150
-const PLAY_SVG = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5.5v13l10.5-6.5z" fill="currentColor"/></svg>'
-const MUTED_SVG = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9.5h3.5L12 5.5v13l-4.5-4H4z" fill="currentColor"/><path d="M16 9.5l5 5M21 9.5l-5 5" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>'
-const EXPAND_SVG = '<svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>'
-const CHECK_SVG = '<svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></svg>'
+// Smaller than this on the page, a screen opens full screen: its controls wouldn't fit.
+const SMALL_W = 200, SMALL_H = 112
+const UI_HIDE_MS = 2800
+const SVG = (d: string) => `<svg viewBox="0 0 24 24" aria-hidden="true">${d}</svg>`
+const ICON = {
+  play: SVG('<path d="M8 5.5v13l10.5-6.5z" fill="currentColor"/>'),
+  pause: SVG('<path d="M7.5 5h3v14h-3zM13.5 5h3v14h-3z" fill="currentColor"/>'),
+  muted: SVG('<path d="M4 9.5h3.5L12 5.5v13l-4.5-4H4z" fill="currentColor"/><path d="M16 9.5l5 5M21 9.5l-5 5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>'),
+  sound: SVG('<path d="M4 9.5h3.5L12 5.5v13l-4.5-4H4z" fill="currentColor"/><path d="M15.5 9a4 4 0 0 1 0 6M18 6.5a7.5 7.5 0 0 1 0 11" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>'),
+  expand: SVG('<path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>'),
+  shrink: SVG('<path d="M9 4v5H4M15 4v5h5M9 20v-5H4M15 20v-5h5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>'),
+  close: SVG('<path d="M6.5 6.5l11 11M17.5 6.5l-11 11" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/>'),
+}
 
 const vimeoThumbCache = new Map<string, Promise<string | null>>()
 
@@ -79,6 +116,88 @@ function saveData(): boolean {
   const c = (navigator as any)?.connection
   return !!c && (c.saveData === true || /(^|-)2g$/.test(String(c.effectiveType ?? '')))
 }
+
+function parseMessage(data: any): any {
+  if (typeof data === 'string') { try { return JSON.parse(data) } catch { return null } }
+  return data && typeof data === 'object' ? data : null
+}
+
+// ── Players ─────────────────────────────────────────────────────────────
+
+function filePlayer(v: HTMLVideoElement): Player {
+  return {
+    frame: null,
+    known: true,
+    get paused() { return v.paused },
+    get muted() { return v.muted },
+    get time() { return v.currentTime },
+    play() { void v.play?.().catch(() => {}) },
+    pause() { v.pause() },
+    setMuted(m) { v.muted = m; if (!m) v.volume = 1 },
+    receive() {},
+  } as Player
+}
+
+function youtubePlayer(f: HTMLIFrameElement, muted: boolean, onChange: () => void): Player {
+  const p: Player = {
+    frame: f, known: false, paused: false, muted, time: 0,
+    play() { send('playVideo'); p.paused = false },
+    pause() { send('pauseVideo'); p.paused = true },
+    setMuted(m) {
+      if (m) send('mute')
+      else { send('unMute'); send('setVolume', [100]) }
+      p.muted = m
+    },
+    receive(raw) {
+      const d = parseMessage(raw)
+      const info = d?.info
+      if (!info || typeof info !== 'object') return
+      p.known = true
+      // 1 playing, 3 buffering: both count as playing. -1/5 (not started) don't change it.
+      if (typeof info.playerState === 'number' && info.playerState !== -1 && info.playerState !== 5) p.paused = !(info.playerState === 1 || info.playerState === 3)
+      if (typeof info.muted === 'boolean') p.muted = info.muted
+      if (typeof info.currentTime === 'number') p.time = info.currentTime
+      onChange()
+    },
+  }
+  const send = (func: string, args: unknown[] = []) => f.contentWindow?.postMessage(JSON.stringify({ event: 'command', func, args }), '*')
+  // The player only reports its state to a page that says it is listening.
+  let tries = 0
+  const listen = () => {
+    if (p.known || tries++ > 20 || !f.isConnected) return
+    f.contentWindow?.postMessage(JSON.stringify({ event: 'listening', id: 1, channel: 'widget' }), '*')
+    setTimeout(listen, 300)
+  }
+  f.addEventListener('load', listen)
+  return p
+}
+
+function vimeoPlayer(f: HTMLIFrameElement, muted: boolean, onChange: () => void): Player {
+  const send = (method: string, value?: unknown) => f.contentWindow?.postMessage(JSON.stringify(value === undefined ? { method } : { method, value }), 'https://player.vimeo.com')
+  const p: Player = {
+    frame: f, known: false, paused: false, muted, time: 0,
+    play() { send('play'); p.paused = false },
+    pause() { send('pause'); p.paused = true },
+    setMuted(m) { send('setMuted', m); send('setVolume', m ? 0 : 1); p.muted = m },
+    receive(raw) {
+      const d = parseMessage(raw)
+      if (!d?.event) return
+      if (d.event === 'ready') {
+        for (const ev of ['play', 'pause', 'volumechange', 'timeupdate']) send('addEventListener', ev)
+        return
+      }
+      p.known = true
+      if (d.event === 'play') p.paused = false
+      else if (d.event === 'pause') p.paused = true
+      else if (d.event === 'volumechange' && typeof d.data?.volume === 'number') p.muted = d.data.volume === 0
+      else if (d.event === 'timeupdate' && typeof d.data?.seconds === 'number') { p.time = d.data.seconds; return }
+      onChange()
+    },
+  }
+  return p
+}
+
+// ── The controller ──────────────────────────────────────────────────────
 
 export function attachScreens(viewer: any, opts: ScreensOptions = {}): ScreensController {
   const container: HTMLElement | null = viewer?.container ?? null
@@ -88,22 +207,6 @@ export function attachScreens(viewer: any, opts: ScreensOptions = {}): ScreensCo
   if (canvas) canvas.insertAdjacentElement('afterend', layer)
   else container?.prepend(layer)
 
-  // Full screen / Done, above the screen in use. Its own class keeps the
-  // viewer from turning when they are pressed.
-  const bar = document.createElement('div')
-  bar.className = 'vo-screens__bar psv--capture-event'
-  bar.hidden = true
-  const fullBtn = document.createElement('button')
-  fullBtn.type = 'button'
-  fullBtn.className = 'vo-screens__btn'
-  fullBtn.innerHTML = `${EXPAND_SVG}<span>${SCREEN_TEXT.fullScreen}</span>`
-  const doneBtn = document.createElement('button')
-  doneBtn.type = 'button'
-  doneBtn.className = 'vo-screens__btn vo-screens__btn--done'
-  doneBtn.innerHTML = `${CHECK_SVG}<span>${SCREEN_TEXT.done}</span>`
-  bar.append(fullBtn, doneBtn)
-  container?.append(bar)
-
   const entries = new Map<string, Entry>()
   const camMatrix = new Matrix4()
   let activeId: string | null = null
@@ -111,9 +214,13 @@ export function attachScreens(viewer: any, opts: ScreensOptions = {}): ScreensCo
   let claimedAt = -Infinity
   let down: { x: number; y: number; id: string } | null = null
   let destroyed = false
+  const origin = typeof location !== 'undefined' ? location.origin : undefined
 
   const isLite = () => saveData() || !!opts.lite?.()
   const editing = () => !!opts.editing?.()
+  const nameOf = (item: ScreenItem) => item.title || SCREEN_TEXT.untitled
+  const playable = (s?: ScreenSource) => s === 'youtube' || s === 'vimeo' || s === 'video'
+  const autoPlays = (e: Entry) => playable(e.item.config?.source) && e.item.config?.play !== 'tap' && !isLite()
 
   // ── Building ───────────────────────────────────────────────
 
@@ -129,8 +236,9 @@ export function attachScreens(viewer: any, opts: ScreensOptions = {}): ScreensCo
     const r = Math.hypot(...dirs[0]!)
     const G = pixelSurface(unit, w, h, r)
 
+    const source = item.config?.source
     const el = document.createElement('div')
-    el.className = `vo-screen vo-screen--${item.config?.source ?? 'empty'} vo-screen--frame-${item.config?.frame ?? 'none'}`
+    el.className = `vo-screen vo-screen--${source ?? 'empty'} vo-screen--frame-${item.config?.frame ?? 'none'}`
     el.style.width = `${w}px`
     el.style.height = `${h}px`
     el.style.display = 'none'
@@ -140,36 +248,97 @@ export function attachScreens(viewer: any, opts: ScreensOptions = {}): ScreensCo
     const shield = document.createElement('button')
     shield.type = 'button'
     shield.className = 'vo-screen__shield'
-    shield.setAttribute('aria-label', label(item))
-    el.append(media, shield)
+
+    // Controls inside the screen. Their class keeps the viewer from turning when pressed.
+    const controls = document.createElement('div')
+    controls.className = 'vo-screen__controls psv--capture-event'
+    const mk = (act: string) => {
+      const b = document.createElement('button')
+      b.type = 'button'
+      b.className = `vo-screen__btn vo-screen__btn--${act}`
+      b.dataset.act = act
+      controls.append(b)
+      return b
+    }
+    const btn = { toggle: mk('toggle'), sound: mk('sound'), full: mk('full'), close: mk('close') }
+    if (!playable(source)) { btn.toggle.hidden = true; btn.sound.hidden = true }
+    btn.close.innerHTML = ICON.close
+    btn.close.setAttribute('aria-label', SCREEN_TEXT.close(nameOf(item)))
+    btn.close.title = 'Close'
+
+    el.append(media, shield, controls)
     layer.append(el)
 
-    const entry: Entry = { item, sig: signature(item), G, w, h, el, media, shield, mounted: false, broken: false, visible: false, transform: '', place: null }
-    shield.addEventListener('pointerdown', (e) => { down = { x: e.clientX, y: e.clientY, id: item.id } })
-    shield.addEventListener('pointerup', (e) => {
-      if (down?.id === item.id && Math.hypot(e.clientX - down.x, e.clientY - down.y) <= TAP_SLOP_PX) claimedAt = performance.now()
-    })
-    shield.addEventListener('click', (e) => {
-      // A drag that turned the view ends in a click too: only a tap (or a key) counts.
-      const keyboard = e.detail === 0
-      const tap = keyboard || (down?.id === item.id && Math.hypot(e.clientX - down.x, e.clientY - down.y) <= TAP_SLOP_PX)
-      down = null
-      if (!tap || opts.blocked?.()) return
-      e.stopPropagation()
+    const entry: Entry = {
+      item, sig: signature(item), G, w, h, el, media, shield, controls, btn, player: null, state: 'idle', native: false,
+      mounted: false, broken: false, visible: false, transform: '', ui: 1, place: null, uiTimer: null,
+    }
+
+    // A tap is a press and lift without moving: a drag over the screen turns the
+    // view instead. Taken on the lift, because the tour cancels the browser's
+    // own click after a touch; the click is left to keyboards (Enter, Space).
+    const onTap = () => {
+      if (opts.blocked?.()) return
       claimedAt = performance.now()
       if (editing()) { opts.onEdit?.(item.id); return }
-      use(entry)
+      tapped(entry)
+    }
+    shield.addEventListener('pointerdown', (ev) => {
+      if (ev.pointerType === 'mouse' && ev.button !== 0) return
+      down = { x: ev.clientX, y: ev.clientY, id: item.id }
+    })
+    shield.addEventListener('pointercancel', () => { down = null })
+    shield.addEventListener('pointerup', (ev) => {
+      const tap = down?.id === item.id && Math.hypot(ev.clientX - down.x, ev.clientY - down.y) <= TAP_SLOP_PX
+      down = null
+      if (tap) onTap()
+    })
+    shield.addEventListener('click', (ev) => {
+      ev.stopPropagation()
+      if (ev.detail === 0) onTap() // keyboard
+    })
+    el.addEventListener('pointermove', (ev) => { if (entry.state !== 'idle' && ev.pointerType === 'mouse') showUi(entry) })
+
+    const press = (b: HTMLButtonElement) => {
+      claimedAt = performance.now()
+      const p = entry.player
+      switch (b.dataset.act) {
+        case 'toggle': if (p) { p.paused ? p.play() : p.pause() } break
+        case 'sound': if (p) { p.setMuted(!p.muted); if (!p.muted) { p.play(); checkSound(entry) } } break
+        case 'full': entry.state === 'full' ? exitFull(entry) : enterFull(entry); break
+        case 'close': deactivate(); return
+      }
+      syncControls(entry)
+      showUi(entry)
+    }
+    // Buttons answer the lift of a finger too (the tour cancels clicks after a touch);
+    // lastTouch keeps the click that may still follow from pressing twice.
+    let lastTouch = 0
+    const buttonOf = (t: EventTarget | null) => (t as HTMLElement | null)?.closest?.<HTMLButtonElement>('.vo-screen__btn') ?? null
+    controls.addEventListener('pointerdown', (ev) => { ev.stopPropagation(); claimedAt = performance.now() })
+    controls.addEventListener('pointerup', (ev) => {
+      ev.stopPropagation()
+      if (ev.pointerType === 'mouse') return
+      const b = buttonOf(ev.target)
+      if (b) { lastTouch = performance.now(); press(b) }
+    })
+    controls.addEventListener('click', (ev) => {
+      ev.stopPropagation()
+      const b = buttonOf(ev.target)
+      if (b && performance.now() - lastTouch > 600) press(b)
     })
     return entry
   }
 
-  function label(item: ScreenItem): string {
-    const t = item.title || SCREEN_TEXT.untitled
-    if (editing() || !item.config) return SCREEN_TEXT.editAria(t)
-    switch (item.config.source) {
+  function label(e: Entry): string {
+    const t = nameOf(e.item)
+    const config = e.item.config
+    if (editing() || !config) return SCREEN_TEXT.editAria(t)
+    if (e.state !== 'idle') return SCREEN_TEXT.playing(t)
+    switch (config.source) {
       case 'image': return SCREEN_TEXT.seePicture(t)
       case 'maps': return SCREEN_TEXT.useMap(t)
-      default: return item.config.play === 'auto' && !isLite() ? SCREEN_TEXT.sound(t) : SCREEN_TEXT.play(t)
+      default: return autoPlays(e) ? SCREEN_TEXT.sound(t) : SCREEN_TEXT.play(t)
     }
   }
 
@@ -179,15 +348,15 @@ export function attachScreens(viewer: any, opts: ScreensOptions = {}): ScreensCo
     const f = document.createElement('iframe')
     f.src = src
     f.title = title
+    // autoplay is handed to the player so a tap on the page may turn its sound on.
     f.allow = 'autoplay; encrypted-media; picture-in-picture; fullscreen'
     f.allowFullscreen = true
-    f.loading = 'lazy'
     f.referrerPolicy = map ? 'no-referrer-when-downgrade' : 'strict-origin-when-cross-origin'
     f.tabIndex = -1
     return f
   }
 
-  function badge(html: string, kind: 'play' | 'corner' | 'pill'): HTMLElement {
+  function badge(html: string, kind: 'play' | 'hint' | 'pill'): HTMLElement {
     const b = document.createElement('span')
     b.className = `vo-screen__badge vo-screen__badge--${kind}`
     b.innerHTML = html
@@ -195,6 +364,7 @@ export function attachScreens(viewer: any, opts: ScreensOptions = {}): ScreensCo
   }
 
   function failed(e: Entry) {
+    e.player = null
     e.media.replaceChildren()
     const p = document.createElement('p')
     p.className = 'vo-screen__failed'
@@ -202,6 +372,7 @@ export function attachScreens(viewer: any, opts: ScreensOptions = {}): ScreensCo
     e.media.append(p)
     e.shield.replaceChildren()
     e.broken = true // a tap tries again
+    if (e.state !== 'idle') setState(e, 'idle')
   }
 
   function stillImage(e: Entry, urls: string[]) {
@@ -220,10 +391,46 @@ export function attachScreens(viewer: any, opts: ScreensOptions = {}): ScreensCo
     e.media.append(img)
   }
 
+  /** Puts a running player on the screen (silent when `muted`). */
+  function mountPlayer(e: Entry, muted: boolean, o: { controls?: boolean; start?: number } = {}) {
+    const config = e.item.config!
+    const title = nameOf(e.item)
+    e.media.replaceChildren()
+    const onChange = () => syncControls(e)
+    if (config.source === 'video') {
+      const v = document.createElement('video')
+      v.className = 'vo-screen__fill'
+      v.muted = muted
+      v.playsInline = true
+      v.setAttribute('playsinline', '')
+      v.loop = true
+      v.autoplay = true
+      v.preload = 'auto'
+      v.src = config.src
+      if (o.start) v.currentTime = o.start
+      v.onerror = () => failed(e)
+      for (const ev of ['play', 'pause', 'volumechange']) v.addEventListener(ev, onChange)
+      e.media.append(v)
+      e.player = filePlayer(v)
+      e.player.play()
+      return
+    }
+    const opt = { auto: muted, controls: o.controls, start: o.start, origin }
+    const src = config.source === 'youtube' ? youtubeEmbed(config.src, opt) : vimeoEmbed(config.src, opt)
+    if (!src) { failed(e); return }
+    const f = iframe(src, title)
+    e.media.append(f)
+    e.player = config.source === 'youtube' ? youtubePlayer(f, muted, onChange) : vimeoPlayer(f, muted, onChange)
+  }
+
   function mountIdle(e: Entry) {
-    const { config, title } = e.item
+    const { config } = e.item
+    e.player = null
+    e.native = false
+    e.media.replaceChildren()
+    e.shield.replaceChildren()
+    e.el.classList.remove('vo-screen--native')
     if (!config) {
-      e.media.replaceChildren()
       const p = document.createElement('p')
       p.className = 'vo-screen__empty'
       p.textContent = SCREEN_TEXT.empty
@@ -232,10 +439,6 @@ export function attachScreens(viewer: any, opts: ScreensOptions = {}): ScreensCo
       return
     }
     const lite = isLite()
-    const auto = config.play === 'auto' && !lite
-    e.media.replaceChildren()
-    e.shield.replaceChildren()
-    e.el.classList.remove('vo-screen--active')
     e.media.style.setProperty('--vo-fit', config.fit === 'contain' ? 'contain' : 'cover')
     switch (config.source) {
       case 'image': {
@@ -249,43 +452,38 @@ export function attachScreens(viewer: any, opts: ScreensOptions = {}): ScreensCo
         e.media.append(img)
         break
       }
-      case 'youtube': {
-        if (auto) e.media.append(iframe(youtubeEmbed(config.src, { auto: true })!, title))
-        else stillImage(e, youtubeThumbs(config.src))
-        e.shield.append(auto ? badge(MUTED_SVG, 'corner') : badge(PLAY_SVG, 'play'))
-        break
-      }
-      case 'vimeo': {
-        if (auto) e.media.append(iframe(vimeoEmbed(config.src, { auto: true })!, title))
-        else {
-          const url = vimeoOembed(config.src)
-          if (url) {
-            let p = vimeoThumbCache.get(url)
-            if (!p) {
-              p = fetch(url).then(r => (r.ok ? r.json() : null)).then(j => (typeof j?.thumbnail_url === 'string' ? j.thumbnail_url : null)).catch(() => null)
-              vimeoThumbCache.set(url, p)
-            }
-            void p.then(src => { if (src && e.mounted && !e.el.classList.contains('vo-screen--active')) stillImage(e, [src]) })
-          }
-        }
-        e.shield.append(auto ? badge(MUTED_SVG, 'corner') : badge(PLAY_SVG, 'play'))
-        break
-      }
+      case 'youtube':
+      case 'vimeo':
       case 'video': {
-        const v = document.createElement('video')
-        v.className = 'vo-screen__fill'
-        v.muted = true
-        v.playsInline = true
-        v.setAttribute('playsinline', '')
-        v.loop = true
-        v.preload = auto ? 'auto' : 'metadata'
-        // #t: Safari shows the first frame instead of black until played.
-        v.src = auto ? config.src : `${config.src}#t=0.1`
-        v.autoplay = auto
-        v.onerror = () => failed(e)
-        e.media.append(v)
-        if (auto) void v.play?.().catch(() => {})
-        e.shield.append(auto ? badge(MUTED_SVG, 'corner') : badge(PLAY_SVG, 'play'))
+        if (autoPlays(e)) {
+          mountPlayer(e, true)
+          e.shield.append(badge(`${ICON.muted}<span>${SCREEN_TEXT.tapForSound}</span>`, 'hint'))
+        } else {
+          if (config.source === 'youtube') stillImage(e, youtubeThumbs(config.src))
+          else if (config.source === 'video') {
+            const v = document.createElement('video')
+            v.className = 'vo-screen__fill'
+            v.muted = true
+            v.preload = 'metadata'
+            v.playsInline = true
+            v.setAttribute('playsinline', '')
+            // #t: Safari shows the first frame instead of black until played.
+            v.src = `${config.src}#t=0.1`
+            v.onerror = () => failed(e)
+            e.media.append(v)
+          } else {
+            const url = vimeoOembed(config.src)
+            if (url) {
+              let p = vimeoThumbCache.get(url)
+              if (!p) {
+                p = fetch(url).then(r => (r.ok ? r.json() : null)).then(j => (typeof j?.thumbnail_url === 'string' ? j.thumbnail_url : null)).catch(() => null)
+                vimeoThumbCache.set(url, p)
+              }
+              void p.then(src => { if (src && e.mounted && !e.player && e.state === 'idle') stillImage(e, [src]) })
+            }
+          }
+          e.shield.append(badge(ICON.play, 'play'))
+        }
         break
       }
       case 'maps': {
@@ -295,21 +493,15 @@ export function attachScreens(viewer: any, opts: ScreensOptions = {}): ScreensCo
           e.media.append(ph)
           e.shield.append(badge(SCREEN_TEXT.loadMap, 'pill'))
         } else {
-          e.media.append(iframe(config.src, title, true))
+          e.media.append(iframe(config.src, nameOf(e.item), true))
           e.shield.append(badge(SCREEN_TEXT.useMapBadge, 'pill'))
         }
         break
       }
     }
-    e.shield.setAttribute('aria-label', label(e.item))
+    e.shield.setAttribute('aria-label', label(e))
     e.mounted = true
     e.broken = false
-  }
-
-  function unmount(e: Entry) {
-    e.media.replaceChildren()
-    e.shield.replaceChildren()
-    e.mounted = false
   }
 
   // ── Using a screen ─────────────────────────────────────────
@@ -320,97 +512,209 @@ export function attachScreens(viewer: any, opts: ScreensOptions = {}): ScreensCo
     return p.box.right - p.box.left < SMALL_W || p.box.bottom - p.box.top < SMALL_H
   }
 
-  function use(e: Entry) {
-    if (!e.item.config) return
+  function tapped(e: Entry) {
+    const config = e.item.config
+    if (!config) return
     if (e.broken || !e.mounted) { e.broken = false; mountIdle(e); return }
-    if (e.item.config.source === 'image' || tooSmall(e)) { openFull(e); return }
+    if (e.state !== 'idle') {
+      // A video in use: the first tap shows the controls, the next pauses or plays.
+      if (e.player && !e.native) {
+        if (e.el.classList.contains('vo-screen--ui')) { e.player.paused ? e.player.play() : e.player.pause(); syncControls(e) }
+        showUi(e)
+      }
+      return
+    }
     activate(e)
+    if (config.source === 'image' || tooSmall(e)) enterFull(e)
+    else opts.onUse?.({ id: e.item.id, source: config.source, how: 'inline' })
   }
 
   function activate(e: Entry) {
     if (activeId && activeId !== e.item.id) deactivate()
-    const { title } = e.item
     const config = e.item.config!
-    e.media.replaceChildren()
-    switch (config.source) {
-      case 'youtube': e.media.append(iframe(youtubeEmbed(config.src, { auto: false })!, title)); break
-      case 'vimeo': e.media.append(iframe(vimeoEmbed(config.src, { auto: false })!, title)); break
-      case 'maps': e.media.append(iframe(config.src, title, true)); break
-      case 'video': {
-        const v = document.createElement('video')
-        v.className = 'vo-screen__fill'
-        v.src = config.src
-        v.controls = true
-        v.playsInline = true
-        v.setAttribute('playsinline', '')
-        v.onerror = () => failed(e)
-        e.media.append(v)
-        void v.play?.().catch(() => {})
-        break
+    if (playable(config.source)) {
+      if (e.player) {
+        // Already playing silently: same player, sound on, carries on from here.
+        e.player.setMuted(false)
+        e.player.play()
+      } else {
+        mountPlayer(e, false)
       }
+      e.shield.replaceChildren()
+      checkSound(e)
+    } else if (config.source === 'maps' && !e.media.querySelector('iframe')) {
+      e.media.replaceChildren(iframe(config.src, nameOf(e.item), true))
     }
-    e.el.classList.add('vo-screen--active')
+    if (config.source === 'maps') e.shield.replaceChildren()
     activeId = e.item.id
-    bar.hidden = false
-    fullBtn.setAttribute('aria-label', `${SCREEN_TEXT.fullScreen}: ${title || SCREEN_TEXT.untitled}`)
-    doneBtn.setAttribute('aria-label', SCREEN_TEXT.doneAria(title || SCREEN_TEXT.untitled))
-    positionBar()
-    doneBtn.focus({ preventScroll: true })
+    setState(e, 'active')
     document.addEventListener('keydown', onKey, true)
-    opts.onUse?.({ id: e.item.id, source: config.source, how: 'inline' })
+    ;(playable(config.source) ? e.btn.sound : e.btn.close).focus({ preventScroll: true })
   }
+
+  /**
+   * Some phones (iPhone Safari) won't let a page turn on a framed player's
+   * sound. If it is still silent or stopped a moment after the tap, the
+   * player's own controls take over from where it got to: one more tap on
+   * its play button.
+   */
+  function checkSound(e: Entry) {
+    const p = e.player
+    if (!p?.frame) return
+    setTimeout(() => {
+      if (e.player !== p || e.state === 'idle' || !p.known) return
+      if (!p.muted && !p.paused) return
+      e.native = true
+      mountPlayer(e, false, { controls: true, start: p.time })
+      e.el.classList.add('vo-screen--native')
+      syncControls(e)
+    }, 1500)
+  }
+
+  function setState(e: Entry, s: State) {
+    e.state = s
+    e.el.classList.toggle('vo-screen--active', s !== 'idle')
+    e.el.classList.toggle('vo-screen--full', s === 'full')
+    // Full screen: a drag on it must not turn the tour hidden behind it.
+    e.el.classList.toggle('psv--capture-event', s === 'full')
+    layer.classList.toggle('vo-screens--full', s === 'full')
+    e.shield.setAttribute('aria-label', label(e))
+    syncControls(e)
+    if (s === 'idle') { e.el.classList.remove('vo-screen--ui'); if (e.uiTimer) clearTimeout(e.uiTimer) }
+    else showUi(e)
+  }
+
+  function syncControls(e: Entry) {
+    const p = e.player
+    const { toggle, sound, full } = e.btn
+    if (p) {
+      toggle.innerHTML = p.paused ? ICON.play : ICON.pause
+      toggle.setAttribute('aria-label', p.paused ? SCREEN_TEXT.resume : SCREEN_TEXT.pause)
+      toggle.title = p.paused ? SCREEN_TEXT.resume : SCREEN_TEXT.pause
+      sound.innerHTML = p.muted ? ICON.muted : ICON.sound
+      sound.setAttribute('aria-label', p.muted ? SCREEN_TEXT.soundOn : SCREEN_TEXT.soundOff)
+      sound.title = p.muted ? SCREEN_TEXT.soundOn : SCREEN_TEXT.soundOff
+      e.el.classList.toggle('vo-screen--paused', p.paused)
+    }
+    const isFull = e.state === 'full'
+    full.innerHTML = isFull ? ICON.shrink : ICON.expand
+    full.setAttribute('aria-label', isFull ? SCREEN_TEXT.exitFullScreen : SCREEN_TEXT.fullScreen)
+    full.title = isFull ? SCREEN_TEXT.exitFullScreen : SCREEN_TEXT.fullScreen
+    // A picture is only ever used full screen: Close is the way out.
+    full.hidden = e.item.config?.source === 'image'
+  }
+
+  /** Controls show while a video is in use, then fade until the next tap or move. */
+  function showUi(e: Entry) {
+    e.el.classList.add('vo-screen--ui')
+    if (e.uiTimer) clearTimeout(e.uiTimer)
+    e.uiTimer = setTimeout(() => {
+      // Paused videos, maps and pictures keep their controls.
+      if (e.state !== 'idle' && e.player && !e.player.paused && !e.native && !e.controls.contains(document.activeElement)) e.el.classList.remove('vo-screen--ui')
+    }, UI_HIDE_MS)
+  }
+
+  function enterFull(e: Entry) {
+    if (e.state === 'idle') return
+    setState(e, 'full')
+    opts.onUse?.({ id: e.item.id, source: e.item.config!.source, how: 'full' })
+    // The real full screen where the browser allows it; otherwise it fills the tour.
+    const req = (e.el as any).requestFullscreen ?? (e.el as any).webkitRequestFullscreen
+    if (req && !document.fullscreenElement) {
+      try { void Promise.resolve(req.call(e.el)).catch(() => {}) } catch { /* fills the tour instead */ }
+    }
+  }
+
+  function exitFull(e: Entry) {
+    if (document.fullscreenElement === e.el) void document.exitFullscreen?.().catch(() => {})
+    // A picture has no place on the wall to go back to in use.
+    if (e.item.config?.source === 'image') { deactivate(); return }
+    setState(e, 'active')
+    e.el.style.transform = e.transform
+  }
+
+  const onFullscreenChange = () => {
+    const e = activeId ? entries.get(activeId) : null
+    if (e?.state === 'full' && document.fullscreenElement !== e.el && !document.fullscreenElement) exitFull(e)
+  }
+  document.addEventListener('fullscreenchange', onFullscreenChange)
 
   function deactivate() {
     const e = activeId ? entries.get(activeId) : null
     activeId = null
-    bar.hidden = true
     document.removeEventListener('keydown', onKey, true)
-    if (e) mountIdle(e) // stops the sound: the idle state is silent
-  }
-
-  function openFull(e: Entry) {
-    if (activeId) deactivate()
-    const { title } = e.item
-    const config = e.item.config!
-    const name = title || SCREEN_TEXT.untitled
-    if (config.source === 'image') openMediaLightbox({ image: config.src }, name)
-    else if (config.source === 'youtube') openMediaLightbox({ youtube: config.src }, name)
-    else if (config.source === 'vimeo') openMediaLightbox({ iframe: vimeoEmbed(config.src, { auto: false })! }, name)
-    else if (config.source === 'video') openMediaLightbox({ video: config.src }, name)
-    else openMediaLightbox({ iframe: config.src, map: true }, name)
-    opts.onUse?.({ id: e.item.id, source: config.source, how: 'full' })
+    if (!e) return
+    if (document.fullscreenElement === e.el) void document.exitFullscreen?.().catch(() => {})
+    const source = e.item.config?.source
+    const silent = playable(source) && autoPlays(e) && !!e.player && !e.native
+    if (silent) e.player!.setMuted(true)
+    setState(e, 'idle')
+    e.el.style.transform = e.transform
+    if (silent && e.player) {
+      // Back to playing silently on the wall, from where it is.
+      e.player.play()
+      e.shield.replaceChildren(badge(`${ICON.muted}<span>${SCREEN_TEXT.tapForSound}</span>`, 'hint'))
+      e.shield.setAttribute('aria-label', label(e))
+    } else if (source === 'maps') {
+      // The map stays where the visitor left it; it just stops taking touches.
+      e.shield.replaceChildren(badge(SCREEN_TEXT.useMapBadge, 'pill'))
+    } else {
+      mountIdle(e)
+    }
   }
 
   function onKey(ev: KeyboardEvent) {
-    if (ev.key === 'Escape' && activeId) { ev.stopPropagation(); deactivate() }
-  }
-
-  fullBtn.addEventListener('click', (ev) => {
-    ev.stopPropagation()
     const e = activeId ? entries.get(activeId) : null
-    if (e) openFull(e)
-  })
-  doneBtn.addEventListener('click', (ev) => { ev.stopPropagation(); deactivate() })
+    if (!e) return
+    if (ev.key === 'Escape') {
+      ev.stopPropagation()
+      if (e.state === 'full') exitFull(e)
+      else deactivate()
+    } else if ((ev.key === ' ' || ev.key === 'k') && e.player && !e.native && e.el.contains(document.activeElement)) {
+      ev.preventDefault()
+      e.player.paused ? e.player.play() : e.player.pause()
+      syncControls(e)
+      showUi(e)
+    }
+  }
 
   // A tap on the panorama outside the screen puts it back.
-  const onViewerClick = () => { if (activeId && !claimsTap()) deactivate() }
+  // The tour reports a tap late (it waits to rule out a double tap), so where
+  // it landed decides, not when.
+  const onViewerClick = (ev: any) => {
+    const e = activeId ? entries.get(activeId) : null
+    if (!e || e.state === 'full' || claimsTap()) return
+    const x = ev?.data?.clientX, y = ev?.data?.clientY
+    if (typeof x === 'number' && typeof y === 'number' && e.el.contains(document.elementFromPoint(x, y))) return
+    deactivate()
+  }
   viewer.addEventListener?.('click', onViewerClick)
 
-  function positionBar() {
-    const e = activeId ? entries.get(activeId) : null
-    const box = e?.place?.box
-    if (!e || !box || !e.visible) { bar.style.visibility = 'hidden'; return }
-    const W = viewer.state?.size?.width ?? 0, H = viewer.state?.size?.height ?? 0
-    const bw = bar.offsetWidth || 220, bh = bar.offsetHeight || 44
-    const x = Math.max(8, Math.min(W - bw - 8, (box.left + box.right) / 2 - bw / 2))
-    let y = box.top - bh - 10
-    if (y < 8) y = Math.min(H - bh - 8, box.bottom + 10)
-    if (y > H - bh - 8) y = 8
-    bar.style.transform = `translate(${Math.round(x)}px, ${Math.round(y)}px)`
-    bar.style.visibility = ''
+  // Players report their state to the page.
+  const onMessage = (ev: MessageEvent) => {
+    if (!/^https:\/\/(www\.youtube-nocookie\.com|www\.youtube\.com|player\.vimeo\.com)$/.test(ev.origin)) return
+    for (const e of entries.values()) {
+      if (e.player?.frame && e.player.frame.contentWindow === ev.source) { e.player.receive(ev.data); return }
+    }
   }
+  window.addEventListener('message', onMessage)
 
   // ── Every frame ────────────────────────────────────────────
+
+  /** Element pixels per page pixel at the controls, so they stay finger-sized however far the screen is. */
+  function uiScale(e: Entry, p: Placement): number {
+    const maps = e.item.config?.source === 'maps'
+    const u = e.w * 0.85, v = maps ? e.h * 0.12 : e.h * 0.85
+    const a = p.project?.(u, v), b = p.project?.(u + 20, v), c = p.project?.(u, v + 20)
+    if (!a || !b || !c) return e.ui
+    const area = Math.abs((b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0]))
+    const s = Math.sqrt(area) / 20
+    if (!(s > 0)) return e.ui
+    // Never wider than most of the screen (a map keeps most of itself free to use).
+    const n = Object.values(e.btn).filter(b => !b.hidden).length
+    const row = n * 48 + (n - 1) * 8 + 14
+    return Math.min(1 / s, (e.w * (maps ? 0.4 : 0.92)) / row, 12)
+  }
 
   function update() {
     if (destroyed || hidden || !entries.size) return
@@ -423,28 +727,31 @@ export function attachScreens(viewer: any, opts: ScreensOptions = {}): ScreensCo
     for (const e of entries.values()) {
       const p = place(m, e.G, e.w, e.h, W, H)
       e.place = p
+      if (e.state === 'full') continue // over the tour, wherever the camera is
       const vis = onScreen(p, W, H)
       if (vis !== e.visible) {
         e.visible = vis
         e.el.style.display = vis ? '' : 'none'
         if (!vis) {
           if (activeId === e.item.id) deactivate()
-          // Playing media costs data and battery out of sight; pictures and maps stay.
-          const src = e.item.config?.source
-          if (e.mounted && (src === 'youtube' || src === 'vimeo' || src === 'video')) unmount(e)
+          // Out of sight it waits (data and battery) and carries on when seen again.
+          if (e.player && !e.player.paused) e.player.pause()
+        } else if (e.player && e.state === 'idle' && autoPlays(e)) {
+          e.player.play()
         }
       }
       if (!vis) continue
       if (!e.mounted) mountIdle(e)
       if (p.transform !== e.transform) { e.el.style.transform = p.transform; e.transform = p.transform }
+      const ui = uiScale(e, p)
+      if (Math.abs(ui - e.ui) / e.ui > 0.03) { e.ui = ui; e.el.style.setProperty('--ui', ui.toFixed(3)) }
     }
-    if (activeId) positionBar()
   }
 
   function refresh() {
     layer.classList.toggle('vo-screens--edit', editing())
     layer.classList.toggle('vo-screens--inert', !!opts.blocked?.())
-    for (const e of entries.values()) e.shield.setAttribute('aria-label', label(e.item))
+    for (const e of entries.values()) e.shield.setAttribute('aria-label', label(e))
     update()
   }
 
@@ -462,6 +769,7 @@ export function attachScreens(viewer: any, opts: ScreensOptions = {}): ScreensCo
         const it = next.get(id)
         if (!it || signature(it) !== e.sig) {
           if (activeId === id) deactivate()
+          if (e.uiTimer) clearTimeout(e.uiTimer)
           e.el.remove()
           entries.delete(id)
         }
@@ -483,6 +791,10 @@ export function attachScreens(viewer: any, opts: ScreensOptions = {}): ScreensCo
       hidden = h
       if (h && activeId) deactivate()
       layer.style.visibility = h ? 'hidden' : ''
+      for (const e of entries.values()) {
+        if (h && e.player && !e.player.paused) e.player.pause()
+        else if (!h && e.player && e.visible && autoPlays(e)) e.player.play()
+      }
       if (!h) update()
     },
     refresh,
@@ -495,8 +807,10 @@ export function attachScreens(viewer: any, opts: ScreensOptions = {}): ScreensCo
       viewer.removeEventListener?.('render', update)
       viewer.removeEventListener?.('size-updated', onSize)
       viewer.removeEventListener?.('click', onViewerClick)
+      window.removeEventListener('message', onMessage)
+      document.removeEventListener('fullscreenchange', onFullscreenChange)
+      for (const e of entries.values()) if (e.uiTimer) clearTimeout(e.uiTimer)
       layer.remove()
-      bar.remove()
       entries.clear()
     },
   }

@@ -67,8 +67,6 @@
 }
 .vo-screen--youtube iframe,
 .vo-screen--vimeo iframe { background: #000; }
-.vo-screen--active iframe,
-.vo-screen--active video { pointer-events: auto; }
 
 .vo-screen__placeholder {
   width: 100%;
@@ -114,7 +112,13 @@
   outline-offset: -8px;
   box-shadow: inset 0 0 0 14px rgba(0, 0, 0, 0.45);
 }
-.vo-screen--active .vo-screen__shield { display: none; }
+
+/* Hints and controls inside a screen. --ui is element pixels per page pixel
+   where they sit (controller.ts), so 48px * --ui is 48 px on the page however
+   far away or turned the screen is. --pad keeps them inside the frame. */
+.vo-screen { --ui: 1; --pad: 0px; }
+.vo-screen--frame-bezel { --pad: 14px; }
+.vo-screen--frame-mat { --pad: 54px; }
 
 .vo-screen__badge {
   position: absolute;
@@ -122,79 +126,130 @@
   align-items: center;
   justify-content: center;
   color: #fff;
-  background: rgba(10, 10, 12, 0.62);
+  background: rgba(12, 12, 13, 0.72);
   pointer-events: none;
   transition: background-color 150ms ease;
 }
-.vo-screen__badge svg { width: 55%; height: 55%; }
+.vo-screen__badge svg { flex: none; }
 .vo-screen__badge--play {
   left: 50%;
   top: 50%;
-  width: 120px;
-  height: 120px;
-  margin: -60px 0 0 -60px;
+  width: calc(72px * var(--ui));
+  height: calc(72px * var(--ui));
+  transform: translate(-50%, -50%);
   border-radius: 50%;
 }
-.vo-screen__badge--play svg { margin-left: 6%; }
-.vo-screen__badge--corner {
-  right: 24px;
-  bottom: 24px;
-  width: 72px;
-  height: 72px;
-  border-radius: 50%;
+.vo-screen__badge--play svg { width: 52%; height: 52%; margin-left: 6%; }
+/* A silent video: "Tap for sound", low on the left like a TV's own hint. */
+.vo-screen__badge--hint {
+  left: calc(var(--pad) + 14px * var(--ui));
+  bottom: calc(var(--pad) + 14px * var(--ui));
+  gap: calc(6px * var(--ui));
+  padding: calc(7px * var(--ui)) calc(12px * var(--ui)) calc(7px * var(--ui)) calc(9px * var(--ui));
+  border-radius: 999px;
+  font: 600 calc(13px * var(--ui)) / 1 var(--vo-font, system-ui, sans-serif);
+  white-space: nowrap;
 }
+.vo-screen__badge--hint svg { width: calc(18px * var(--ui)); height: calc(18px * var(--ui)); }
 .vo-screen__badge--pill {
   left: 50%;
-  bottom: 28px;
+  bottom: calc(var(--pad) + 14px * var(--ui));
   transform: translateX(-50%);
-  padding: 14px 26px;
+  padding: calc(10px * var(--ui)) calc(16px * var(--ui));
   border-radius: 999px;
-  font: 600 28px/1 var(--vo-font, system-ui, sans-serif);
+  font: 600 calc(14px * var(--ui)) / 1 var(--vo-font, system-ui, sans-serif);
   white-space: nowrap;
 }
 .vo-screen__shield:hover .vo-screen__badge,
-.vo-screen__shield:active .vo-screen__badge { background: rgba(10, 10, 12, 0.82); }
+.vo-screen__shield:active .vo-screen__badge { background: rgba(12, 12, 13, 0.9); }
+
+/* In use: a video keeps its shield (a tap shows the controls, then pauses or
+   plays); a map, or a player whose own controls took over, takes touches. */
+.vo-screen--maps.vo-screen--active .vo-screen__shield,
+.vo-screen--native .vo-screen__shield,
+.vo-screen--native .vo-screen__btn--toggle,
+.vo-screen--native .vo-screen__btn--sound { display: none; }
+.vo-screen--maps.vo-screen--active iframe,
+.vo-screen--native iframe,
+.vo-screen--native video { pointer-events: auto; }
+
+.vo-screen__controls {
+  position: absolute;
+  right: calc(var(--pad) + 14px * var(--ui));
+  bottom: calc(var(--pad) + 14px * var(--ui));
+  z-index: 2;
+  display: flex;
+  gap: calc(8px * var(--ui));
+  opacity: 0;
+  visibility: hidden;
+  pointer-events: auto;
+  transition: opacity 160ms ease, visibility 160ms;
+}
+/* A map keeps Google's own buttons at the bottom: ours go to the top. */
+.vo-screen--maps .vo-screen__controls { top: calc(var(--pad) + 14px * var(--ui)); bottom: auto; }
+.vo-screen--active.vo-screen--ui .vo-screen__controls,
+.vo-screen--active.vo-screen--paused .vo-screen__controls,
+.vo-screen--maps.vo-screen--active .vo-screen__controls,
+.vo-screen--image.vo-screen--active .vo-screen__controls,
+.vo-screen--native .vo-screen__controls,
+.vo-screen--active .vo-screen__controls:focus-within { opacity: 1; visibility: visible; }
+
+.vo-screen__btn {
+  display: grid;
+  place-items: center;
+  width: calc(48px * var(--ui));
+  height: calc(48px * var(--ui));
+  margin: 0;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: rgba(12, 12, 13, 0.8);
+  color: #fff;
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+  transition: background-color 120ms ease, transform 120ms ease;
+}
+.vo-screen__btn[hidden] { display: none; }
+.vo-screen__btn svg { width: 50%; height: 50%; }
+.vo-screen__btn:hover { background: rgba(12, 12, 13, 0.95); }
+.vo-screen__btn:active { transform: scale(0.92); }
+.vo-screen__btn:focus-visible { outline: calc(2px * var(--ui)) solid #fff; outline-offset: calc(2px * var(--ui)); }
+.vo-screen__btn--close { background: #fff; color: #111113; }
+.vo-screen__btn--close:hover { background: #ececea; }
+
+/* Full screen: the same element over the whole tour (or the whole display,
+   where the browser allows), so the video and the map carry on as they were. */
+.vo-screens--full { z-index: 120; }
+.vo-screens--full .vo-screen:not(.vo-screen--full) { visibility: hidden; }
+.vo-screen.vo-screen--full {
+  --ui: 1 !important;
+  --pad: 0px !important;
+  inset: 0;
+  width: 100% !important;
+  height: 100% !important;
+  padding: 0 !important;
+  border: 0 !important;
+  border-radius: 0 !important;
+  background: #000 !important;
+  transform: none !important;
+  display: block !important;
+}
+.vo-screen--full .vo-screen__media { border-radius: 0; background: #000; }
+.vo-screen--full .vo-screen__fill { object-fit: contain; }
+.vo-screen--full .vo-screen__controls,
+.vo-screen--maps.vo-screen--full .vo-screen__controls {
+  top: max(14px, env(safe-area-inset-top));
+  right: max(14px, env(safe-area-inset-right));
+  bottom: auto;
+}
 
 /* Editor: a screen is something to click and edit. */
 .vo-screens--edit .vo-screen__shield:hover {
   outline: 6px dashed rgba(255, 255, 255, 0.9);
   outline-offset: -6px;
 }
-
-/* Full screen / Done, above the screen in use (page pixels). */
-.vo-screens__bar {
-  position: absolute;
-  left: 0;
-  top: 0;
-  z-index: 60;
-  display: flex;
-  gap: 8px;
-  pointer-events: auto;
-}
-.vo-screens__bar[hidden] { display: none; }
-.vo-screens__btn {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  height: 44px;
-  padding: 0 16px;
-  border: 1px solid rgba(255, 255, 255, 0.16);
-  border-radius: 999px;
-  background: rgba(17, 17, 19, 0.88);
-  color: #fff;
-  font: 600 14px/1 var(--vo-font, system-ui, sans-serif);
-  cursor: pointer;
-  transition: background-color 120ms ease, transform 120ms ease;
-}
-.vo-screens__btn:hover { background: rgba(17, 17, 19, 0.98); }
-.vo-screens__btn:active { transform: scale(0.97); }
-.vo-screens__btn:focus-visible { outline: 2px solid #fff; outline-offset: 2px; }
-.vo-screens__btn--done { background: #fff; color: #111113; border-color: #fff; }
-.vo-screens__btn--done:hover { background: #f1f1f1; }
-@media (pointer: coarse) {
-  .vo-screens__btn { height: 48px; }
-}
-@media (prefers-reduced-motion: reduce) {
-  .vo-screen__badge, .vo-screens__btn { transition: none; }
-}
 .vo-screen__empty { background: transparent; color: #fff; text-shadow: 0 2px 8px rgba(0, 0, 0, 0.6); }
+
+@media (prefers-reduced-motion: reduce) {
+  .vo-screen__badge, .vo-screen__btn, .vo-screen__controls { transition: none; }
+}

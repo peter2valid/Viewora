@@ -24,8 +24,9 @@ test('YouTube embeds: silent loop or played with sound', () => {
   const auto = youtubeEmbed('https://www.youtube.com/watch?v=dQw4w9WgXcQ&t=5', { auto: true })!
   assert.match(auto, /^https:\/\/www\.youtube-nocookie\.com\/embed\/dQw4w9WgXcQ\?/)
   assert.match(auto, /mute=1/); assert.match(auto, /loop=1/); assert.match(auto, /playlist=dQw4w9WgXcQ/); assert.match(auto, /start=5/)
-  const tap = youtubeEmbed('https://www.youtube.com/watch?v=dQw4w9WgXcQ', { auto: false })!
-  assert.doesNotMatch(tap, /mute=1/)
+  assert.match(auto, /enablejsapi=1/); assert.match(auto, /controls=0/)
+  const tap = youtubeEmbed('https://www.youtube.com/watch?v=dQw4w9WgXcQ', { auto: false, start: 42.7, controls: true })!
+  assert.doesNotMatch(tap, /mute=1/); assert.match(tap, /start=42/); assert.match(tap, /controls=1/)
   assert.deepEqual(youtubeParts('https://youtu.be/dQw4w9WgXcQ'), { id: 'dQw4w9WgXcQ', start: 0 })
 })
 
@@ -33,7 +34,9 @@ test('Vimeo links, public and private', () => {
   assert.equal(ok(parseVimeo('https://vimeo.com/76979871')), 'https://player.vimeo.com/video/76979871')
   assert.equal(ok(parseVimeo('https://vimeo.com/76979871/abc123def0')), 'https://player.vimeo.com/video/76979871?h=abc123def0')
   assert.equal(ok(parseVimeo('https://player.vimeo.com/video/76979871?h=abc123def0&badge=0')), 'https://player.vimeo.com/video/76979871?h=abc123def0')
-  assert.match(vimeoEmbed('https://player.vimeo.com/video/76979871', { auto: true })!, /background=1/)
+  const v = vimeoEmbed('https://player.vimeo.com/video/76979871', { auto: true })!
+  assert.match(v, /muted=1/); assert.match(v, /controls=0/); assert.doesNotMatch(v, /background=1/)
+  assert.match(vimeoEmbed('https://player.vimeo.com/video/76979871', { auto: false, start: 12 })!, /#t=12s$/)
   assert.equal(parseVimeo('https://vimeo.com/about').ok, false)
 })
 
@@ -69,5 +72,5 @@ test('cleanScreen drops anything that is not a known, normalised source', () => 
   assert.equal(cleanScreen({ source: 'maps', src: 'https://evil.example/' }), null)
   assert.equal(cleanScreen({ source: 'iframe', src: 'https://x.com' }), null)
   assert.deepEqual(cleanScreen({ source: 'youtube', src: 'https://www.youtube.com/watch?v=dQw4w9WgXcQ', frame: 'tv' }),
-    { source: 'youtube', src: 'https://www.youtube.com/watch?v=dQw4w9WgXcQ', fit: 'cover', frame: 'none', play: 'tap' })
+    { source: 'youtube', src: 'https://www.youtube.com/watch?v=dQw4w9WgXcQ', fit: 'cover', frame: 'none', play: 'auto' })
 })

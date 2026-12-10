@@ -173,6 +173,8 @@ export interface Placement {
   box: { left: number; top: number; right: number; bottom: number } | null
   /** All four corners are in front of the camera. */
   allInFront: boolean
+  /** Where an element pixel lands on the page (null behind the camera). */
+  project?: (u: number, v: number) => [number, number] | null
 }
 
 /**
@@ -213,6 +215,11 @@ export function place(camera: ArrayLike<number>, G: Mat3, w: number, h: number, 
     transform: `matrix3d(${m.map(n => (Math.abs(n) < 1e-12 ? 0 : +n.toPrecision(10))).join(',')})`,
     box,
     allInFront: ws.every(x => x > 0),
+    project: (u, v) => {
+      const c: Vec3 = [u, v, 1]
+      const wv = dot(cw, c)
+      return wv > 1e-9 ? [dot(hx, c) / wv, dot(hy, c) / wv] : null
+    },
   }
 }
 
