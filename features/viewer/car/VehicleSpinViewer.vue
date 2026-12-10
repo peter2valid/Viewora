@@ -2,8 +2,7 @@
   <div
     ref="rootEl"
     class="vsv"
-    :class="{ 'is-placing': placing, 'is-edit': editable, 'is-zoomed': zoomed, 'has-timeline': showTimeline, 'is-short': short, 'is-heights': verticalHeights, 'is-developing': loaderOn && developed < 1 }"
-    :style="loaderOn ? { '--vsv-dev': developed } : undefined"
+    :class="{ 'is-placing': placing, 'is-edit': editable, 'is-zoomed': zoomed, 'has-timeline': showTimeline, 'is-short': short, 'is-heights': verticalHeights }"
     role="group"
     tabindex="0"
     :aria-roledescription="smooth ? '360° view' : undefined"
@@ -109,8 +108,8 @@
     </div>
     </Teleport>
 
-    <!-- While the frames load: the car on a turntable whose ring lights up; gone at the first touch. -->
-    <SpinLoader v-if="loaderOn" :progress="loadedCount / Math.max(1, sorted.length)" :done="!loading || framesSettled" @shown="developed = $event" @finished="loaderOn = false" />
+    <!-- Only the first real canvas frame is blocking. Remaining angles decode quietly in the background. -->
+    <SpinLoader v-if="loaderOn" />
 
     <!-- First-use hint, the same one as the 360° tour: a swiping finger on a phone, a mouse on a computer. Gone at the first touch. -->
     <ViewerDragHint :show="showHints && !showBadge && !loaderOn" :touch="isTouch" />
@@ -347,13 +346,10 @@ const isTouch = typeof window !== 'undefined' && !!window.matchMedia?.('(pointer
 /** Up/down drags change height; on a touch screen only when the viewer fills most of it (no page to scroll). */
 const verticalHeights = computed(() => !!rowList.value && !props.editable
   && (!isTouch || (typeof window !== 'undefined' && box.value.h > window.innerHeight * 0.7)))
-/** The middle "360°" badge, while the frames load; then the drag hint says what to do. Gone at the first touch. */
+/** The loader ends on the first real canvas paint. A first touch can dismiss it sooner. */
 const badgeGone = ref(false)
-const showBadge = computed(() => smooth.value && !props.editable && !badgeGone.value && loading.value)
-/** The loader stays up after the last photo is in, long enough to close its ring; a touch takes it away. */
-const loaderOn = ref(false)
-/** How far the loader says it is, 0 to 1: the car's colour fades in with it, like a photo developing. */
-const developed = ref(0)
+const loaderOn = computed(() => smooth.value && !props.editable && !badgeGone.value && !painted.value)
+const showBadge = loaderOn
 const showHints = computed(() => showHint.value && painted.value && sorted.value.length > 1 && !props.editable && !activePinId.value && !zoomed.value)
 /** While zoomed, a drag looks around the photo and turns the car at its edges; a tap on the cue zooms out. */
 const showZoomCue = computed(() => zoomed.value && !props.editable && sorted.value.length > 1 && !activePinId.value)
@@ -432,14 +428,9 @@ type Drawable = ImageBitmap | HTMLImageElement | HTMLCanvasElement
 const frames = new Map<string, Drawable>()
 const natural = ref<Record<string, { w: number; h: number }>>({})
 const loadedIds = shallowRef<Set<string>>(new Set())
-/** Frames that would not load: the loader must not wait for them forever. */
+/** Frames that would not load are skipped while the usable views remain interactive. */
 const failedIds = shallowRef<Set<string>>(new Set())
-const framesSettled = computed(() => sorted.value.every(v => loadedIds.value.has(v.id) || failedIds.value.has(v.id)))
 const loadedCount = computed(() => sorted.value.filter(v => loadedIds.value.has(v.id)).length)
-const loading = computed(() => sorted.value.length > 1 && loadedCount.value < sorted.value.length)
-const loadPct = computed(() => Math.round((100 * loadedCount.value) / Math.max(1, sorted.value.length)))
-watch(showBadge, (on) => { if (on) loaderOn.value = true }, { immediate: true })
-watch(badgeGone, (gone) => { if (gone) loaderOn.value = false })
 let corsOk = true
 let resizeOk = true
 let loadGen = 0
@@ -1338,10 +1329,6 @@ defineExpose({ goTo, index, zoomBy, resetZoom, play, togglePlay })
 .vsv__poster.is-contain { object-fit: contain; }
 .vsv__poster.is-bottom { object-position: center bottom; }
 .vsv__canvas { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
-/* Loading: the car starts dim and grey and its colour comes in as the photos arrive. */
-.vsv.is-developing :is(.vsv__canvas, .vsv__poster) {
-  filter: grayscale(calc(1 - var(--vsv-dev, 0))) brightness(calc(0.62 + 0.38 * var(--vsv-dev, 0)));
-}
 .vsv__empty {
   position: absolute; inset: 0; display: grid; place-items: center;
   color: rgba(255,255,255,0.5); font-size: 13px;

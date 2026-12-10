@@ -117,13 +117,12 @@ const embedPolicy = import.meta.server
     ).catch(() => null)
   : null
 
-// The host page already has the real poster. Return the iframe shell without
-// blocking its first byte on the full public-tour request, then fetch behind
-// that poster as soon as hydration starts.
+// Resolve the public tour during SSR so the browser can mount the viewer from
+// the first response instead of paying an extra client-side API waterfall.
 const { data: _payload, error: _error, pending } = await useAsyncData(
   `embed:${slug}`,
   () => apiFetch<any>(`/p/${encodeURIComponent(slug)}`),
-  { server: false, lazy: true, default: () => null }
+  { server: true, lazy: false, default: () => null }
 )
 
 if (import.meta.server && embedEvent && embedPolicy) {
@@ -325,7 +324,7 @@ useHead(computed(() => {
   pointer-events: none;
 }
 
-.embed-loading-leave-active { transition: opacity 240ms ease; }
+.embed-loading-leave-active { transition: opacity 90ms ease; }
 .embed-loading-leave-to { opacity: 0; }
 
 .embed-gallery {

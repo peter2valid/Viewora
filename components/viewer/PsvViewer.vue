@@ -1,13 +1,6 @@
 <template>
   <div ref="viewerRootEl" class="public-viewer" :class="{ 'public-viewer--chrome-hidden': chromeHidden, 'public-viewer--vr': stereoActive, 'public-viewer--pseudo-fs': pseudoFullscreen, 'public-viewer--map-crowded': floorMapCrowded, 'public-viewer--rail-lifted': dockLift.rail !== null, 'public-viewer--wa-lifted': dockLift.wa !== null, 'public-viewer--rail-tight': dockLift.railTight, 'public-viewer--mode-switch': showPhotoSwitch, 'public-viewer--powered': props.poweredBy && !props.hideOwnChrome }" :style="dockLiftStyle" @click="onViewerClick">
 
-    <!-- Loading progress bar -->
-    <Transition name="viewer-progress">
-      <div v-if="loadProgressVisible && !vtReady" class="viewer-progress">
-        <div class="viewer-progress__bar" :style="{ width: loadProgressValue + '%' }" />
-      </div>
-    </Transition>
-
     <!-- Aerial plot map: flat drone photos with plots drawn on them -->
     <button
       v-if="aerialMaps.length && hasTourData && !chromeHidden && !showAerial"
@@ -192,29 +185,8 @@
             <span v-for="c in introChips" :key="c" class="vt-intro__chip">{{ c }}</span>
           </div>
 
-          <!-- 360° loader: two arrows orbit the number, passing behind it -->
-          <div class="vt-intro__progress" role="progressbar" aria-label="Preparing your tour" :aria-valuenow="Math.round(loadProgressValue)" aria-valuemin="0" aria-valuemax="100">
-            <svg class="vt-intro__loader" viewBox="0 0 200 92" aria-hidden="true">
-              <defs>
-                <path id="vt-intro-orbit" d="M 18 56 A 82 22 0 0 0 182 56 A 82 22 0 0 0 18 56"/>
-                <mask id="vt-intro-behind" maskUnits="userSpaceOnUse" x="0" y="0" width="200" height="92">
-                  <rect width="200" height="92" fill="#fff"/>
-                  <rect x="44" y="12" width="112" height="47" rx="6" fill="#000"/>
-                </mask>
-              </defs>
-              <text x="100" y="54" text-anchor="middle" font-weight="800" font-size="46" fill="currentColor">360°</text>
-              <g mask="url(#vt-intro-behind)" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round">
-                <path d="M 18 56 A 82 22 0 0 0 182 56 A 82 22 0 0 0 18 56" stroke-width="8" pathLength="100" stroke-dasharray="30 20" class="vt-intro__orbit">
-                  <animate attributeName="stroke-dashoffset" values="0;-100" dur="1.8s" repeatCount="indefinite"/>
-                </path>
-                <path d="M -9 -8 L 3 0 L -9 8" stroke-width="7">
-                  <animateMotion dur="1.8s" begin="-0.54s" repeatCount="indefinite" rotate="auto"><mpath href="#vt-intro-orbit"/></animateMotion>
-                </path>
-                <path d="M -9 -8 L 3 0 L -9 8" stroke-width="7">
-                  <animateMotion dur="1.8s" begin="-1.44s" repeatCount="indefinite" rotate="auto"><mpath href="#vt-intro-orbit"/></animateMotion>
-                </path>
-              </g>
-            </svg>
+          <div class="vt-intro__progress">
+            <UiSpiralLoader class="vt-intro__loader" label="Loading virtual tour" />
           </div>
         </div>
       </div>
@@ -1275,10 +1247,7 @@ function placeSceneToast() {
   if (top !== baseTop) toast.style.top = `${top}px`
 }
 watch([sceneToastVisible, sceneToastText], ([visible]) => { if (visible) placeSceneToast() }, { flush: 'post' })
-const loadProgressValue = ref(0)
-const loadProgressVisible = ref(false)
 let sceneToastTimer: ReturnType<typeof setTimeout> | null = null
-let progressTimer: ReturnType<typeof setInterval> | null = null
 let autoplayTimer: ReturnType<typeof setTimeout> | null = null
 let autoplayFromButton = false
 const viewerPerformanceMode = ref<'lite' | 'full'>('full')
@@ -2770,15 +2739,6 @@ async function initVT() {
   vtFocusing.value = false
   vtBlur.value = false
 
-  // Kick off the same progress bar used during scene switches so the
-  // initial black screen gets a consistent loading treatment.
-  loadProgressValue.value = 0
-  loadProgressVisible.value = true
-  if (progressTimer) clearInterval(progressTimer)
-  progressTimer = setInterval(() => {
-    loadProgressValue.value = Math.min(78, loadProgressValue.value + 3)
-  }, 60)
-
   const mappedScenes = tourScenes.value.map(mapRawScene)
   // Every scene is loaded (a visit goes everywhere); only the links into
   // guided-only scenes are left out, so explorers see no way in.
@@ -2821,10 +2781,6 @@ async function initVT() {
         },
         onReady: () => {
           if (version !== vtInitVersion) return
-          // Complete the initial load progress bar
-          if (progressTimer) { clearInterval(progressTimer); progressTimer = null }
-          loadProgressValue.value = 100
-          setTimeout(() => { loadProgressVisible.value = false; loadProgressValue.value = 0 }, 320)
           vtReady.value = true
           autoRotateActive.value = false // nothing turns on load; the autorotate event flips it later
           vtActiveNodeId.value = startNodeId
@@ -3503,7 +3459,6 @@ onUnmounted(() => {
   destroySpotlights()
   if (vtHandle.value) { destroy(vtHandle.value); vtHandle.value = null }
   if (sceneToastTimer) clearTimeout(sceneToastTimer)
-  if (progressTimer) clearInterval(progressTimer)
   if (autoplayTimer) clearTimeout(autoplayTimer)
   if (tooltipFlashTimer) clearTimeout(tooltipFlashTimer)
   controlStackEl.value?.removeEventListener('touchstart', onRailTouchStart)
@@ -3929,24 +3884,6 @@ watch(vtActiveNodeId, (newId, oldId) => {
   if (autoplaying.value && !autoplayFromButton) scheduleNextAutoplayScene()
 })
 
-// Loading progress bar during transitions
-watch(() => vtTransitioning.value, (loading) => {
-  if (loading) {
-    loadProgressValue.value = 0
-    loadProgressVisible.value = true
-    if (progressTimer) clearInterval(progressTimer)
-    progressTimer = setInterval(() => {
-      loadProgressValue.value = Math.min(78, loadProgressValue.value + 3)
-    }, 60)
-  } else {
-    if (progressTimer) { clearInterval(progressTimer); progressTimer = null }
-    loadProgressValue.value = 100
-    setTimeout(() => {
-      loadProgressVisible.value = false
-      loadProgressValue.value = 0
-    }, 320)
-  }
-})
 </script>
 
 <style scoped>
@@ -5172,24 +5109,6 @@ watch(() => vtTransitioning.value, (loading) => {
   display: none !important;
 }
 
-/* ── Loading progress bar ─────────────────────────────── */
-.viewer-progress {
-  position: absolute;
-  top: 0; left: 0; right: 0;
-  height: 2px;
-  z-index: 100;
-  pointer-events: none;
-  overflow: hidden;
-  background: rgba(255,255,255,0.06);
-}
-.viewer-progress__bar {
-  height: 100%;
-  background: rgba(255,255,255,0.75);
-  transition: width 80ms linear;
-}
-.viewer-progress-enter-active, .viewer-progress-leave-active { transition: opacity 280ms ease; }
-.viewer-progress-enter-from, .viewer-progress-leave-to { opacity: 0; }
-
 /* ── Initial tour loading overlay ────────────────────── */
 /* ── Opening screen ── */
 .vt-intro {
@@ -5252,18 +5171,18 @@ watch(() => vtTransitioning.value, (loading) => {
    The glow is static: a filter animating every frame would compete with the
    first tiles loading. */
 .vt-intro__loader {
-  width: 120px; height: auto; overflow: visible; color: #fff;
+  width: 44px; height: 44px; overflow: visible; color: #fff;
   filter: drop-shadow(0 0 10px rgba(255,255,255,0.35)) drop-shadow(0 2px 14px rgba(0,0,0,0.45));
-  animation: vt-intro-loader-in 0.8s cubic-bezier(0.22, 1, 0.36, 1) 0.15s both;
+  animation: vt-intro-loader-in 0.35s cubic-bezier(0.22, 1, 0.36, 1) both;
 }
 @keyframes vt-intro-loader-in {
   from { opacity: 0; transform: scale(0.82); filter: blur(6px); }
 }
 
 /* Ready: the blur dissolves into the live 360 of the same room. */
-.vt-intro-leave-active { transition: opacity 0.9s ease 0.15s; }
+.vt-intro-leave-active { transition: opacity 120ms ease; }
 .vt-intro-leave-active .vt-intro__bg { filter: blur(0) saturate(1) brightness(1); transform: scale(1); animation: none; }
-.vt-intro-leave-active .vt-intro__content { transition: opacity 0.35s ease, transform 0.35s ease; opacity: 0; transform: translateY(-10px); }
+.vt-intro-leave-active .vt-intro__content { transition: opacity 90ms ease; opacity: 0; }
 .vt-intro-leave-to { opacity: 0; }
 @media (prefers-reduced-motion: reduce) {
   .vt-intro__bg { animation: none; }
@@ -5275,7 +5194,7 @@ watch(() => vtTransitioning.value, (loading) => {
 @media (max-width: 640px) {
   .vt-intro__content { max-width: calc(100% - 2 * 64px); max-width: calc(100% - 2 * (64px + env(safe-area-inset-right, 0px))); }
   .vt-intro__title { overflow-wrap: break-word; }
-  .vt-intro__loader { width: 104px; }
+  .vt-intro__loader { width: 40px; height: 40px; }
 }
 @media (max-width: 480px) {
   .vt-intro__loc { font-size: 13px; }
@@ -5289,7 +5208,7 @@ watch(() => vtTransitioning.value, (loading) => {
   .vt-intro__logo img { max-height: 44px; }
   .vt-intro__title { font-size: clamp(24px, 4.4vw, 40px); }
   .vt-intro__progress { margin-top: 8px; }
-  .vt-intro__loader { width: 96px; }
+  .vt-intro__loader { width: 38px; height: 38px; }
 }
 @media (max-height: 560px) {
   .vt-intro__content { gap: 6px; }

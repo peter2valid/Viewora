@@ -9,24 +9,26 @@
     <div v-if="!items.length" class="ct__empty">This car has no photos yet.</div>
 
     <!-- Stage: one of a spin, the interior 360 viewer, or a detail photo. -->
-    <VehicleSpinViewer
-      v-if="active?.kind === 'spin'"
-      :key="active.id"
-      class="ct__layer ct__layer--flat"
-      :views="active.spin!.views"
-      :rows="active.spin!.rows?.length ? spinRows(active.spin!) : null"
-      :start-angle="active.spin!.start_angle"
-      :fit="embed && !narrow ? 'cover' : 'auto'"
-      :cover-align="embed && !narrow && items.length > 1 && !dockCollapsed ? 'bottom' : 'center'"
-      studio
-      hide-bar
-      :hide-zoom="compact || (narrow && ribbonOpen)"
-      :zoom-bottom="zoomBottom"
-      @popover="pinOpen = $event"
-      @zoom="zoomedIn = $event"
-      @ready="preloadPano"
-      @first-paint="emitLoaded"
-    />
+    <!-- Keep the exterior alive behind the other modes. Returning outside must never refetch it. -->
+    <div v-if="currentSpin" class="ct__layer ct__layer--flat" :class="{ 'is-off': active?.kind !== 'spin' }" :aria-hidden="active?.kind !== 'spin'">
+      <KeepAlive>
+        <VehicleSpinViewer
+          :key="currentSpin.id"
+          :views="currentSpin.spin!.views"
+          :rows="currentSpin.spin!.rows?.length ? spinRows(currentSpin.spin!) : null"
+          :start-angle="currentSpin.spin!.start_angle"
+          :fit="embed && !narrow ? 'cover' : 'auto'"
+          :cover-align="embed && !narrow && items.length > 1 && !dockCollapsed ? 'bottom' : 'center'"
+          studio
+          hide-bar
+          :hide-zoom="compact || (narrow && ribbonOpen)"
+          :zoom-bottom="zoomBottom"
+          @popover="pinOpen = $event"
+          @zoom="zoomedIn = $event"
+          @first-paint="onSpinFirstPaint"
+        />
+      </KeepAlive>
+    </div>
     <!-- The interior loads quietly behind the spin once the spin's photos are in, so tapping Interior
          opens the 360 straight away. Hidden with visibility, not display, so the viewer has a size to
          draw at while it waits. Kept once mounted: going back inside is instant. -->
@@ -46,8 +48,7 @@
     </div>
     <!-- Only when someone opens the interior before it has finished loading in the background. -->
     <div v-if="active?.kind === 'pano' && !panoReady" class="ct__loading" role="status">
-      <span class="ct__loading-ring" aria-hidden="true" />
-      Loading the interior…
+      <UiSpiralLoader class="ct__loading-spiral" label="Loading the interior" />
     </div>
     <VehicleSpinViewer
       v-if="active?.kind === 'photo'"
@@ -241,7 +242,13 @@ const photoItems = computed(() => items.value.filter(i => i.kind === 'photo'))
 const activeId = ref<string | null>(items.value[0]?.id ?? null)
 const active = computed(() => items.value.find(i => i.id === activeId.value) ?? items.value[0] ?? null)
 const activeIndex = computed(() => Math.max(0, items.value.findIndex(i => i.id === active.value?.id)))
-watch(active, (it) => { if (it) emit('item-change', it) }, { immediate: true })
+const lastSpinId = ref<string | null>(spinItems.value[0]?.id ?? null)
+const currentSpin = computed(() => spinItems.value.find(i => i.id === lastSpinId.value) ?? spinItems.value[0] ?? null)
+watch(active, (it) => {
+  if (!it) return
+  if (it.kind === 'spin') lastSpinId.value = it.id
+  emit('item-change', it)
+}, { immediate: true })
 
 // Small boxes (a listing page's split view): fewer buttons, shorter words. Pinch and wheel still zoom.
 const rootEl = ref<HTMLElement | null>(null)
@@ -285,8 +292,9 @@ function go(it: CarTourItem) {
     if (it.kind === 'pano') openPano(it.sceneId!)
     activeId.value = it.id
   }
-  // Inside to inside is the 360 viewer's own walk: no fade.
-  if (reduceMotion || (it.kind === 'pano' && active.value?.kind === 'pano')) { swap(); return }
+  // The warm exterior and interior layers switch immediately. Room-to-room movement remains the 360 viewer's own walk.
+  const carMode = (kind?: CarTourItem['kind']) => kind === 'spin' || kind === 'pano'
+  if (reduceMotion || (it.kind === 'pano' && active.value?.kind === 'pano') || (carMode(it.kind) && carMode(active.value?.kind))) { swap(); return }
   fading.value = true
   if (fadeTimer) clearTimeout(fadeTimer)
   fadeTimer = setTimeout(() => {
@@ -346,19 +354,19 @@ function onPanoLoaded() {
   emitLoaded()
   if (pendingScene) psvRef.value?.goToScene(pendingScene)
 }
-/** Start loading the interior behind the spin: when the spin's photos are all in, or after a while anyway. */
+/** Start loading the interior behind the first usable exterior frame. */
 const hasPano = computed(() => items.value.some(i => i.kind === 'pano'))
-let preloadTimer: ReturnType<typeof setTimeout> | undefined
 function preloadPano() {
-  if (preloadTimer) { clearTimeout(preloadTimer); preloadTimer = undefined }
   if (hasPano.value && !panoMounted.value) panoMounted.value = true
+}
+function onSpinFirstPaint() {
+  emitLoaded()
+  preloadPano()
 }
 onMounted(() => {
   // A car with no exterior spin opens on its interior: load that straight away.
   if (active.value?.kind === 'pano' && active.value.sceneId) { openPano(active.value.sceneId); return }
-  if (hasPano.value) preloadTimer = setTimeout(preloadPano, 8000)
 })
-onBeforeUnmount(() => { if (preloadTimer) clearTimeout(preloadTimer) })
 function onSceneChanged(sceneId: string) {
   panoScene = sceneId
   // First report from a freshly mounted viewer: it opened on its own first scene.
@@ -416,18 +424,10 @@ defineExpose({ go, items })
 /* The interior, loading or waiting behind the spin: drawn at full size, never seen or touched. */
 .ct__layer.is-off, .ct__layer.is-off :deep(*) { visibility: hidden !important; pointer-events: none !important; }
 .ct__loading {
-  position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); z-index: 4;
-  display: flex; align-items: center; gap: 10px; padding: 8px 16px 8px 8px; border-radius: 999px; white-space: nowrap;
-  background: rgba(12, 12, 14, 0.78); border: 1px solid rgba(255, 255, 255, 0.1);
-  font: 600 13px system-ui, -apple-system, sans-serif; color: #fff; pointer-events: none;
+  position: absolute; inset: 0; z-index: 4; display: grid; place-items: center;
+  background: #090909; color: rgba(255, 255, 255, 0.95); pointer-events: none;
 }
-.ct__loading-ring {
-  width: 28px; height: 28px; border-radius: 50%; box-sizing: border-box;
-  border: 3px solid rgba(255, 255, 255, 0.16); border-top-color: #fff;
-  animation: ct-spin 0.9s linear infinite;
-}
-@keyframes ct-spin { to { transform: rotate(360deg); } }
-@media (prefers-reduced-motion: reduce) { .ct__loading-ring { animation-duration: 3s; } }
+.ct__loading-spiral { width: 42px; height: 42px; }
 /* Wide screens: the spin fills the whole screen edge to edge (no fade, no bars) and the dock floats
    over the ground, like the 360° tour. Cues that sit at the bottom of the car go above the dock. */
 .ct.is-embed.has-dock:not(.is-narrow) { --vsv-overlay-bottom: 212px; }
