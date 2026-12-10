@@ -33,7 +33,6 @@
           :track-visits="true"
           :powered-by="!space.branding_enabled"
           :powered-by-href="watermarkUrl"
-          :quote-href="embedQuoteHref"
           @chrome-toggle="chromeHidden = $event"
           @loaded="announceFirstFrame"
         />
@@ -97,7 +96,6 @@ import { buildCarTourItems, vehicleName } from '~/shared/utils/carTour'
 import { cleanOrigins, withFrameAncestors } from '~/shared/utils/embedPolicy'
 import { getResponseHeader, setResponseHeader } from 'h3'
 import { tourShareImage } from '~/shared/utils/shareImage'
-import { industryForSpaceType, quoteLink } from '~/features/quote/entryLinks'
 
 const { apiFetch } = useApiFetch()
 const runtimeConfig = useRuntimeConfig()
@@ -185,12 +183,6 @@ const hasBrandingDetails = computed(() => {
 // The spin-only page shares itself; an embed shares the full listing.
 const shareUrl = computed(() => `${String(runtimeConfig.public.appUrl || 'https://app.viewora.software').replace(/\/+$/, '')}/${spinOnly ? 'spin' : 'p'}/${space.value?.slug || space.value?.id || slug}`)
 
-
-// "Get a tour like this" on an embedded unbranded tour: an absolute link, the
-// page around it is someone else's site
-const embedQuoteHref = computed(() => runtimeConfig.public.quoteEngine && space.value && !space.value.branding_enabled
-  ? quoteLink({ source: 'tour-embed', industry: industryForSpaceType(space.value.space_type), base: String(runtimeConfig.public.appUrl || 'https://app.viewora.software') })
-  : undefined)
 
 const watermarkUrl = computed(() => {
   const base = runtimeConfig.public.marketingUrl || 'https://viewora.software'

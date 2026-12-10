@@ -315,19 +315,6 @@
           <span class="viewer-rail__label">Move phone to look</span>
         </button>
 
-        <!-- Get a tour like this: only on tours that carry "Powered by Viewora"
-             (the page passes quoteHref then); opens the price form in a new tab -->
-        <a
-          v-if="props.quoteHref && !props.hideOwnChrome" :href="props.quoteHref" target="_blank" rel="noopener"
-          :role="isPhone ? 'menuitem' : undefined" class="viewer-rail__btn viewer-rail__btn--link"
-          aria-label="Get a tour like this. Opens the price form" data-tooltip="Get a tour like this" @click.stop="onQuoteClick"
-        >
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-            <path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z" />
-            <circle cx="12" cy="13" r="4" />
-          </svg>
-          <span class="viewer-rail__label">Get a tour like this</span>
-        </a>
 
         <template v-if="isPhone">
           <button v-if="fullscreenUseful && !fullscreenInRail" role="menuitem" class="viewer-rail__btn" type="button" aria-label="Fullscreen" @click.stop="toggleFullscreen">
@@ -946,7 +933,6 @@ const props = defineProps<{
   // that isn't white-label) and where it links (with the page's UTM tags).
   poweredBy?: boolean
   poweredByHref?: string
-  quoteHref?: string          // the price form, for "Get a tour like this"; unset hides it
   hideEmbedShare?: boolean    // self-hosted exports: no "Embed" tab in the share dialog
 }>()
 
@@ -3548,9 +3534,6 @@ const onMoreOutside = (e: Event) => {
 }
 const onMoreKey = (e: KeyboardEvent) => { if (e.key === 'Escape' && moreOpen.value) moreOpen.value = false }
 /** Any choice in the menu closes it, after the button's own handler has run. */
-function onQuoteClick() {
-  ;(useNuxtApp().$posthog as any)?.capture('quote_cta_click', { placement: 'tour-viewer', space_type: (props.tour?.space as any)?.space_type ?? null })
-}
 function onMoreChoice() { if (isPhone.value) setTimeout(() => { moreOpen.value = false }, 0) }
 function hideControlsFromMenu() { moreOpen.value = false; if (!chromeHidden.value) toggleChrome() }
 onMounted(() => {
@@ -6212,7 +6195,6 @@ watch(vtActiveNodeId, (newId, oldId) => {
 /* Rail group: invisible on desktop (its buttons sit in the rail as before). */
 .viewer-rail__group { display: contents; }
 .viewer-rail__label { display: none; }
-.viewer-rail__btn--link { text-decoration: none; }
 
 /* Phones: the ⋯ menu, opening to the left of the rail. */
 .viewer-more {
