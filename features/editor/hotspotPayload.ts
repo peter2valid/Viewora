@@ -4,10 +4,10 @@
 // the same fields (icon, colours, land data…) as one placed afterwards.
 
 import type { EditorHotspot } from '~/features/editor/mappers'
-import { isFloorChangeIcon } from '../../shared/utils/hotspotIcons'
-import { cleanFloorLabel } from '../../shared/utils/navGlyphs'
-import { isCardStyle } from '../../shared/utils/viewerAdapters/cardStyles'
-import { youtubeId } from '../../shared/utils/viewerAdapters/mediaLightbox'
+import { isFloorChangeIcon } from '~/shared/utils/hotspotIcons'
+import { cleanFloorLabel } from '~/shared/utils/navGlyphs'
+import { isCardStyle } from '~/shared/utils/viewerAdapters/cardStyles'
+import { youtubeId } from '~/shared/utils/viewerAdapters/mediaLightbox'
 import type { HighlightDisplay, HighlightFact, HighlightKind, LandKind, PlotStatus, ScreenConfig, ScreenKind, SphericalPoint } from '~/domain/hotspot'
 import { cleanScreen } from '~/shared/screens/sources'
 
