@@ -84,6 +84,8 @@ export const isSpotlightMarkerId = (id: string): boolean => id.startsWith('vw-sp
 
 /** How long a guided visit waits for a spotlight's recording before reading it silently. */
 const VISIT_VOICE_WAIT_MS = 8000
+/** In a visit the words were just spoken: a short beat after the voice, then on to the next line. */
+const VISIT_LINGER_S = 1.5
 
 const HINT_PREFIX = 'vw-spot-'
 /** Zooming in to within this many zoom levels of an object's own zoom opens it. */
@@ -409,7 +411,7 @@ export function attachSpotlights(handle: PsvViewerHandle, host: SpotlightHost): 
         // A visit waits longer for the recording (slow mobile data): a silent
         // spotlight there was followed by a replay with sound, which sounded
         // like the visit repeating itself.
-        run = runSpotlight(viewer, o.obj, { voice, lite: host.lite(), onEnd: end, bottomInset: forced?.bottomInset, ask, edit, voiceWaitMs: forced ? VISIT_VOICE_WAIT_MS : undefined, onText: forced?.onText, onProgress: forced?.onProgress })
+        run = runSpotlight(viewer, o.obj, { voice, lite: host.lite(), onEnd: end, bottomInset: forced?.bottomInset, ask, edit, voiceWaitMs: forced ? VISIT_VOICE_WAIT_MS : undefined, lingerS: forced ? VISIT_LINGER_S : undefined, onText: forced?.onText, onProgress: forced?.onProgress })
       })
       .catch(() => {
         // The chunk didn't load (offline): nothing opened, nothing to undo.

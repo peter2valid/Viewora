@@ -47,6 +47,8 @@ export interface RunOptions {
   edit?: () => void
   /** How long to wait for the recording's length (default VOICE_WAIT_MS; a visit waits longer). */
   voiceWaitMs?: number
+  /** Seconds the finished panel stays up after the voice (default LINGER_S; a visit moves on sooner). */
+  lingerS?: number
   /**
    * A guided visit on a phone shows the words in its own bar: given this, a
    * phone gets no sheet. onText gets the object when its words start, then
@@ -861,6 +863,7 @@ export function runSpotlight(viewer: any, obj: SpotlightObject, opts: RunOptions
 
     state = 'open'
     const D = lite ? 0.6 : 1
+    const lingerS = opts.lingerS ?? LINGER_S
     // Done reading: it closes by itself, a little later if the visitor folded
     // it to look at the object.
     const autoClose = () => {
@@ -894,14 +897,14 @@ export function runSpotlight(viewer: any, obj: SpotlightObject, opts: RunOptions
         showUpTo(weight)
         releaseTiles()
         playVoice?.play().catch(() => {})
-        linger = gsap.delayedCall(totalS + LINGER_S, autoClose)
+        linger = gsap.delayedCall(totalS + lingerS, autoClose)
         return
       }
       const typeStart = 1.15 * D
       const textEnd = Math.max(typeStart + weight / MAX_CPS, totalS)
       dim.style.willChange = 'opacity'
       panel.style.willChange = 'opacity, transform'
-      tl = gsap.timeline({ onComplete: () => { linger = gsap.delayedCall(LINGER_S, autoClose) } })
+      tl = gsap.timeline({ onComplete: () => { linger = gsap.delayedCall(lingerS, autoClose) } })
       tl.fromTo(dim, { opacity: 0 }, { opacity: 1, duration: 0.45 * D, ease: 'power2.out' }, 0)
       tl.fromTo(strokes, { attr: { 'stroke-dashoffset': len } }, { attr: { 'stroke-dashoffset': 0 }, duration: 0.9 * D, ease: 'power2.inOut' }, 0.1 * D)
       tl.fromTo(corners, { opacity: 0 }, { opacity: 1, duration: 0.3 * D }, 0.25 * D)
