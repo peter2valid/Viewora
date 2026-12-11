@@ -1885,9 +1885,6 @@ async function waitForSceneVariant(sceneId: string, variant: string): Promise<bo
 
 // Where the viewer faces when a scene reloads after its photo changed (see activeViewerScene)
 const faceAfterReload = ref<{ sceneId: string; yaw: number; pitch: number } | null>(null)
-watch(() => activeScene.value?.id, (id) => {
-  if (faceAfterReload.value && faceAfterReload.value.sceneId !== id) faceAfterReload.value = null
-})
 
 /** Middle of an edit area, as seen from the camera (average of its corner directions). */
 function areaCentre(corners: Array<{ yaw: number; pitch: number }>) {
@@ -2057,6 +2054,12 @@ const selectedScene = computed(() =>
 )
 
 const activeScene = computed(() => selectedScene.value)
+
+// A different scene: forget where the last photo edit wanted to face.
+// (Here, after activeScene: a watch reads its source as soon as it is made.)
+watch(() => activeScene.value?.id, (id) => {
+  if (faceAfterReload.value && faceAfterReload.value.sceneId !== id) faceAfterReload.value = null
+})
 
 // Preview shows the limits as visitors get them; editing stays free.
 watch([isPreviewMode, activeLimit, () => activeScene.value?.id], ([preview, limit]) => {
