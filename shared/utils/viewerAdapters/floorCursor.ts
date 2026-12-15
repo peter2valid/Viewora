@@ -45,6 +45,8 @@ const DOOR_PREFIX = FLOOR_CURSOR_PREFIX + 'door:'
 const DOOR_EDGE_PREFIX = FLOOR_CURSOR_PREFIX + 'door-edge:'
 const PLATE_PREFIX = FLOOR_CURSOR_PREFIX + 'plate:'
 const PIN_PREFIX = FLOOR_CURSOR_PREFIX + 'pin:'
+/** How long a first tap keeps a door portal lit, waiting for the second. */
+const DOOR_ARM_MS = 5000
 const IMG = '/images/floor-cursor/'
 
 /** Cursor size (MarkersPlugin units, 100 ≈ 5.7°) when looking straight down. */
@@ -160,6 +162,8 @@ export interface FloorCursorLink {
   floorLabel?: string
   /** The doorway's 4 corners, traced in the editor: outlined, with the room name above it. */
   doorway?: Array<{ yaw: number; pitch: number }>
+  /** Door portal: drawn as the quiet door only (no floor disc or pin). Needs `doorway`. */
+  portal?: boolean
   /** Hotspot size (1 = default). */
   scale: number
   /** Pin zoom on hover (mouse only). */
@@ -219,6 +223,17 @@ const DOOR_CSS = `
   .psv-marker.vo-doorway, .psv-marker.vo-doorway-edge { animation: none; stroke-dashoffset: 0; }
   .vo-door-plate { transition: none; }
 }
+/* Door portal (shared/utils/doorPortal.ts): the real door stays the thing you
+   see. A faint edge and a small name until hovered, focused or tapped once. */
+.psv-marker.vo-doorway.vo-doorway--quiet { animation: none; stroke-dashoffset: 0; stroke-opacity: 0.3; fill-opacity: 0 !important; transition: stroke-opacity 150ms, fill-opacity 150ms; }
+.psv-marker.vo-doorway.vo-doorway--quiet:hover, .psv-marker.vo-doorway.vo-doorway--quiet.vo-doorway--on { stroke-opacity: 0.9; fill-opacity: 0.08 !important; }
+.psv-marker.vo-doorway-edge.vo-doorway--quiet { animation: none; stroke-dashoffset: 0; opacity: 0; transition: opacity 150ms; }
+.psv-marker.vo-doorway-edge.vo-doorway--quiet.vo-doorway--on { opacity: 1; }
+.vo-door-plate--quiet { position: relative; min-height: 28px; padding: 0 10px; border: 0; border-radius: 6px; background: rgba(17, 24, 39, 0.5);
+  font-weight: 500; font-size: 12px; opacity: 0.8; box-shadow: none; transition: opacity 150ms, background-color 150ms, transform 150ms; }
+.vo-door-plate--quiet::after { content: ''; position: absolute; inset: -10px -6px; }
+.vo-door-plate--quiet.vo-door-plate--on { opacity: 1; background: rgba(17, 24, 39, 0.92); }
+.vo-door-plate--quiet:focus-visible { outline: 2px solid #fff; outline-offset: 2px; opacity: 1; }
 `
 function ensureDoorStyle() {
   if (typeof document === 'undefined' || document.getElementById(DOOR_STYLE_ID)) return
@@ -232,13 +247,36 @@ function escapeHtml(t: string): string {
   return t.replace(/[&<>"']/g, ch => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[ch]!))
 }
 
-/** MarkersPlugin configs for a traced doorway: dark edge, coloured outline, name plate. */
+/**
+ * MarkersPlugin configs for a traced doorway: dark edge, coloured outline, name plate.
+ * `quiet` (door portal): a faint white edge, the dark edge only when lit, and a
+ * small plate that is a real button (keyboard and screen readers).
+ */
 export function doorwayMarkers(
   ids: { edge: string; outline: string; plate?: string },
-  door: { corners: Array<{ yaw: number; pitch: number }>; color?: string; name?: string },
+  door: { corners: Array<{ yaw: number; pitch: number }>; color?: string; name?: string; quiet?: boolean },
 ) {
   ensureDoorStyle()
   const polygon = door.corners.map(c => ({ yaw: c.yaw, pitch: c.pitch }))
+  if (door.quiet) {
+    const list: any[] = [
+      { id: ids.edge, polygon, className: 'vo-doorway-edge vo-doorway--quiet', zIndex: 2,
+        svgStyle: { fill: 'none', stroke: 'rgba(0, 0, 0, 0.3)', strokeWidth: '5px', strokeLinejoin: 'round' } },
+      { id: ids.outline, polygon, className: 'vo-doorway vo-doorway--quiet', zIndex: 3,
+        svgStyle: { fill: '#ffffff', stroke: '#ffffff', strokeWidth: '1.5px', strokeLinejoin: 'round' } },
+    ]
+    if (ids.plate && door.name) {
+      const name = escapeHtml(door.name)
+      list.push({
+        id: ids.plate,
+        position: doorwayTop(door.corners),
+        html: `<button type="button" class="vo-door-plate vo-door-plate--quiet" aria-label="Go through to ${name}">${name}</button>`,
+        anchor: 'bottom center',
+        zIndex: 6,
+      })
+    }
+    return list
+  }
   const c = navColor(door.color)
   const list: any[] = [
     // Dark edge under the outline: readable on a white door or a pale wall.
@@ -330,7 +368,9 @@ export function attachFloorCursor(
     /** True while the cursor must stay hidden (scene transition, VR…). */
     isBlocked: () => boolean
     /** `via`: 'floor-pin' (a disc or pin) or 'floor-cursor' (the cursor arrow). */
-    onWalk: (targetSceneId: string, yaw: number, via: 'floor-pin' | 'floor-cursor') => void
+    onWalk: (targetSceneId: string, yaw: number, via: 'floor-pin' | 'floor-cursor', hotspotId: string) => void
+    /** A door portal was hovered, focused or tapped once: fetch its room ahead of the walk. */
+    onPrefetch?: (link: FloorCursorLink) => void
     /** Cursor disc following the mouse (ignored on touch screens). */
     cursor?: boolean
     /** The hotspot a click would walk to changed (mouse cursor only). */
@@ -411,10 +451,13 @@ export function attachFloorCursor(
     pinned = null
     shown = null
     highlighted = false
+    armed = null
+    clearTimeout(disarm)
     for (const link of links) {
       // The chevron (MarkersPlugin marker with the hotspot's id) stays for phones.
       if (hasMarker(link.hotspotId)) markers.updateMarker({ id: link.hotspotId, visible: false })
       const data = { type: 'floor-cursor', targetSceneId: link.targetSceneId }
+      if (isPortal(link)) { addDoorway(link, data); continue }
       const disc = { ...floorDiscMarker(SPOT_PREFIX + link.hotspotId, link, true), data }
       if (hasMarker(disc.id)) markers.updateMarker(disc)
       else markers.addMarker(disc)
@@ -424,13 +467,7 @@ export function attachFloorCursor(
         : { ...floorPinMarker(PIN_PREFIX + link.hotspotId, stand, touch), data }
       if (hasMarker(pin.id)) markers.removeMarker(pin.id)
       markers.addMarker(pin)
-      if (link.doorway?.length === 4) {
-        const ids = { edge: DOOR_EDGE_PREFIX + link.hotspotId, outline: DOOR_PREFIX + link.hotspotId, plate: PLATE_PREFIX + link.hotspotId }
-        for (const m of doorwayMarkers(ids, { corners: link.doorway, color: link.color, name: link.name })) {
-          if (hasMarker(m.id)) markers.removeMarker(m.id)
-          markers.addMarker({ ...m, data })
-        }
-      }
+      if (link.doorway?.length === 4) addDoorway(link, data)
     }
     hoveredPin = null
     if (gl) { safely(fitGlPins); viewer.needsUpdate() }
@@ -438,6 +475,55 @@ export function attachFloorCursor(
     if (!cursor) return
     ensureCursorMarkers()
     schedule()
+  }
+
+  function isPortal(link: FloorCursorLink): boolean {
+    return !!link.portal && link.doorway?.length === 4
+  }
+
+  function addDoorway(link: FloorCursorLink, data: Record<string, unknown>) {
+    const ids = { edge: DOOR_EDGE_PREFIX + link.hotspotId, outline: DOOR_PREFIX + link.hotspotId, plate: PLATE_PREFIX + link.hotspotId }
+    for (const m of doorwayMarkers(ids, { corners: link.doorway!, color: link.color, name: link.name, quiet: isPortal(link) })) {
+      if (hasMarker(m.id)) markers.removeMarker(m.id)
+      markers.addMarker({ ...m, data })
+    }
+    if (isPortal(link)) safely(() => wirePlateButton(link))
+  }
+
+  // The plate of a door portal is a <button>: Tab reaches it, focus lights the
+  // door, Enter/Space walks. A pointer click on it reaches the walk through
+  // MarkersPlugin's select-marker instead, so only keyboard clicks (detail 0) act here.
+  function wirePlateButton(link: FloorCursorLink) {
+    const btn = markers.getMarker(PLATE_PREFIX + link.hotspotId)?.domElement?.querySelector?.('button') as HTMLButtonElement | null
+    if (!btn) return
+    btn.addEventListener('focus', () => { lightDoor(link, true); prefetch(link) })
+    // Also fires when the room changes and the plate is removed: that door is gone then.
+    btn.addEventListener('blur', () => { if (armed !== link && links.includes(link)) lightDoor(link, false) })
+    btn.addEventListener('click', (e) => {
+      if (e.detail !== 0 || opts.isBlocked()) return
+      e.preventDefault()
+      walk(link, 'floor-pin')
+    })
+  }
+
+  const prefetched = new Set<string>()
+  function prefetch(link: FloorCursorLink) {
+    if (prefetched.has(link.targetSceneId)) return
+    prefetched.add(link.targetSceneId)
+    try { opts.onPrefetch?.(link) } catch { /* a preload failing must not stop the door */ }
+  }
+
+  /** Touch: the door portal lit by a first tap (a second tap on it walks). */
+  let armed: FloorCursorLink | null = null
+  let disarm = 0
+  function arm(link: FloorCursorLink | null) {
+    if (armed && armed !== link) lightDoor(armed, false)
+    armed = link
+    clearTimeout(disarm)
+    if (!link) return
+    lightDoor(link, true)
+    prefetch(link)
+    disarm = window.setTimeout(() => arm(null), DOOR_ARM_MS)
   }
 
   function hideMarker(id: string | null) {
@@ -484,6 +570,8 @@ export function attachFloorCursor(
     let best: Hit | null = null
     let fallback: Hit | null = null
     for (const link of links) {
+      // Door portals are walked through by the door itself, not the floor cursor.
+      if (isPortal(link)) continue
       const turn = Math.abs(yawDiff(link.yaw, yaw))
       if (turn > FALLBACK_RANGE) continue
       const s = floorPoint(link.yaw, spotPitch(link))
@@ -534,6 +622,8 @@ export function attachFloorCursor(
 
   function update() {
     frame = 0
+    // A door portal names itself on its plate: no second name at the mouse, no floor ring.
+    if (pinned && isPortal(pinned)) { hide(); return }
     if (pinned && pinMouse && !opts.isBlocked()) { showPinned(pinned, pinMouse); return }
     if (!cursor || !mouse || settle || opts.isBlocked()) { hide(); return }
     const pos = viewer.dataHelper.viewerCoordsToSphericalCoords(mouse)
@@ -598,10 +688,14 @@ export function attachFloorCursor(
     return null
   }
   /** Lights the doorway outline and lifts its plate together, whichever part is hovered. */
-  const lightDoor = (link: FloorCursorLink, on: boolean) => {
+  function lightDoor(link: FloorCursorLink, on: boolean) {
+    // The plugin clears a room's markers before node-changed reaches syncScene.
+    if (!hasMarker(DOOR_PREFIX + link.hotspotId)) return
     safely(() => {
       const outline = markers.getMarker(DOOR_PREFIX + link.hotspotId)?.domElement as Element | undefined
       outline?.classList.toggle('vo-doorway--on', on)
+      const edge = markers.getMarker(DOOR_EDGE_PREFIX + link.hotspotId)?.domElement as Element | undefined
+      edge?.classList.toggle('vo-doorway--on', on)
       const plate = markers.getMarker(PLATE_PREFIX + link.hotspotId)?.domElement?.querySelector?.('.vo-door-plate') as Element | undefined
       plate?.classList.toggle('vo-door-plate--on', on)
     })
@@ -627,7 +721,7 @@ export function attachFloorCursor(
   }
   const onEnterMarker = (e: any) => {
     const door = doorLink(e)
-    if (door) { pinned = door; lightDoor(door, true); schedule(); return }
+    if (door) { pinned = door; lightDoor(door, true); if (isPortal(door)) prefetch(door); schedule(); return }
     const link = pinLink(e)
     if (!link) return
     pinned = link
@@ -674,8 +768,9 @@ export function attachFloorCursor(
   const walk = (link: FloorCursorLink, via: 'floor-pin' | 'floor-cursor') => {
     pressed = null
     pinned = null
+    if (armed) arm(null)
     hide()
-    opts.onWalk(link.targetSceneId, link.yaw, via)
+    opts.onWalk(link.targetSceneId, link.yaw, via, link.hotspotId)
   }
   const onSelect = (e: any) => {
     const id = String(e?.marker?.id ?? '')
@@ -685,6 +780,9 @@ export function attachFloorCursor(
       ? links.find(l => SPOT_PREFIX + l.hotspotId === id || PIN_PREFIX + l.hotspotId === id) ?? null
       : (id === ARROW_ID ? (pressed ?? target) : doorLink(e))
     if (!link) return
+    // Door portal on a touch screen: the first tap on the door lights it, names
+    // it and starts fetching the room; a second tap (or a tap on its name) walks.
+    if (touch && isPortal(link) && armed !== link && !id.startsWith(PLATE_PREFIX)) { arm(link); return }
     walk(link, id === ARROW_ID ? 'floor-cursor' : 'floor-pin')
   }
   // A click (PSV: no drag past its threshold) on the panorama that hit no
@@ -738,6 +836,7 @@ export function attachFloorCursor(
   return {
     destroy() {
       destroyed = true
+      clearTimeout(disarm)
       beacons?.destroy()
       if (frame) cancelAnimationFrame(frame)
       viewer.removeEventListener('position-updated', onViewChangedGl)

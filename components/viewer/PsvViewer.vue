@@ -861,7 +861,7 @@ import {
 import { attachFloorCursor, type FloorCursorController } from '~/shared/utils/viewerAdapters/floorCursor'
 import { attachGroundArrows, type GroundArrowsController } from '~/shared/utils/viewerAdapters/groundArrows'
 import { attachSceneLimit, sceneLimitOf } from '~/shared/focus/sceneLimits'
-import { viewerOptionsOf, dockStartsOpen, exploreOnlySceneIds, guidedOnlySceneIds, hasOwnStartView, startSceneId, withoutLinksInto } from '~/shared/utils/viewerOptions'
+import { viewerOptionsOf, introStyle, dockStartsOpen, exploreOnlySceneIds, guidedOnlySceneIds, hasOwnStartView, startSceneId, withoutLinksInto } from '~/shared/utils/viewerOptions'
 import { highlightsByScene } from '~/shared/spotlight/fromHotspot'
 import { attachSpotlights, setSpotlightHighlights, setSpotlightUrls, spotlightWeakDevice, type SpotlightController, type SpotlightObject } from '~/shared/spotlight'
 import { SPOT_TEXT } from '~/shared/spotlight/strings'
@@ -871,9 +871,12 @@ import { floorGlyph, isFloorIcon } from '~/shared/utils/hotspotIcons'
 import { buildDockFloors, dockFloorOf, withInteriorsTab, INTERIORS_TAB_ID, OTHER_FLOOR_ID } from '~/shared/utils/dockFloors'
 import GlassDock from '~/components/ui/GlassDock.vue'
 import { framedView, keepWidthZoom, type FrameEnv } from '~/shared/utils/phoneFrame'
+import { doorPortalsOn, doorWalk, isDoorPortal } from '~/shared/utils/doorPortal'
+import { introSkipReason, playIntro } from '~/shared/utils/viewerAdapters/introAnimation'
 import {
   initVirtualTourViewer,
   vtGoToNode,
+  vtPrefetchScene,
   vtWalkToNode,
   vtToggleMarkerActive,
   focusHotspot,
@@ -2782,6 +2785,8 @@ async function initVT() {
           autoRotateActive.value = false // nothing turns on load; the autorotate event flips it later
           vtActiveNodeId.value = startNodeId
           emit('loaded')
+          // Next tick: vtHandle is set once initVirtualTourViewer has returned.
+          setTimeout(() => { if (version === vtInitVersion && vtHandle.value) maybePlayIntro(vtHandle.value, !!validHashScene, autoRotate) }, 0)
         },
         onError: (err, failedNodeId) => {
           if (version !== vtInitVersion) return
@@ -2915,6 +2920,8 @@ async function initVT() {
     const allHS = explorerHotspots()
     const floorNav = floorNavEnabled()
     const isFloorLink = (h: Hotspot) => h.type === 'scene_link' && !!h.targetSceneId && !isInteriorLink(h) && (floorNav || isFloorIcon(h.icon))
+    const doors = doorPortalsOn()
+    const isPortal = (h: Hotspot) => doors && isDoorPortal(h)
     if (Object.values(allHS).some(list => list.some(isFloorLink))) {
       try {
         const sceneName = (id: string) => mappedScenes.find(s => s.id === id)?.title || 'Next scene'
@@ -2925,9 +2932,11 @@ async function initVT() {
               hotspotId: h.id, targetSceneId: h.targetSceneId!, name: sceneName(h.targetSceneId!), yaw: h.yaw, pitch: h.pitch,
               glyph: floorGlyph(h.icon), color: h.navColor, floorLabel: h.floorLabel,
               doorway: h.corners?.length === 4 ? h.corners : undefined, scale: Number(h.scale || 1), hoverScale: Number(h.hoverScale || 1.3),
+              portal: isPortal(h),
             })),
           isBlocked: () => vtTransitioning.value || vtFocusing.value || stereoActive.value || chromeHidden.value || spotPlacing.value || !!spotlightCtl?.claimsPointer() || !!screensCtl?.claimsTap(),
-          onWalk: (targetSceneId, yaw, via) => walkThroughFloorCursor(handle, targetSceneId, yaw, via),
+          onWalk: (targetSceneId, yaw, via, hotspotId) => walkThroughFloorCursor(handle, targetSceneId, yaw, via, null, null, false, hotspotId),
+          onPrefetch: (link) => vtPrefetchScene(handle, mappedScenes.find(sc => sc.id === link.targetSceneId)),
           cursor: floorNav,
           onTarget: (link) => groundArrowsCtl?.highlightYaw(link ? link.yaw : null),
         })
@@ -2940,7 +2949,7 @@ async function initVT() {
         try {
           groundArrowsCtl = attachGroundArrows(handle, {
             getLinks: (sceneId) => (allHS[sceneId] ?? [])
-              .filter(isFloorLink)
+              .filter(h => isFloorLink(h) && !isPortal(h))
               .map(h => ({ hotspotId: h.id, targetSceneId: h.targetSceneId!, name: mappedScenes.find(sc => sc.id === h.targetSceneId)?.title || 'Next scene', yaw: h.yaw, pitch: h.pitch })),
             isBlocked: () => vtTransitioning.value || vtFocusing.value || stereoActive.value || chromeHidden.value || spotPlacing.value
               || journeyRunning.value || !!routeGuide.value || showVenue.value || showPhotos.value,
@@ -3203,15 +3212,48 @@ async function handleMarkerClick(handle: PsvViewerHandle, markerId: string, type
   emit('hotspot-click', markerId)
 }
 
-// Same walk as clicking the floor arrow of that link.
-async function walkThroughFloorCursor(handle: PsvViewerHandle, targetSceneId: string, yaw: number | null, via: string, afterId: string | null = null, face: { yaw: number; pitch: number } | null = null, reverse = false) {
+// ── Opening animation (Tour Settings, viewer_options.intro) ──────────────────
+// Off unless the owner turned it on. The first room opens as a little planet
+// and settles into its start view; the visitor's first touch stops it.
+function maybePlayIntro(handle: PsvViewerHandle, deepLink: boolean, autoRotate: boolean) {
+  const viewer = handle.viewer
+  if (!viewer || typeof window === 'undefined') return
+  const conn = (navigator as any).connection
+  const skip = introSkipReason({
+    style: introStyle(props.tour),
+    reducedMotion: !!window.matchMedia?.('(prefers-reduced-motion: reduce)').matches,
+    saveData: !!conn?.saveData,
+    liteMode: isLiteMode.value,
+    deepLink,
+    guided: journeyRunning.value,
+    aerial: showAerial.value,
+    hosted: !!props.hideIntro,
+  })
+  if (skip) return
+  const at = viewer.getPosition?.()
+  const zoom = viewer.getZoomLevel?.()
+  if (!at || typeof zoom !== 'number') return
+  // Starts as the opening screen fades (600 ms), so the planet is seen settling.
+  void playIntro(viewer, { yaw: at.yaw, pitch: at.pitch, zoom }, { delayMs: 450 }).then((played) => {
+    $posthog?.capture(played ? 'intro_played' : 'intro_skipped')
+    // The owner's auto-rotate picks up where the animation ends (PSV's own pairing).
+    if (played && autoRotate && vtHandle.value === handle && !isAutorotateEnabled(handle)) toggleAutorotate(handle)
+  })
+}
+
+// Same walk as clicking the floor arrow of that link. `hotspotId`: the link
+// clicked; a door portal walks to the door's centre and arrives on its view.
+async function walkThroughFloorCursor(handle: PsvViewerHandle, targetSceneId: string, yaw: number | null, via: string, afterId: string | null = null, face: { yaw: number; pitch: number } | null = null, reverse = false, hotspotId: string | null = null) {
   if (vtTransitioning.value || vtActiveNodeId.value === targetSceneId) return
   vtTransitioning.value = true
-  navVia = via
+  const door = hotspotId && doorPortalsOn() ? findHotspot(hotspotId) : null
+  const isDoor = !!door && isDoorPortal(door)
+  navVia = isDoor ? 'door' : via
   pendingEntry = null
   walkedInto = targetSceneId
   try {
-    const success = await vtWalkToNode(handle, targetSceneId, walkTo(targetSceneId, yaw, afterId, face, reverse))
+    const plan = walkTo(targetSceneId, yaw, afterId, face, reverse)
+    const success = await vtWalkToNode(handle, targetSceneId, isDoor ? doorWalk(plan, { corners: door!.corners!, view: door!.view }) : plan)
     if (!success) { vtTransitioning.value = false; walkedInto = null; navVia = null }
   } catch {
     vtTransitioning.value = false

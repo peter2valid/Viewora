@@ -54,25 +54,27 @@ The official intro demo works like this. It starts in "little planet" (pitch −
 |---|---|
 | `sourceSceneId` / `targetSceneId` | hotspot `scene_id` / `targetSceneId` (existing) |
 | `anchor` | hotspot `yaw`/`pitch` (existing), set to the door's centre |
-| door outline | `points` (existing, polygon of 4–8 spherical points) |
+| door outline | `corners` (existing: the editor's "Trace the doorway", 4 corners) |
 | `targetView` | `view` (existing field, already validated by zod) |
 | `appearance.label` | `label` (existing) |
 | `transition.type` / `prefetch` | not stored in slice 1. Fixed: walk, prefetch on hover or focus. |
 | `maskAsset` | not built (see Rejected alternatives) |
 | `reverseLink` | the editor's return-link toggle, which creates an ordinary door link back |
 
-The only backend change is `link_style: z.enum(['interior', 'door'])` in `routes/hotspots.ts`, plus the matching mapper and `autoLinkPlan` checks. This writes to an existing table's `content` jsonb, so **it needs your OK under the CLAUDE.md "ask first" rule**. No migration is needed.
+The only backend change is `link_style: z.enum(['interior', 'door'])` in `routes/hotspots.ts`, with a rule that a door must have its 4 traced corners. This writes to an existing table's `content` jsonb, which the user approved on 2026-12-16. No migration is needed.
+
+**Changed during the build:** the editor already had "Trace the doorway" (4 `corners`), and the floor cursor already drew traced doorways with a room-name plate (`floorCursor.ts` `doorwayMarkers`). So a door portal is that traced doorway in a new quiet look, not a new polygon type.
 
 **Viewer.**
-- In `buildTourNodes`, draw door links as a Markers `polygon`: fill nearly transparent and a 1 px edge at low opacity, with no glow and no pulse. A small label chip appears next to it on hover or keyboard focus. Door links stay out of the VirtualTour `links` array, so they get no floor arrow.
+- `floorCursor.ts` draws door links as the traced doorway in a **quiet** look: a 1.5 px white edge at 0.3 opacity with no fill, no draw-in animation, no glow and no pulse. The plate is a small `<button>`. There is no floor disc or pin. Door links stay out of the VirtualTour `links` array (no plugin floor arrow), the ground-arrow ring and the floor cursor's aim.
 - **Hover, focus or first tap**: the outline and label show, and `preloadPreview` plus `prefetchSceneTiles` start.
 - **Touch**: the first tap reveals, the second tap walks. A tap on the label walks straight away.
 - **Confirmed activation**: reuse `vtWalkToNode` with `towardYaw` set to the door's centre and `arrive` set to `view` when the author gave one, otherwise to `planWalk`. `stepScale` comes from the door's angular height. The arrival zoom is `view.zoom` when it is set.
 - A per-viewer "walking" lock stops a second activation from starting another walk.
 - **Fallbacks**: reduced motion, phone motion or `lite` mode get the existing crossfade path. No black frame: the old room stays drawn until the fade ends, as now.
-- **Accessibility**: the polygon cannot take keyboard focus. Each door gets a visually hidden `<button>` ("Go through to {room}"), and focusing it reveals that door.
+- **Accessibility**: the plate itself is the `<button>` ("Go through to {room}"). Tab reaches it, focus lights the door, and Enter or Space walks through.
 
-**Editor.** In the link panel, a third style next to Floor arrow and See interior: **Door**. It reuses the polygon drawing already built for plots and areas (`points`). It adds "Use current view as arrival view" in the target room, which writes `view`.
+**Editor.** In the link panel, a third style next to Floor arrow and See interior: **Door** (shown with `?doors=1`, or when a link is already a door). It uses the existing doorway trace. "Arrive facing → Choose in the next room" saves the door, opens the target room with a bar ("Use this view" / "Cancel"), writes `view` on the door and comes back.
 
 ### B. Opening animation (opt-in)
 
@@ -108,3 +110,19 @@ The only backend change is `link_style: z.enum(['interior', 'door'])` in `routes
 2. **Slice B1:** the opt-in opening animation, cancellable, with skip rules and analytics.
 
 Each slice stops for review before the next.
+
+## 8. As built (2026-12-16)
+
+- **Backend:** `link_style` accepts `'door'`, which needs 4 `corners`. `viewer_options.intro` accepts `'planet'`.
+- **App, shared:**
+  - `shared/utils/doorPortal.ts`: flag, door centre, step length and the door walk.
+  - `shared/utils/introRules.ts`: when the intro plays.
+  - `shared/utils/viewerAdapters/introAnimation.ts`: `utils.Animation` little planet → start view; stopped by pointer, wheel, key, a panorama change, or a walk (`stopIntro`).
+- **App, viewer:**
+  - `floorCursor.ts`: quiet doorway, button plate, and on touch a first tap that lights the door and a second that walks.
+  - `psvAdapter.ts`: no plugin arrow for doors, `arriveZoom`, `vtPrefetchScene`.
+  - `PsvViewer.vue`: the door walk, and the intro started on ready.
+- **App, editor:**
+  - Door style, arrival-view pick and the "Opening animation" switch in Tour Settings.
+  - The dock and the intro are saved in one request.
+- **Unit tests:** `tests/doorPortal.test.ts` and `tests/introRules.test.ts`, plus backend `hotspotContent` and `viewerOptions`.

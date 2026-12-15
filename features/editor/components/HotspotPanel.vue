@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { orderedHighlights, isHighlight as isHighlightShape } from '~/shared/spotlight/fromHotspot'
 import { ref, computed, watch } from 'vue'
+import { doorPortalsOn } from '~/shared/utils/doorPortal'
 import type { EditorHotspot } from '../mappers'
 import { HOTSPOT_ICONS_BY_KEY, ICON_GROUPS, PICKER_ICON_DEFS, TYPE_DEFAULT_ICON, NAV_SETS, isFloorChangeIcon, navIconPreview, navPickerIcon, navSetOf } from '~/shared/utils/hotspotIcons'
 import { DEFAULT_NAV_COLOR, NAV_COLORS } from '~/shared/utils/navGlyphs'
@@ -52,6 +53,8 @@ const emit = defineEmits<{
   (e: 'redraw-plot', keep?: boolean): void
   /** Highlight: save where the camera is now as where it lands. */
   (e: 'use-view'): void
+  /** Door portal: choose, in the room it opens, which way visitors face on arrival. */
+  (e: 'pick-arrival'): void
   (e: 'split-plot', grid: { rows: number; cols: number }): void
   (e: 'copy-style'): void
   (e: 'paste-style'): void
@@ -267,7 +270,7 @@ function updateDraft(patch: Partial<typeof props.draft>) {
 }
 
 /** Switching style also swaps the default label, but never one the owner typed. */
-function setLinkStyle(style: 'interior' | undefined) {
+function setLinkStyle(style: 'interior' | 'door' | undefined) {
   const label = props.draft.label.trim()
   const isDefault = !label || label === 'Go to next room' || label === 'See interior'
   updateDraft({
@@ -275,6 +278,9 @@ function setLinkStyle(style: 'interior' | undefined) {
     ...(isDefault ? { label: style === 'interior' ? 'See interior' : 'Go to next room' } : {}),
   })
 }
+
+/** Door portals are behind ?doors=1 until signed off; a door already set stays editable. */
+const showDoorStyle = computed(() => doorPortalsOn() || props.draft.linkStyle === 'door')
 </script>
 
 <template>
@@ -713,13 +719,20 @@ function setLinkStyle(style: 'interior' | undefined) {
             <!-- Scene link: floor chevron (walk) or a badge on an object (see inside a car) -->
             <div v-if="draft.type === 'scene_link'" class="hs-field">
               <label class="hs-field-label">Show as</label>
-              <div class="hs-status-row hs-status-row--2">
+              <div class="hs-status-row" :class="showDoorStyle ? 'hs-status-row--3' : 'hs-status-row--2'">
                 <button
                   class="hs-status-btn"
-                  :class="{ 'hs-status-btn--on': draft.linkStyle !== 'interior' }"
+                  :class="{ 'hs-status-btn--on': !draft.linkStyle }"
                   style="--st-color: #ffffff"
                   @click="setLinkStyle(undefined)"
                 >Floor arrow</button>
+                <button
+                  v-if="showDoorStyle"
+                  class="hs-status-btn"
+                  :class="{ 'hs-status-btn--on': draft.linkStyle === 'door' }"
+                  style="--st-color: #ffffff"
+                  @click="setLinkStyle('door')"
+                >Door</button>
                 <button
                   class="hs-status-btn"
                   :class="{ 'hs-status-btn--on': draft.linkStyle === 'interior' }"
@@ -729,6 +742,37 @@ function setLinkStyle(style: 'interior' | undefined) {
               </div>
               <p v-if="draft.linkStyle === 'interior'" class="hs-hint">
                 Place it on the car. Visitors get a "Back to showroom" button while inside.
+              </p>
+              <p v-else-if="draft.linkStyle === 'door'" class="hs-hint">
+                Visitors see the real door with a faint edge and the room name. It lights up when they point at it, and tapping it walks them through. Trace the door's 4 corners below.
+              </p>
+            </div>
+
+            <!-- Door portal: which way visitors face once through -->
+            <div v-if="draft.type === 'scene_link' && draft.linkStyle === 'door'" class="hs-field">
+              <label class="hs-field-label">Arrive facing</label>
+              <div class="hs-spatial-actions">
+                <button type="button" class="hs-btn-trace" :disabled="!draft.targetSceneId || draft.corners?.length !== 4" @click="$emit('pick-arrival')">
+                  {{ draft.view ? 'Choose again' : 'Choose in the next room' }}
+                </button>
+                <button
+                  v-if="draft.view"
+                  type="button"
+                  class="hs-btn-clear-trace"
+                  aria-label="Remove the arrival view"
+                  @click="updateDraft({ view: undefined })"
+                >
+                  <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5">
+                    <path d="M18 6L6 18M6 6l12 12"/>
+                  </svg>
+                </button>
+              </div>
+              <p class="hs-hint">
+                {{ draft.view
+                  ? 'Set. Visitors arrive facing the view you chose.'
+                  : draft.corners?.length === 4
+                    ? 'Not set: visitors face the way they were walking. Choose it to be sure.'
+                    : 'Trace the door first, then choose which way visitors face once through.' }}
               </p>
             </div>
 
@@ -1076,6 +1120,7 @@ function setLinkStyle(style: 'interior' | undefined) {
 .hs-field-row { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
 .hs-status-row { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; }
 .hs-status-row--2 { grid-template-columns: repeat(2, 1fr); }
+.hs-status-row--3 { grid-template-columns: repeat(3, 1fr); }
 .hs-status-btn {
   height: 32px; border-radius: 9px;
   border: 1px solid rgba(255,255,255,0.1);

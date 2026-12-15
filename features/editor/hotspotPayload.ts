@@ -39,7 +39,7 @@ export type EditDraft = {
   plotPrice?: string
   plotSize?: string
   arrowWidth?: number
-  linkStyle?: 'interior'
+  linkStyle?: 'interior' | 'door'
   /** info only: animated card look; '' = the standard pin. */
   cardStyle?: string
   /** info only: the card's accent (NAV_COLORS key); '' = blue. */
@@ -115,7 +115,7 @@ export function draftFromHotspot(h: EditorHotspot, targetSceneId = h.targetScene
   }
 }
 
-export function defaultLabel(d: Pick<EditDraft, 'kind' | 'type'> & { linkStyle?: 'interior' }): string {
+export function defaultLabel(d: Pick<EditDraft, 'kind' | 'type'> & { linkStyle?: 'interior' | 'door' }): string {
   if (d.kind) return LAND_DEFAULT_LABEL[d.kind]
   if (d.type === 'scene_link') return d.linkStyle === 'interior' ? 'See interior' : 'Go to next room'
   return 'Info hotspot'
@@ -159,6 +159,11 @@ export function buildContent(d: EditDraft): Record<string, any> {
     }
   }
 
+  // Door portal: where visitors arrive facing in the next room (absent = worked out from the tour).
+  if (d.type === 'scene_link' && d.linkStyle === 'door' && d.corners?.length === 4 && d.view) {
+    content.view = { yaw: d.view.yaw, pitch: d.view.pitch, zoom: Math.max(0, Math.min(100, Math.round(d.view.zoom))) }
+  }
+
   return {
     ...content,
     icon: d.icon || undefined,
@@ -171,7 +176,9 @@ export function buildContent(d: EditDraft): Record<string, any> {
     strokeScale: Number(d.strokeScale || 1),
     corners: d.corners?.length === 4 ? d.corners : undefined,
     image_url: d.imageUrl || undefined,
-    link_style: d.type === 'scene_link' && d.linkStyle === 'interior' ? 'interior' : undefined,
+    link_style: d.type === 'scene_link' && d.linkStyle === 'interior' ? 'interior'
+      // A door needs its traced doorway (the API checks the same); without one it saves as a plain link.
+      : d.type === 'scene_link' && d.linkStyle === 'door' && d.corners?.length === 4 ? 'door' : undefined,
     card_style: d.type === 'info' && !d.kind && isCardStyle(d.cardStyle) ? d.cardStyle : undefined,
     card_color: d.type === 'info' && !d.kind && isCardStyle(d.cardStyle) && d.cardColor ? d.cardColor : undefined,
     card_icon_color: d.type === 'info' && !d.kind && isCardStyle(d.cardStyle) && d.cardIconColor ? d.cardIconColor : undefined,

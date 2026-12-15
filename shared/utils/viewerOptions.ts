@@ -6,6 +6,8 @@ export type DockStart = 'open' | 'closed'
 export interface ViewerOptions {
   /** The scene dock when a visitor opens the tour. Absent: the page's own default. */
   dock?: DockStart
+  /** Opening animation (shared/utils/viewerAdapters/introAnimation.ts). Absent: no camera move on load. */
+  intro?: 'planet'
   /** The scene the tour opens on. Absent (or deleted since): the first scene. */
   start_scene_id?: string | null
   /** Scenes for guided visits only: left out when a visitor explores on their own. */
@@ -20,6 +22,11 @@ export function viewerOptionsOf(tourOrSpace: any): ViewerOptions {
   const space = tourOrSpace?.space ?? tourOrSpace
   const o = space?.property_360_settings?.[0]?.viewer_options
   return o && typeof o === 'object' ? o : {}
+}
+
+/** The opening animation the owner chose, if any. */
+export function introStyle(tourOrSpace: any): 'planet' | null {
+  return viewerOptionsOf(tourOrSpace).intro === 'planet' ? 'planet' : null
 }
 
 /** Does the dock start open? The owner's choice, else `fallback` (the page's default). */

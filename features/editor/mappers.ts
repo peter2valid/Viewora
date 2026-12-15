@@ -1,4 +1,5 @@
 import type { Hotspot } from '~/domain/hotspot'
+import { linkStyleOf } from '~/shared/utils/doorPortal'
 
 export type EditorHotspot = Hotspot & {
   description?: string
@@ -32,7 +33,7 @@ export function mapDbHotspot(h: any): EditorHotspot {
     plotPrice: h?.content?.plot_price ?? undefined,
     plotSize: h?.content?.plot_size ?? undefined,
     arrowWidth: h?.content?.arrow_width ?? undefined,
-    linkStyle: h?.content?.link_style === 'interior' ? 'interior' : undefined,
+    linkStyle: linkStyleOf(h?.content?.link_style),
     cardStyle: h?.content?.card_style ?? undefined,
     cardColor: h?.content?.card_color ?? undefined,
     cardIconColor: h?.content?.card_icon_color ?? undefined,

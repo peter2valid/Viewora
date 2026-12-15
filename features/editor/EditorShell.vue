@@ -46,6 +46,9 @@
       :trace-closable="traceClosable"
       :trace-can-finish="traceCanFinish"
       :redrawing-plot="Boolean(redrawPlotId)"
+      :arrival-pick="arrivalPick ? { doorName: arrivalPick.doorName } : null"
+      @use-arrival="useArrivalView"
+      @cancel-arrival="cancelArrivalPick"
       @error="showToast($event.message, 'error')"
       @add-hotspot="handleViewerAddHotspot"
       @hotspot-click="handleHotspotClick"
@@ -109,6 +112,7 @@
       @start-tracing="startTracing"
       @redraw-plot="startPlotDrawing(editorStore.selectedHotspotId, editDraft.kind === 'zone' || editDraft.kind === 'road' || editDraft.kind === 'object' || editDraft.kind === 'area' || editDraft.kind === 'screen' ? editDraft.kind : 'plot', !!$event)"
       @use-view="useHighlightView"
+      @pick-arrival="startArrivalPick"
       @reorder-highlights="reorderHighlights"
       @toggle-highlight-hidden="setHighlightHidden"
       @delete-highlight="deleteHotspot"
@@ -591,6 +595,27 @@
                     <span class="ts-toggle-thumb" />
                   </button>
                 </div>
+
+                <div class="ts-toggle-row">
+                  <div>
+                    <div id="ts-intro-label" class="ts-field__label">Opening animation</div>
+                    <div class="ts-toggle-sub">
+                      {{ introDraft
+                        ? 'The first photo opens as a small planet and settles into its start view (about 2 seconds). Any touch stops it.'
+                        : 'The first photo opens still, facing its start view.' }}
+                    </div>
+                  </div>
+                  <button
+                    class="ts-toggle"
+                    :class="{ 'ts-toggle--on': introDraft }"
+                    role="switch"
+                    aria-labelledby="ts-intro-label"
+                    :aria-checked="introDraft"
+                    @click="introDraft = !introDraft"
+                  >
+                    <span class="ts-toggle-thumb" />
+                  </button>
+                </div>
               </div>
 
               <div class="ts-section">
@@ -851,6 +876,7 @@ import { navigateTo } from '#imports'
 import { usePlanStore } from '~/stores/plan'
 import { useApiFetch } from '~/composables/useApiFetch'
 import { type EditorHotspot, mapDbHotspot, mapDbHotspots } from '~/features/editor/mappers'
+import { draftProblem } from '~/features/editor/hotspotTypeSwitch'
 import { createSerialWrites, createWriteTracker, mergeById } from '~/shared/utils/editorWrites'
 import { resolveStartView } from '~/domain/scene'
 import {
@@ -865,7 +891,7 @@ import { setSpotlightHighlights } from '~/shared/spotlight'
 import { highlightsByScene } from '~/shared/spotlight/fromHotspot'
 import { insideLimit, sceneLimitOf, yawWidth, type SceneLimit } from '~/shared/focus/sceneLimits'
 import { useEditorUndo } from '~/features/editor/composables/useEditorUndo'
-import { hasOwnStartView, dockStartsOpen, exploreOnlySceneIds, guidedOnlySceneIds, sceneAudience, startSceneId, withSceneAudience, type DockStart, type SceneAudience, viewerOptionsOf } from '~/shared/utils/viewerOptions'
+import { hasOwnStartView, dockStartsOpen, introStyle, exploreOnlySceneIds, guidedOnlySceneIds, sceneAudience, startSceneId, withSceneAudience, type DockStart, type SceneAudience, viewerOptionsOf } from '~/shared/utils/viewerOptions'
 import SpotlightsSection from '~/features/editor/components/SpotlightsSection.vue'
 import { useEditorSpotlights } from '~/features/editor/composables/useEditorSpotlights'
 import { resolveNadirCover, type NadirCoverSettings } from '~/shared/utils/viewerAdapters/nadirCover'
@@ -1085,6 +1111,7 @@ const undo = useEditorUndo({
 })
 
 const {
+  setDoorArrival,
   editDraft,
   savingHotspot,
   addingHotspot,
@@ -1182,7 +1209,7 @@ onMounted(async () => {
 const saveStartView = undo.capture('Start view', saveStartViewRaw)
 const setAudience = undo.capture('Where the scene shows', setAudienceRaw)
 const setStartScene = undo.capture('Start scene', setStartSceneRaw)
-const saveDockSetting = undo.capture('Scene list setting', saveDockSettingRaw)
+const saveDockSetting = undo.capture('Arrival settings', saveDockSettingRaw)
 const saveRenameScene = undo.capture('Rename scene', saveRenameSceneRaw)
 const patchCategory = undo.capture('Category', patchCategoryRaw)
 const handleCombineScenes = undo.capture('Category', handleCombineScenesRaw)
@@ -1302,22 +1329,28 @@ function saveNadirCover() {
 // Own request too: on a database without migration-viewer-options.sql only this fails.
 const savedDock = computed<DockStart>(() => dockStartsOpen(space.value, true) ? 'open' : 'closed')
 const dockDraft = ref<DockStart>('open')
-watch(showSettingsPanel, (open) => { if (open) dockDraft.value = savedDock.value })
+// Opening animation (viewer_options.intro): off unless the owner turns it on.
+const savedIntro = computed(() => introStyle(space.value) === 'planet')
+const introDraft = ref(false)
+watch(showSettingsPanel, (open) => { if (open) { dockDraft.value = savedDock.value; introDraft.value = savedIntro.value } })
 
+// Dock and opening animation go in one request, so two saves can't overwrite each other.
 function saveDockSettingRaw() {
-  const next = dockDraft.value
-  const prev = savedDock.value
-  if (next === prev) return
-  const setLocal = (dock: DockStart) => {
+  const next = { dock: dockDraft.value, intro: introDraft.value ? 'planet' as const : undefined }
+  const prev = { dock: savedDock.value, intro: savedIntro.value ? 'planet' as const : undefined }
+  if (next.dock === prev.dock && next.intro === prev.intro) return
+  const setLocal = (o: { dock: DockStart; intro: 'planet' | undefined }) => {
     if (!space.value) return
     const s0 = space.value.property_360_settings?.[0] ?? {}
-    space.value = { ...space.value, property_360_settings: [{ ...s0, viewer_options: { ...(s0.viewer_options ?? {}), dock } }] }
+    const vo = { ...(s0.viewer_options ?? {}), dock: o.dock, intro: o.intro }
+    if (!o.intro) delete vo.intro
+    space.value = { ...space.value, property_360_settings: [{ ...s0, viewer_options: vo }] }
   }
   setLocal(next)
-  apiFetch(`/spaces/${props.spaceId}/settings`, { method: 'PATCH', body: { viewer_options: { ...viewerOptionsOf(space.value), dock: next } } })
+  apiFetch(`/spaces/${props.spaceId}/settings`, { method: 'PATCH', body: { viewer_options: viewerOptionsOf(space.value) } })
     .catch((e: any) => {
-      if (savedDock.value === next) setLocal(prev)
-      showToast(e?.data?.statusMessage || 'Failed to save the scene list setting', 'error')
+      if (savedDock.value === next.dock && (introStyle(space.value) === 'planet') === !!next.intro) setLocal(prev)
+      showToast(e?.data?.statusMessage || 'Failed to save the arrival settings', 'error')
     })
 }
 
@@ -1432,6 +1465,46 @@ function useHighlightView() {
   if (!v) { showToast('Open a scene first', 'error'); return }
   patchHotspotDraft({ view: { yaw: v.yaw, pitch: v.pitch, zoom: Math.round(v.zoom ?? 50) } })
   showToast('View set. Save the highlight to keep it.')
+}
+
+// ── Door portal: which way visitors face once through ────────────────────────
+// The door is saved, the editor opens the room it leads to, the owner turns to
+// face the way visitors should arrive, and "Use this view" saves it on the door.
+const arrivalPick = ref<{ sceneId: string; hotspotId: string; doorName: string } | null>(null)
+
+async function startArrivalPick() {
+  const id = editorStore.selectedHotspotId
+  const d = editDraft.value
+  if (!id || d.type !== 'scene_link' || !d.targetSceneId) return
+  const problem = draftProblem(d)
+  if (problem) { showToast(problem, 'error'); return }
+  saveHotspotEdit({ addBack: false })
+  const doorName = scenes.value.find(s => s.id === d.targetSceneId)?.title || 'the next room'
+  arrivalPick.value = { sceneId: selectedSceneId.value, hotspotId: id, doorName }
+  closeHotspotPanel()
+  await selectScene(d.targetSceneId)
+}
+
+async function endArrivalPick() {
+  const pick = arrivalPick.value
+  arrivalPick.value = null
+  if (!pick) return
+  await selectScene(pick.sceneId)
+  editorStore.setPanel('hotspots')
+  selectHotspot(pick.hotspotId)
+}
+
+async function useArrivalView() {
+  const pick = arrivalPick.value
+  const v = viewerCanvasRef.value?.currentView() as { yaw: number; pitch: number; zoom?: number } | null
+  if (!pick || !v) return
+  const saved = setDoorArrival(pick.sceneId, pick.hotspotId, { yaw: v.yaw, pitch: v.pitch, zoom: Math.round(v.zoom ?? 50) })
+  await endArrivalPick()
+  showToast(saved ? 'Saved: visitors arrive through this door facing that way' : 'That door was removed, so nothing was saved', saved ? 'success' : 'error')
+}
+
+function cancelArrivalPick() {
+  void endArrivalPick()
 }
 
 function setStartViewHere() {

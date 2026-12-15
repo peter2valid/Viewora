@@ -1,6 +1,8 @@
 import { fitStartFov, widestFov } from './startFov'
 import * as THREE from 'three'
 import { isInteriorLink } from '~/shared/utils/interiorLinks'
+import { doorPortalsOn, isDoorPortal } from '~/shared/utils/doorPortal'
+import { stopIntro } from './introAnimation'
 import { Viewer, Cache } from '@photo-sphere-viewer/core'
 import { MarkersPlugin } from '@photo-sphere-viewer/markers-plugin'
 import '@photo-sphere-viewer/core/index.css'
@@ -1971,6 +1973,8 @@ function buildTourNodes(
     }
     return out
   }
+  // Door portals are walked through by the door itself (floorCursor.ts), so no floor arrow.
+  const doors = doorPortalsOn()
   const nodes = scenes.map(scene => {
     const hotspots = hotspotsByScene[scene.id] ?? []
 
@@ -1978,7 +1982,7 @@ function buildTourNodes(
     const uniqueLinksMap = new Map<string, any>()
     hotspots.forEach(h => {
       // Interior badges aren't walkable doorways: no VT link (and no floor arrow).
-      if (h.type === 'scene_link' && h.targetSceneId && !isInteriorLink(h)) {
+      if (h.type === 'scene_link' && h.targetSceneId && !isInteriorLink(h) && !(doors && isDoorPortal(h))) {
         if (!uniqueLinksMap.has(h.targetSceneId)) {
           const targetScene = scenes.find(s => s.id === h.targetSceneId)
           uniqueLinksMap.set(h.targetSceneId, {
@@ -2452,6 +2456,13 @@ export async function initVirtualTourViewer(
   }
 }
 
+/** Fetch a room ahead of a walk into it: its preview into the browser cache, then its tiles. */
+export function vtPrefetchScene(handle: PsvViewerHandle | null, scene: TourScene | null | undefined): void {
+  if (!handle || !scene) return
+  void preloadPreview(scene.imageUrl)
+  prefetchSceneTiles(scene, handle.performanceMode === 'lite' ? 'lite' : 'full')
+}
+
 /** Navigate VirtualTour to a specific node (public viewer GlassDock) */
 export async function vtGoToNode(handle: PsvViewerHandle | null, nodeId: string): Promise<boolean> {
   if (!handle?.viewer) return false
@@ -2487,6 +2498,8 @@ export async function vtWalkToNode(
     stepScale?: number
     /** false: no turn and no step, just the crossfade onto `arrive` as given. */
     step?: boolean
+    /** Zoom to arrive at (a door portal's chosen view); default: keep the current zoom. */
+    arriveZoom?: number
   } = {},
 ): Promise<boolean> {
   if (!handle?.viewer) return false
@@ -2504,6 +2517,7 @@ export async function vtWalkToNode(
 
   // The walk owns the camera: stop the opening turn, auto-rotate or any other
   // camera animation, or it would carry on turning the view mid-step.
+  try { stopIntro(viewer, true) } catch { /* noop */ }
   try { viewer.getPlugin(AutorotatePlugin)?.stop?.() } catch { /* noop */ }
   try { viewer.stopAnimation?.() } catch { /* noop */ }
   walkingViewers.add(viewer)
@@ -2536,7 +2550,7 @@ export async function vtWalkToNode(
       speed: reduce ? 300 : 700,
       rotation: false,
       ...(arrive && !motion ? { rotateTo: arrive } : {}),
-      zoomTo: zoom,
+      zoomTo: typeof opts.arriveZoom === 'number' && Number.isFinite(opts.arriveZoom) ? opts.arriveZoom : zoom,
     })
     step?.stop()
     return !!ok

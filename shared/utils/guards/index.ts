@@ -2,6 +2,7 @@ import type { TourScene } from '~/domain/scene'
 import type { Space } from '~/domain/space'
 import type { Hotspot } from '~/domain/hotspot'
 import { IMAGE_LIMITS } from '~/shared/constants'
+import { linkStyleOf } from '~/shared/utils/doorPortal'
 
 export function isTourScene(val: unknown): val is TourScene {
   return (
@@ -84,7 +85,7 @@ function normalizeHotspot(h: any): Hotspot {
     plotPrice: h.plotPrice ?? h.content?.plot_price ?? undefined,
     plotSize: h.plotSize ?? h.content?.plot_size ?? undefined,
     arrowWidth: h.arrowWidth ?? h.content?.arrow_width ?? undefined,
-    linkStyle: (h.linkStyle ?? h.content?.link_style) === 'interior' ? 'interior' : undefined,
+    linkStyle: linkStyleOf(h.linkStyle ?? h.content?.link_style),
     display: h.content?.display ?? undefined,
     tag: h.content?.tag ?? undefined,
     ask: h.content?.ask ?? undefined,

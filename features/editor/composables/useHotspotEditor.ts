@@ -858,6 +858,16 @@ export function useHotspotEditor(
     })
   }
 
+  /** Door portal: save which way visitors face on arrival (picked while standing in that room). */
+  function setDoorArrival(sceneId: string, id: string, view: { yaw: number; pitch: number; zoom: number }) {
+    const hs = (hotspotsByScene.value[sceneId] ?? []).find(h => h.id === id)
+    if (!hs) return false
+    patchHotspotLocal(sceneId, id, { view })
+    if (editorStore.selectedHotspotId === id) editDraft.value = { ...editDraft.value, view }
+    if (!isLocalSceneId(sceneId)) void sendPatch(sceneId, id, { content: buildContent(draftFromHotspot({ ...hs, view })) }, 'Could not save the arrival view')
+    return true
+  }
+
   function setHighlightHidden(id: string, hidden: boolean) {
     patchHighlight(id, { hidden: hidden || undefined }, hidden ? 'Could not hide it' : 'Could not show it')
     showToast(hidden ? 'Hidden from visitors' : 'Visitors can see it again')
@@ -1023,6 +1033,7 @@ export function useHotspotEditor(
   }
 
   return {
+    setDoorArrival,
     liveId,
     isDraftHotspot,
     editDraft,

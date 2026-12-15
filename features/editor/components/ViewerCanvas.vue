@@ -118,6 +118,26 @@
       </div>
     </Transition>
 
+    <!-- Door portal: choose the arrival view in the room the door opens -->
+    <Transition name="badge-confirm">
+      <div v-if="arrivalPick" class="plot-bar" role="toolbar" aria-label="Arrival view">
+        <div class="plot-bar__copy">
+          <p class="plot-bar__title">Arrive facing</p>
+          <p class="plot-bar__hint">Turn to face the way visitors should look when they come through the door into {{ arrivalPick.doorName }}.</p>
+        </div>
+        <div class="plot-bar__actions">
+          <button class="plot-bar__btn plot-bar__btn--cancel" title="Cancel" @click="$emit('cancel-arrival')">
+            <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round"><path d="M18 6L6 18M6 6l12 12"/></svg>
+            <span>Cancel</span>
+          </button>
+          <button class="plot-bar__btn plot-bar__btn--primary" @click="$emit('use-arrival')">
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"/></svg>
+            <span>Use this view</span>
+          </button>
+        </div>
+      </div>
+    </Transition>
+
     <!-- Empty / upload state -->
     <Transition name="guide-fade">
       <div
@@ -250,6 +270,8 @@ const props = defineProps<{
   traceClosable?: boolean
   traceCanFinish?: boolean
   redrawingPlot?: boolean
+  /** Door portal: choosing which way visitors face in this room, once through the door. */
+  arrivalPick?: { doorName: string } | null
   hideNavArrows?: boolean
   canPasteStyle?: boolean
 }>()
@@ -286,6 +308,8 @@ const emit = defineEmits<{
   (e: 'close-trace'): void
   (e: 'undo-trace'): void
   (e: 'cancel-trace'): void
+  (e: 'use-arrival'): void
+  (e: 'cancel-arrival'): void
   (e: 'remove-trace-point', index: number): void
   (e: 'move-trace-point', payload: { index: number; yaw: number; pitch: number }): void
   (e: 'insert-trace-point', payload: { index: number; yaw: number; pitch: number }): void

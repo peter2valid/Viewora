@@ -57,9 +57,16 @@
           <div class="qe-section">
             <span class="qe-section-label">Show as</span>
             <div class="qe-shortcuts">
-              <button class="qe-shortcut" :class="{ 'qe-shortcut--on': draft.linkStyle !== 'interior' }" @click="setLinkStyle(undefined)">Floor arrow</button>
+              <button class="qe-shortcut" :class="{ 'qe-shortcut--on': !draft.linkStyle }" @click="setLinkStyle(undefined)">Floor arrow</button>
+              <button v-if="showDoorStyle" class="qe-shortcut" :class="{ 'qe-shortcut--on': draft.linkStyle === 'door' }" @click="setLinkStyle('door')">Door</button>
               <button class="qe-shortcut" :class="{ 'qe-shortcut--on': draft.linkStyle === 'interior' }" @click="setLinkStyle('interior')">See interior badge</button>
             </div>
+          </div>
+
+          <div v-if="draft.linkStyle === 'door'" class="qe-section">
+            <span class="qe-section-label">Door</span>
+            <button class="qe-shortcut" type="button" @click="emit('start-tracing')">{{ draft.corners?.length === 4 ? 'Trace the door again' : 'Trace the door' }}</button>
+            <p class="qe-land-hint">Click the 4 corners of the door frame. Choose which way visitors face once through in the full settings.</p>
           </div>
 
           <div v-if="draft.linkStyle === 'interior'" class="qe-section">
@@ -306,6 +313,7 @@
 import { computed, ref, watch, onMounted, onBeforeUnmount } from 'vue'
 import { ICON_GROUPS, NAV_SETS, PICKER_ICON_DEFS, isFloorChangeIcon, navIconPreview, navPickerIcon, navSetOf } from '~/shared/utils/hotspotIcons'
 import { DEFAULT_NAV_COLOR, NAV_COLORS } from '~/shared/utils/navGlyphs'
+import { doorPortalsOn } from '~/shared/utils/doorPortal'
 import { HOTSPOT_LABEL_MAX, HOTSPOT_TEXT_MAX, type EditDraft } from '~/features/editor/hotspotPayload'
 import RoomPicker from '~/features/editor/components/RoomPicker.vue'
 import type { RoomLinkInfo } from '~/features/editor/navLinks'
@@ -358,7 +366,7 @@ const LINK_SHORTCUTS = [
 ]
 
 /** Switching style also swaps the default label, but never one the owner typed. */
-function setLinkStyle(style: 'interior' | undefined) {
+function setLinkStyle(style: 'interior' | 'door' | undefined) {
   const label = props.draft.label.trim()
   const isDefault = !label || label === 'Go to next room' || label === 'See interior'
   emit('update-draft', {
@@ -366,6 +374,9 @@ function setLinkStyle(style: 'interior' | undefined) {
     ...(isDefault ? { label: style === 'interior' ? 'See interior' : 'Go to next room' } : {}),
   })
 }
+
+/** Door portals are behind ?doors=1 until signed off; a door already set stays editable. */
+const showDoorStyle = computed(() => doorPortalsOn() || props.draft.linkStyle === 'door')
 
 const userType = computed(() => {
   if (props.draft.type === 'scene_link') return 'nav'

@@ -67,6 +67,7 @@ export function draftProblem(d: EditDraft): string | null {
   if (d.kind) return null
   const url = d.url.trim()
   if (d.type === 'scene_link' && !d.targetSceneId) return 'Pick the room this hotspot goes to.'
+  if (d.type === 'scene_link' && d.linkStyle === 'door' && d.corners?.length !== 4) return 'Trace the 4 corners of the door first.'
   if (d.type === 'url' && !url) return 'Add the link this hotspot opens.'
   if ((d.type === 'video' || d.type === 'youtube') && !url) return 'Paste the video link first.'
   return null
