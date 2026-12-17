@@ -89,7 +89,17 @@ export function installPerfRecorder(viewer: any): void {
   let moves = 0
   const onDown = () => { drag = true; events.push([now(), 'pointerdown']) }
   const onUp = () => { if (drag) events.push([now(), 'pointerup', moves]); drag = false; moves = 0 }
-  const onPos = () => { if (drag) moves++ }
+  // Camera per rendered frame [t, yaw, pitch] (mrad) for velocity curves:
+  // drag, release and glide. Only while something moves, so idle costs nothing.
+  const cam: Array<[number, number, number]> = []
+  let lastYaw = NaN, lastPitch = NaN
+  const onPos = (e: any) => {
+    if (drag) moves++
+    const p = e?.position
+    if (!p || (p.yaw === lastYaw && p.pitch === lastPitch)) return
+    lastYaw = p.yaw; lastPitch = p.pitch
+    cam.push([now(), Math.round(p.yaw * 10000) / 10, Math.round(p.pitch * 10000) / 10])
+  }
   el?.addEventListener('pointerdown', onDown, true)
   window.addEventListener('pointerup', onUp, true)
   viewer.addEventListener?.('position-updated', onPos)
@@ -127,7 +137,8 @@ export function installPerfRecorder(viewer: any): void {
       events,
       uploads_by_kind: Object.fromEntries([...new Set(uploads.map(u => u[2]))].map(k => { const u = uploads.filter(x => x[2] === k); return [k, { n: u.length, ms_sum: Math.round(sum(u.map(x => x[1]))), ms_max: Math.max(...u.map(x => x[1])), ms_median: pct(u.map(x => x[1]), .5) }] })),
       downloads_by_kind: Object.fromEntries([...new Set(resources.map(r => r[1]))].map(k => { const r = resources.filter(x => x[1] === k); return [k, { n: r.length, bytes: sum(r.map(x => x[3])), ms_median: pct(r.map(x => x[2]), .5) }] })),
-      raw: { frames, renders, uploads, stalls, resources },
+      drag_feel: (viewer as any).__dragFeel ? { ...(viewer as any).__dragFeel.cfg } : 'psv',
+      raw: { frames, renders, uploads, stalls, resources, cam },
     }
   }
   function save() {

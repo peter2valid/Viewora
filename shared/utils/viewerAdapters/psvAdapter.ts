@@ -18,6 +18,7 @@ import {
 } from './motionControls'
 import { VirtualTourPlugin } from '@photo-sphere-viewer/virtual-tour-plugin'
 import { SceneSafeTilesAdapter } from './SceneSafeTilesAdapter'
+import { installDragFeel } from './dragFeel'
 import { tileLevelSizeScale } from './tileLevel'
 import { buildCardStyleEl, isCardStyle } from './cardStyles'
 import { openMediaLightbox, youtubeId, youtubeThumb } from './mediaLightbox'
@@ -1467,6 +1468,7 @@ export async function initViewer(
   const baseRatio = Math.min(window.devicePixelRatio, 2)
   viewer.renderer.renderer.setPixelRatio(baseRatio)
   installDynamicResolution(viewer, baseRatio)
+  installDragFeel(viewer)
   installPerfRecorder(viewer)
   useDevicePixelsForTileLevels(viewer)
   installWideZoom(viewer)
@@ -2237,6 +2239,7 @@ export async function initVirtualTourViewer(
   const baseRatio = Math.min(window.devicePixelRatio, 2)
   viewer.renderer.renderer.setPixelRatio(baseRatio)
   installDynamicResolution(viewer, baseRatio)
+  installDragFeel(viewer)
   installPerfRecorder(viewer)
   useDevicePixelsForTileLevels(viewer)
   installWideZoom(viewer)
