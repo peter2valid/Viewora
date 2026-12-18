@@ -1315,7 +1315,13 @@ function buildPanorama(scene: TourScene, performanceMode: 'lite' | 'full' = 'ful
   // The single-image viewer reads the scene's files from here; without them it stitches the tiles.
   if (panoActive() && tiles && typeof tiles === 'object') {
     const pano = usablePano(scene)
-    if (pano) return { ...tiles, vwPano: pano }
+    if (pano) {
+      // The medium tiles are the same 4096 image in 32 pieces: the sharp image is built from them (panoAdapter.ts).
+      const vwTiles = canUseMediumTiles(scene)
+        ? { cols: scene.tileMediumCols!, rows: scene.tileMediumRows!, url: (c: number, r: number) => `${scene.tileMediumManifestUrl}/${c}_${r}.webp` }
+        : null
+      return { ...tiles, vwPano: pano, vwTiles }
+    }
   }
   return tiles
 }

@@ -14,7 +14,7 @@
 // No sharp full-resolution tiles yet (Phase 3): zoomed in, this is softer than
 // the tiled viewer. Not for production as it is.
 
-import { LinearMipmapLinearFilter, Mesh, MeshBasicMaterial, Scene, SphereGeometry, Texture } from 'three'
+import { DataTexture, LinearFilter, LinearMipmapLinearFilter, Mesh, MeshBasicMaterial, RGBAFormat, Scene, SphereGeometry, Texture, UnsignedByteType, Vector2 } from 'three'
 import { decodeTileInWorker } from './SceneSafeTilesAdapter'
 import { SingleImageAdapter } from './singleImageAdapter'
 
@@ -70,6 +70,11 @@ async function loadBitmap(url: string, signal?: AbortSignal): Promise<ImageBitma
   return createImageBitmap(await res.blob(), BITMAP_OPTS)
 }
 
+/** The medium tiles of a scene: the same picture as the 4096 base, in pieces. */
+export interface PanoTiles { cols: number; rows: number; url: (col: number, row: number) => string }
+
+const nextFrame = () => new Promise<void>(r => requestAnimationFrame(() => r()))
+
 function bitmapTexture(bitmap: ImageBitmap): Texture {
   const t = new Texture(bitmap as any)
   t.flipY = false // flipped when decoded (WebGL ignores UNPACK_FLIP_Y for bitmaps)
@@ -85,7 +90,7 @@ const IDLE_MS = 250        // the view counts as still after this long without m
 const MAX_DEFER_MS = 4000  // never hold the sharp image back longer than this
 const GIVE_UP_MS = 30000   // a room that never comes on screen: drop its sharp image
 
-interface Upgrade { base: PanoAsset; started?: Promise<ImageBitmap | null> }
+interface Upgrade { base: PanoAsset; started?: Promise<Texture | null> }
 
 export class PanoAdapter extends SingleImageAdapter {
   static override readonly id: string = 'pano-single'
@@ -125,7 +130,7 @@ export class PanoAdapter extends SingleImageAdapter {
    *  - PSV's off-screen warm-up becomes a warm-up for the screen: the programs
    *    the fade will use, and the next room's picture sent to the GPU.
    */
-  private keeper: { scene: any; mesh: any; tex: Texture } | null = null
+  private keeper: { scene: any; meshes: any[]; tex: Texture } | null = null
   private warmTransitions(viewer: any): void {
     const R = viewer?.renderer
     const orig = R?.transition
@@ -157,11 +162,13 @@ export class PanoAdapter extends SingleImageAdapter {
     try {
       const c = document.createElement('canvas'); c.width = c.height = 2
       const tex = new Texture(c); tex.needsUpdate = true
-      const mat = new MeshBasicMaterial({ map: tex, depthTest: false, depthWrite: false, transparent: true, opacity: 0.5 })
-      const mesh = new Mesh(new SphereGeometry(1, 4, 2).scale(-1, 1, 1), mat)
-      const scene = new Scene(); scene.add(mesh)
+      // See-through (fading room) and solid (settled room): both stay built.
+      const geo = new SphereGeometry(1, 4, 2).scale(-1, 1, 1)
+      const scene = new Scene()
+      const meshes = [true, false].map(transparent => new Mesh(geo, new MeshBasicMaterial({ map: tex, depthTest: false, depthWrite: false, transparent, opacity: transparent ? 0.5 : 1 })))
+      scene.add(...meshes)
       gl.compile(scene, camera)
-      this.keeper = { scene, mesh, tex }
+      this.keeper = { scene, meshes, tex }
     } catch { /* fine: the fade still works, with a rebuild */ }
   }
 
@@ -178,7 +185,7 @@ export class PanoAdapter extends SingleImageAdapter {
   override destroy(): void {
     this.destroyed = true
     if (this.keeper) {
-      try { this.keeper.mesh.geometry.dispose(); this.keeper.mesh.material.dispose(); this.keeper.tex.dispose() } catch { /* gone */ }
+      try { for (const m of this.keeper.meshes) { m.geometry.dispose(); m.material.dispose() } this.keeper.tex.dispose() } catch { /* gone */ }
       this.keeper = null
     }
     // @ts-ignore
@@ -213,6 +220,70 @@ export class PanoAdapter extends SingleImageAdapter {
     return textureData
   }
 
+  /**
+   * The sharp picture, put together on the GPU from the medium tiles.
+   * Decoding the whole 4096 image at once froze the page for 170-270 ms in
+   * Firefox (worker or not, WebP or JPEG alike); 32 tiles of ~9 ms each, two at
+   * a time with a frame between copies, never went over 17 ms. Each tile is
+   * copied straight into its place (texSubImage2D); mipmaps are made once, with
+   * the last tile. Pauses while the view moves. 'fallback': it couldn't (the
+   * base file is used instead); 'gone': the room was left, nothing to do.
+   */
+  private async buildFromTiles(td: any, tiles: PanoTiles, base: PanoAsset): Promise<Texture | 'fallback' | 'gone'> {
+    // @ts-ignore PSV internals
+    const viewer: any = this.viewer
+    const gl = viewer?.renderer?.renderer
+    if (!gl?.copyTextureToTexture || !gl?.initTexture) return 'fallback'
+    const W = base.width, H = base.height
+    const tileW = Math.ceil(W / tiles.cols), tileH = Math.ceil(H / tiles.rows)
+    const target = new DataTexture(null as any, W, H, RGBAFormat, UnsignedByteType)
+    target.flipY = false          // tiles arrive bottom-up (flipped when decoded)
+    target.generateMipmaps = true // storage for every level; filled with the last tile
+    target.minFilter = LinearMipmapLinearFilter
+    target.magFilter = LinearFilter
+    target.anisotropy = 4
+    ;(target as any).source.dataReady = false // allocate only, nothing to send yet
+    target.needsUpdate = true
+    gl.initTexture(target)
+    target.generateMipmaps = false // no mipmaps per tile; turned back on for the last one
+
+    // Rows nearest the horizon first: what the visitor looks at sharpens first.
+    const order: Array<[number, number]> = []
+    for (let r = 0; r < tiles.rows; r++) for (let c = 0; c < tiles.cols; c++) order.push([c, r])
+    const mid = (tiles.rows - 1) / 2
+    order.sort((a, b) => Math.abs(a[1] - mid) - Math.abs(b[1] - mid))
+
+    const gone = () => this.destroyed || !(viewer.state?.textureData === td || viewer.config?.panorama === td.panorama)
+    const at = new Vector2()
+    let next = 0, failed = false
+    const decoded: Array<Promise<ImageBitmap | null>> = []
+    const want = (i: number) => { if (i < order.length && !decoded[i]) { const [c, r] = order[i]!; decoded[i] = loadBitmap(tiles.url(c, r)).catch(() => null) } }
+    want(0); want(1)
+    while (next < order.length) {
+      const bm = await decoded[next]
+      if (!bm || failed) { failed = true; bm?.close(); break }
+      want(next + 2) // keep two in flight
+      // Wait for a still view and a fresh frame before each copy.
+      while (!gone() && performance.now() - this.lastMove < IDLE_MS) await new Promise(r => setTimeout(r, 100))
+      await nextFrame()
+      if (gone()) { bm.close(); break }
+      const [c, r] = order[next]!
+      const src = new Texture(bm as any)
+      at.set(c * tileW, H - r * tileH - bm.height)
+      if (next === order.length - 1) target.generateMipmaps = true
+      try { gl.copyTextureToTexture(src, target, null, at) } catch { failed = true }
+      bm.close()
+      next++
+    }
+    if (failed || next < order.length) {
+      // Close what was still decoding, free the half-built picture.
+      for (const p of decoded.slice(next + 1)) void p?.then(b => b?.close())
+      target.dispose()
+      return gone() ? 'gone' : 'fallback'
+    }
+    return target
+  }
+
   /** Resolves true once `td` is the room on screen and the view has been still a moment; false if it never will be. */
   private whenStill(td: any): Promise<boolean> {
     // @ts-ignore PSV internals
@@ -243,25 +314,35 @@ export class PanoAdapter extends SingleImageAdapter {
     // Not during the walk in: decoding a 4096 image while the crossfade runs
     // froze one frame for 200-250 ms in the walk tests (gone with no decode).
     // Start once the room is on screen and the view is still.
-    job.started = this.whenStill(td).then(ok => ok ? loadBitmap(job.base.url).catch(() => null) : null)
-    const bitmap = await job.started
-    if (!bitmap) { this.pending.delete(td); return } // keep the preview; nothing breaks
+    // Built from the medium tiles, a piece at a time; the single base file if that can't work.
+    job.started = this.whenStill(td).then(async ok => {
+      if (!ok) return null
+      const tiles: PanoTiles | null = td.panorama?.vwTiles ?? null
+      if (tiles) {
+        const built = await this.buildFromTiles(td, tiles, job.base).catch(() => 'fallback' as const)
+        if (built === 'gone') return null
+        if (built !== 'fallback') return built
+      }
+      const bm = await loadBitmap(job.base.url).catch(() => null)
+      return bm ? bitmapTexture(bm) : null
+    })
+    const sharp = await job.started
+    if (!sharp) { this.pending.delete(td); return } // keep the preview; nothing breaks
     const since = performance.now()
     const tryCommit = () => {
-      if (this.destroyed) { bitmap.close(); this.pending.delete(td); return }
+      if (this.destroyed) { sharp.dispose(); this.pending.delete(td); return }
       if (!viewer || viewer.state?.textureData !== td) {
         // Still fading in: wait (not forever). Replaced by another room (or viewer gone): drop it.
         const waiting = performance.now() - since < GIVE_UP_MS
         if (waiting && viewer?.state?.transitionAnimation) { setTimeout(tryCommit, 100); return }
         if (waiting && viewer?.config?.panorama === td.panorama) { setTimeout(tryCommit, 100); return }
-        bitmap.close(); this.pending.delete(td); return
+        sharp.dispose(); this.pending.delete(td); return
       }
       const now = performance.now()
       const still = now - this.lastMove > IDLE_MS && !viewer.state?.transitionAnimation
       if (!still && now - since < MAX_DEFER_MS) { setTimeout(tryCommit, 100); return }
       const mesh = viewer.renderer?.mesh
-      if (!mesh?.material) { bitmap.close(); this.pending.delete(td); return }
-      const sharp = bitmapTexture(bitmap)
+      if (!mesh?.material) { sharp.dispose(); this.pending.delete(td); return }
       const old = mesh.material.map
       mesh.material.map = sharp
       mesh.material.needsUpdate = true
