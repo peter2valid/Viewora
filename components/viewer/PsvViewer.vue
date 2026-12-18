@@ -2460,8 +2460,9 @@ const introChips = computed(() => {
 useHead(() => introLo.value && !props.hideIntro ? { link: [{ rel: 'preload', as: 'image', href: introLo.value, fetchpriority: 'high' } as any] } : {})
 // ?pano=1: the first room's small preview (≤50 KiB) downloads with the page's
 // scripts instead of after them (the viewer then finds it in the browser cache).
+const panoRoute = useRoute() // here, not inside the computed: the head is resolved on the server after setup
 const panoFirstPreview = computed(() => {
-  const q = useRoute().query.pano
+  const q = panoRoute.query.pano
   if (q !== '1' && q !== 'force') return ''
   const p = (introScene.value as any)?.pano
   return p?.v === 1 && typeof p?.preview?.url === 'string' && p.tiles === (introScene.value as any)?.tile_manifest_url ? p.preview.url as string : ''
