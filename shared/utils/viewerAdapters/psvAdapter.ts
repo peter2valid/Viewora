@@ -1113,6 +1113,8 @@ function installDynamicResolution(viewer: any, baseRatio: number): () => void {
   viewer.__baseRatio = baseRatio
   if (typeof window === 'undefined') return () => {}
   try { if (new URLSearchParams(location.search).get('dynres') === 'off') return () => {} } catch { /* ignore */ }
+  // One image, 2 draws (?pano=1): nothing to save, and each resize costs a frame.
+  if (panoActive()) return () => {}
   const gl = viewer.renderer?.renderer
   const low = Math.max(DRAG_RES_FLOOR, baseRatio * DRAG_RES_SCALE)
   if (!gl || low >= baseRatio - 0.05) return () => {}
@@ -2145,6 +2147,7 @@ export async function initVirtualTourViewer(
   }
 
   const nodes = buildTourNodes(scenes, hotspotsByScene, resolvedPerformanceMode, ktx2Available)
+  if (panoActive()) for (const sc of scenes) { const p = usablePano(sc); if (p) _panoPreviewByNode.set(sc.id, p.preview.url) }
 
   // Floor-plan minimap. VirtualTourPlugin takes over any loaded MapPlugin and
   // needs a map config when one is present; its single-image hotspots can't
@@ -2522,6 +2525,8 @@ export async function vtGoToNode(handle: PsvViewerHandle | null, nodeId: string)
 
 /** Viewers that have walked to another room: the opening turn never starts after that. */
 const walkingViewers = new WeakSet<object>()
+/** ?pano=1: each room's preview URL, filled when the tour viewer starts. */
+const _panoPreviewByNode = new Map<string, string>()
 
 /**
  * Walk into another room, so moving through a tour feels like walking rather
@@ -2561,6 +2566,9 @@ export async function vtWalkToNode(
 
   // Next room's preview in the browser cache (PSV's own request is then a cache hit).
   if (!panoActive()) void preloadPreview(opts.previewUrl ?? '')
+  // Pano mode: the next room's small preview, fetched during the turn so the
+  // crossfade can start as soon as the turn ends.
+  else { const p = _panoPreviewByNode.get(nodeId); if (p) void preloadPreview(p) }
 
   // The walk owns the camera: stop the opening turn, auto-rotate or any other
   // camera animation, or it would carry on turning the view mid-step.
@@ -2576,13 +2584,30 @@ export async function vtWalkToNode(
     if (stepping) {
       // Turn to face the way we're going. Quicker for small turns, never a long sweep.
       const turn = Math.abs(Math.atan2(Math.sin(heading - pos.yaw), Math.cos(heading - pos.yaw)))
-      if (turn > 0.02 || Math.abs(pos.pitch) > 0.02) {
-        await Promise.race([
-          Promise.resolve(viewer.animate({ yaw: heading, pitch: 0, speed: Math.round(250 + 400 * (turn / Math.PI)) })).catch(() => {}),
-          new Promise(r => setTimeout(r, 900)),
-        ])
+      const depth = WALK_STEP * Math.min(1.35, Math.max(0.7, opts.stepScale ?? 1))
+      if (panoActive()) {
+        // One continuous movement (walkMotion.ts startContinuousWalk): the step
+        // starts from rest while the turn is finishing, instead of after a stop.
+        const turnMs = Math.round(250 + 400 * (turn / Math.PI))
+        let stepTimer: ReturnType<typeof setTimeout> | undefined
+        if (turn > 0.02 || Math.abs(pos.pitch) > 0.02) {
+          stepTimer = setTimeout(() => { step = startWalkMotion(viewer, heading, depth, { continuous: true }) }, Math.round(turnMs * 0.55))
+          await Promise.race([
+            Promise.resolve(viewer.animate({ yaw: heading, pitch: 0, speed: turnMs })).catch(() => {}),
+            new Promise(r => setTimeout(r, 900)),
+          ])
+        }
+        clearTimeout(stepTimer)
+        if (!step) step = startWalkMotion(viewer, heading, depth, { continuous: true })
+      } else {
+        if (turn > 0.02 || Math.abs(pos.pitch) > 0.02) {
+          await Promise.race([
+            Promise.resolve(viewer.animate({ yaw: heading, pitch: 0, speed: Math.round(250 + 400 * (turn / Math.PI)) })).catch(() => {}),
+            new Promise(r => setTimeout(r, 900)),
+          ])
+        }
+        step = startWalkMotion(viewer, heading, depth)
       }
-      step = startWalkMotion(viewer, heading, WALK_STEP * Math.min(1.35, Math.max(0.7, opts.stepScale ?? 1)))
     }
 
     // With phone motion on, the heading belongs to the phone: turn it into the

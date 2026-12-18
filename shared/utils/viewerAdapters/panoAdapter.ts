@@ -14,7 +14,7 @@
 // No sharp full-resolution tiles yet (Phase 3): zoomed in, this is softer than
 // the tiled viewer. Not for production as it is.
 
-import { LinearMipmapLinearFilter, Texture } from 'three'
+import { LinearMipmapLinearFilter, Mesh, MeshBasicMaterial, Scene, SphereGeometry, Texture } from 'three'
 import { decodeTileInWorker } from './SceneSafeTilesAdapter'
 import { SingleImageAdapter } from './singleImageAdapter'
 
@@ -32,7 +32,8 @@ export function panoMode(): 'off' | 'on' | 'force' {
 export function usablePano(scene: { tileManifestUrl?: string; pano?: ScenePano | null }): ScenePano | null {
   const p = scene.pano
   if (!p || p.v !== 1 || !scene.tileManifestUrl || p.tiles !== scene.tileManifestUrl) return null
-  const ok = (a: PanoAsset | undefined) => !!a && /^https:\/\//.test(a.url) && a.width > 0 && a.height > 0
+  // https only (local test servers aside).
+  const ok = (a: PanoAsset | undefined) => !!a && /^(https:\/\/|http:\/\/(127\.0\.0\.1|localhost)[:/])/.test(a.url) && a.width > 0 && a.height > 0
   return ok(p.preview) && ok(p.base) ? p : null
 }
 
@@ -94,7 +95,13 @@ export class PanoAdapter extends SingleImageAdapter {
   private lastMove = 0
   private destroyed = false
   private onMove = () => { this.lastMove = performance.now() }
-  private onLoaded = (e: any) => { const td = e?.data; if (td && this.pending.has(td)) void this.upgrade(td) }
+  private onLoaded = (e: any) => {
+    // The renderer exists only once PSV has built it (after this adapter): hook in at the first room.
+    // @ts-ignore PSV internals
+    if (!this.warmed) { this.warmed = true; this.warmTransitions(this.viewer) }
+    const td = e?.data; if (td && this.pending.has(td)) void this.upgrade(td)
+  }
+  private warmed = false
 
   // @ts-ignore PSV's constructor signature is internal
   constructor(viewer: any, config: any) {
@@ -107,8 +114,73 @@ export class PanoAdapter extends SingleImageAdapter {
     } catch { /* ignore */ }
   }
 
+  /**
+   * Room changes without a shader rebuild. Measured on every walk: the fading
+   * room is see-through, which needs its own shader program; three.js frees it
+   * when the fade ends and links it again next time (one long frame at the
+   * start of every crossfade). PSV's warm-up before the fade draws into an
+   * off-screen target, which builds yet other variants, not the one the screen
+   * needs.
+   *  - A hidden see-through material, never drawn, keeps that program alive.
+   *  - PSV's off-screen warm-up becomes a warm-up for the screen: the programs
+   *    the fade will use, and the next room's picture sent to the GPU.
+   */
+  private keeper: { scene: any; mesh: any; tex: Texture } | null = null
+  private warmTransitions(viewer: any): void {
+    const R = viewer?.renderer
+    const orig = R?.transition
+    if (!R || typeof orig !== 'function') return
+    const self = this
+    R.transition = function (this: any, ...args: any[]) {
+      const gl = R.renderer
+      if (!gl) return orig.apply(this, args)
+      self.keepProgram(gl, R.camera)
+      const setRT = gl.setRenderTarget, render = gl.render
+      let offscreen = false
+      gl.setRenderTarget = function (target: any, ...rest: any[]) {
+        if (target) { offscreen = true; try { target.dispose?.() } catch { /* unused */ } return }
+        offscreen = false
+        return setRT.call(gl, target, ...rest)
+      }
+      gl.render = function (scene: any, camera: any) {
+        if (!offscreen) return render.call(gl, scene, camera)
+        try {
+          gl.compile(scene, camera)
+          scene.traverse((o: any) => { const m = o.material; if (m?.map && m.opacity === 0) gl.initTexture(m.map) })
+        } catch { render.call(gl, scene, camera) }
+      }
+      try { return orig.apply(this, args) } finally { gl.setRenderTarget = setRT; gl.render = render }
+    }
+  }
+  private keepProgram(gl: any, camera: any): void {
+    if (this.keeper || typeof gl?.compile !== 'function') return
+    try {
+      const c = document.createElement('canvas'); c.width = c.height = 2
+      const tex = new Texture(c); tex.needsUpdate = true
+      const mat = new MeshBasicMaterial({ map: tex, depthTest: false, depthWrite: false, transparent: true, opacity: 0.5 })
+      const mesh = new Mesh(new SphereGeometry(1, 4, 2).scale(-1, 1, 1), mat)
+      const scene = new Scene(); scene.add(mesh)
+      gl.compile(scene, camera)
+      this.keeper = { scene, mesh, tex }
+    } catch { /* fine: the fade still works, with a rebuild */ }
+  }
+
+  /**
+   * The crossfade's double image, shorter: PSV raises the new room's opacity
+   * over the whole step; here it goes 0 → 1 between 5% and 80% of that (eased),
+   * so both photos overlap mid-step, not while the camera settles.
+   */
+  override setTextureOpacity(mesh: any, opacity: number): void {
+    const k = Math.min(1, Math.max(0, (opacity - 0.05) / 0.75))
+    super.setTextureOpacity(mesh, opacity >= 1 ? 1 : k * k * (3 - 2 * k))
+  }
+
   override destroy(): void {
     this.destroyed = true
+    if (this.keeper) {
+      try { this.keeper.mesh.geometry.dispose(); this.keeper.mesh.material.dispose(); this.keeper.tex.dispose() } catch { /* gone */ }
+      this.keeper = null
+    }
     // @ts-ignore
     const v = this.viewer
     try {
@@ -141,14 +213,38 @@ export class PanoAdapter extends SingleImageAdapter {
     return textureData
   }
 
+  /** Resolves true once `td` is the room on screen and the view has been still a moment; false if it never will be. */
+  private whenStill(td: any): Promise<boolean> {
+    // @ts-ignore PSV internals
+    const viewer: any = this.viewer
+    const since = performance.now()
+    return new Promise(resolve => {
+      const check = () => {
+        if (this.destroyed || !viewer) return resolve(false)
+        const now = performance.now()
+        if (viewer.state?.textureData !== td) {
+          const coming = viewer.state?.transitionAnimation || viewer.config?.panorama === td.panorama
+          if (coming && now - since < GIVE_UP_MS) { setTimeout(check, 100); return }
+          return resolve(false)
+        }
+        if (viewer.state?.transitionAnimation || now - this.lastMove < IDLE_MS) { setTimeout(check, 100); return }
+        resolve(true)
+      }
+      check()
+    })
+  }
+
   /** Fetch + decode the 4096 image now; put it on the sphere when the room is up and the view is still. */
   private async upgrade(td: any): Promise<void> {
     const job = this.pending.get(td)
     if (!job || job.started) return
-    job.started = loadBitmap(job.base.url).catch(() => null)
-    const bitmap = await job.started
     // @ts-ignore PSV internals (state, renderer.mesh) are not in its public types
     const viewer: any = this.viewer
+    // Not during the walk in: decoding a 4096 image while the crossfade runs
+    // froze one frame for 200-250 ms in the walk tests (gone with no decode).
+    // Start once the room is on screen and the view is still.
+    job.started = this.whenStill(td).then(ok => ok ? loadBitmap(job.base.url).catch(() => null) : null)
+    const bitmap = await job.started
     if (!bitmap) { this.pending.delete(td); return } // keep the preview; nothing breaks
     const since = performance.now()
     const tryCommit = () => {
