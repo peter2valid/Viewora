@@ -19,6 +19,7 @@ import {
 import { VirtualTourPlugin } from '@photo-sphere-viewer/virtual-tour-plugin'
 import { SceneSafeTilesAdapter } from './SceneSafeTilesAdapter'
 import { installDragFeel } from './dragFeel'
+import { SingleImageAdapter, singleImageMode } from './singleImageAdapter'
 import { tileLevelSizeScale } from './tileLevel'
 import { buildCardStyleEl, isCardStyle } from './cardStyles'
 import { openMediaLightbox, youtubeId, youtubeThumb } from './mediaLightbox'
@@ -1431,7 +1432,10 @@ export async function initViewer(
 
   const viewer: any = new Viewer({
     container,
-    adapter: [SceneSafeTilesAdapter, { resolution: sphereResolution(), baseBlur: false, antialias: wantsTileMipmaps() }] as any,
+    // ?single=1: one image, one draw call (CloudPano-style A/B test).
+    adapter: (singleImageMode()
+      ? [SingleImageAdapter, { resolution: 64 }]
+      : [SceneSafeTilesAdapter, { resolution: sphereResolution(), baseBlur: false, antialias: wantsTileMipmaps() }]) as any,
     panorama: buildPanorama(scene, resolvedPerformanceMode),
     defaultYaw: scene.settings.yaw_default,
     defaultPitch: scene.settings.pitch_default,
@@ -2103,7 +2107,8 @@ export async function initVirtualTourViewer(
   const resolvedPerformanceMode = performanceMode === 'auto' ? detectViewerPerformanceMode() : performanceMode
   const isLiteMode = resolvedPerformanceMode === 'lite'
 
-  const ktx2Available = detectKtx2GpuSupport() && scenes.some(s => !!s.tileMediumKtx2ManifestUrl)
+  // KTX2 tiles can't be stitched into one canvas, so ?single=1 uses the WebP tiles.
+  const ktx2Available = !singleImageMode() && detectKtx2GpuSupport() && scenes.some(s => !!s.tileMediumKtx2ManifestUrl)
   if (ktx2Available) {
     console.debug('[Viewora] KTX2 tiles available and GPU support detected — using compressed path')
   }
@@ -2201,7 +2206,9 @@ export async function initVirtualTourViewer(
   const adapterClass = ktx2Available ? KtxEquirectangularTilesAdapter : SceneSafeTilesAdapter
   const viewer: any = new Viewer({
     container,
-    adapter: [adapterClass, { resolution: sphereResolution(), baseBlur: false, antialias: wantsTileMipmaps() }] as any,
+    adapter: (singleImageMode()
+      ? [SingleImageAdapter, { resolution: 64 }]
+      : [adapterClass, { resolution: sphereResolution(), baseBlur: false, antialias: wantsTileMipmaps() }]) as any,
     defaultYaw: startScene.settings.yaw_default,
     defaultPitch: startScene.settings.pitch_default,
     defaultZoomLvl: 0,
