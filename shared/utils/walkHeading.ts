@@ -16,7 +16,11 @@
 // Then the arrival turns to the way on ('onward'), so the chevron to take
 // next sits straight ahead, as in Street View:
 //  - a route (guided route, guided visit) names the next room: face its arrow;
-//  - a room with only one arrow besides the one back: face it;
+//  - a room with only one arrow besides the one back: face it, unless it
+//    sits near that arrow back (within BEHIND). A dead end such as a
+//    balcony then keeps looking out the way you walked, as Street View and
+//    Matterport do, instead of turning round to a second door back inside
+//    (Kings Boma balcony, 2026-12-18: arrows back at 186° and 170°);
 //  - several: face the one nearest the heading worked out above, if it is
 //    within ONWARD_SNAP of it (a T-junction keeps looking straight on).
 // The compass and plan headings rest on hand-set or measured facings that
@@ -100,6 +104,9 @@ const deg = (r: number) => (r * 180) / Math.PI
 
 /** How far from the worked-out heading a way on may be, among several, to turn to it. */
 const ONWARD_SNAP = rad(60)
+
+/** An arrow this close to the arrow back is behind you, not a way on. */
+const BEHIND = rad(60)
 
 const angleBetween = (a: number, b: number) => Math.abs(Math.atan2(Math.sin(a - b), Math.cos(a - b)))
 
@@ -188,7 +195,8 @@ export function planWalk(
     l.type === 'scene_link' && !!l.targetSceneId && l.targetSceneId !== fromId && l.targetSceneId !== toId
     && l.linkStyle !== 'interior' && Number.isFinite(l.yaw))
   let way: WalkLink | undefined = nextId ? onward.find(l => l.targetSceneId === nextId) : undefined
-  if (!way && fromId && onward.length === 1) way = onward[0]
+  if (!way && fromId && onward.length === 1
+    && !(back && angleBetween(normYaw(onward[0].yaw), normYaw(back.yaw)) < BEHIND)) way = onward[0]
   if (!way && arriveYaw !== null) {
     let best = ONWARD_SNAP
     for (const l of onward) {

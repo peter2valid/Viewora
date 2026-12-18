@@ -164,3 +164,26 @@ test('a route that knows the next room faces its arrow, and tilts up a stair', (
   assert.equal(r.source, 'onward')
   assert.equal(r.arrivePitch, 0.2)
 })
+
+test('a dead end keeps looking out the way you came, not at a second door back inside', () => {
+  // Kings Boma balcony: arrows back to the dining area (186°) and the foyer (170°).
+  const ctx: WalkContext = {
+    scenes: [{ id: 'Dining' }, { id: 'Balcony' }, { id: 'Foyer' }],
+    plans: [],
+    linksByScene: { Dining: [link(343, 'Balcony')], Balcony: [link(186, 'Dining'), link(170, 'Foyer')] },
+  }
+  const r = planWalk(ctx, 'Dining', 'Balcony', deg(343))
+  close(r.arriveYaw, 6)
+  assert.equal(r.source, 'back-link')
+})
+
+test('a single way on off to the side is still faced', () => {
+  const ctx: WalkContext = {
+    scenes: [{ id: 'A' }, { id: 'B' }, { id: 'C' }],
+    plans: [],
+    linksByScene: { A: [link(0, 'B')], B: [link(180, 'A'), link(90, 'C')] },
+  }
+  const r = planWalk(ctx, 'A', 'B', deg(0))
+  close(r.arriveYaw, 90)
+  assert.equal(r.source, 'onward')
+})
