@@ -2653,6 +2653,7 @@ function mapRawScene(s: any): TourScene {
     tileMediumManifestUrl: s.tile_medium_manifest_url || undefined,
     tileMediumCols: s.tile_medium_cols ?? undefined,
     tileMediumRows: s.tile_medium_rows ?? undefined,
+    pano: s.pano ?? null,
     width: s.width ?? undefined,
     height: s.height ?? undefined,
     positionX: s.position_x ?? 0,

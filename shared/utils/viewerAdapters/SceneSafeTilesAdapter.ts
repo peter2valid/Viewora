@@ -62,7 +62,7 @@ function getDecodePool(): Worker[] | null {
   return decodePool
 }
 
-function decodeTileInWorker(url: string): Promise<ImageBitmap | null> {
+export function decodeTileInWorker(url: string): Promise<ImageBitmap | null> {
   const pool = getDecodePool()
   if (!pool) return Promise.resolve(null)
   return new Promise(resolve => {

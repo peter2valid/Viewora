@@ -56,6 +56,8 @@ export interface TourScene {
   title?: string
   hotspots: Hotspot360[]
   settings: Pick<Settings360, 'hfov_default' | 'pitch_default' | 'yaw_default' | 'auto_rotate_enabled'>
+  /** Single-image files (preview + 4096) for ?pano=1; see panoAdapter.ts usablePano(). */
+  pano?: import('../../shared/utils/viewerAdapters/panoAdapter').ScenePano | null
   /** Tripod cover for this scene (null: none here). See resolveNadirCover(). */
   nadirCover?: import('../../shared/utils/viewerAdapters/nadirCover').NadirCover | null
 }

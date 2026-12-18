@@ -20,6 +20,7 @@ import { VirtualTourPlugin } from '@photo-sphere-viewer/virtual-tour-plugin'
 import { SceneSafeTilesAdapter } from './SceneSafeTilesAdapter'
 import { installDragFeel } from './dragFeel'
 import { SingleImageAdapter, singleImageMode } from './singleImageAdapter'
+import { PanoAdapter, panoEligibility, usablePano } from './panoAdapter'
 import { tileLevelSizeScale } from './tileLevel'
 import { buildCardStyleEl, isCardStyle } from './cardStyles'
 import { openMediaLightbox, youtubeId, youtubeThumb } from './mediaLightbox'
@@ -242,6 +243,24 @@ function canUseMediumTiles(scene: TourScene): boolean {
 let _prefetchController: AbortController | null = null
 /** Next-room tiles downloaded at once; the tile throttle allows 8 in total. */
 const PREFETCH_CONCURRENCY = 4
+
+// ?pano=1 (panoAdapter.ts): one decision per page, logged once.
+let _panoActive: boolean | null = null
+function panoActive(): boolean {
+  if (_panoActive !== null) return _panoActive
+  if (typeof window === 'undefined' || singleImageMode()) return (_panoActive = false)
+  const e = panoEligibility()
+  if (e.reason !== 'off') console.info(`[Viewora] ?pano: ${e.ok ? 'single-image viewer' : `tiled viewer (${e.reason})`}`)
+  return (_panoActive = e.ok)
+}
+
+/** In the single-image viewer a room ahead is just its tiny preview (≤50 KiB). */
+function prefetchPanoPreview(scene: TourScene): boolean {
+  if (!panoActive()) return false
+  const p = usablePano(scene)
+  if (p) void preloadPreview(p.preview.url)
+  return true
+}
 
 export function prefetchSceneTiles(scene: TourScene, performanceMode: 'lite' | 'full'): void {
   if (typeof window === 'undefined') return
@@ -1290,6 +1309,16 @@ function canUseFullResLevel(scene: TourScene, performanceMode: 'lite' | 'full'):
  * In all cases the baseUrl (thumbnail) is shown instantly while tiles stream in.
  */
 function buildPanorama(scene: TourScene, performanceMode: 'lite' | 'full' = 'full', useKtx2 = false) {
+  const tiles: any = buildTilePanorama(scene, performanceMode, useKtx2)
+  // The single-image viewer reads the scene's files from here; without them it stitches the tiles.
+  if (panoActive() && tiles && typeof tiles === 'object') {
+    const pano = usablePano(scene)
+    if (pano) return { ...tiles, vwPano: pano }
+  }
+  return tiles
+}
+
+function buildTilePanorama(scene: TourScene, performanceMode: 'lite' | 'full' = 'full', useKtx2 = false) {
   // Priority 1: medium tiles. KTX2 when the GPU supports compressed textures AND
   // KTX2 tiles were generated (stays compressed in VRAM), WebP otherwise.
   if (canUseMediumTiles(scene)) {
@@ -1435,7 +1464,9 @@ export async function initViewer(
     // ?single=1: one image, one draw call (CloudPano-style A/B test).
     adapter: (singleImageMode()
       ? [SingleImageAdapter, { resolution: 64 }]
-      : [SceneSafeTilesAdapter, { resolution: sphereResolution(), baseBlur: false, antialias: wantsTileMipmaps() }]) as any,
+      : panoActive()
+        ? [PanoAdapter, { resolution: 64 }]
+        : [SceneSafeTilesAdapter, { resolution: sphereResolution(), baseBlur: false, antialias: wantsTileMipmaps() }]) as any,
     panorama: buildPanorama(scene, resolvedPerformanceMode),
     defaultYaw: scene.settings.yaw_default,
     defaultPitch: scene.settings.pitch_default,
@@ -2108,7 +2139,7 @@ export async function initVirtualTourViewer(
   const isLiteMode = resolvedPerformanceMode === 'lite'
 
   // KTX2 tiles can't be stitched into one canvas, so ?single=1 uses the WebP tiles.
-  const ktx2Available = !singleImageMode() && detectKtx2GpuSupport() && scenes.some(s => !!s.tileMediumKtx2ManifestUrl)
+  const ktx2Available = !singleImageMode() && !panoActive() && detectKtx2GpuSupport() && scenes.some(s => !!s.tileMediumKtx2ManifestUrl)
   if (ktx2Available) {
     console.debug('[Viewora] KTX2 tiles available and GPU support detected — using compressed path')
   }
@@ -2157,7 +2188,8 @@ export async function initVirtualTourViewer(
   // Small tours (≤6 scenes) benefit from preload:true — panorama configs are pre-built
   // so navigation has zero setup overhead. Larger tours skip this to avoid a slow
   // initial load while all nodes are initialised simultaneously.
-  const usePreload = scenes.length <= 6
+  // Not with ?pano=1: it would download every room's images up front.
+  const usePreload = scenes.length <= 6 && !panoActive()
 
   // On lite mode or low-DPR devices, skip the fade — compositing two WebGL frames at
   // different opacities doubles GPU work and causes jitter on budget phones.
@@ -2208,7 +2240,9 @@ export async function initVirtualTourViewer(
     container,
     adapter: (singleImageMode()
       ? [SingleImageAdapter, { resolution: 64 }]
-      : [adapterClass, { resolution: sphereResolution(), baseBlur: false, antialias: wantsTileMipmaps() }]) as any,
+      : panoActive()
+        ? [PanoAdapter, { resolution: 64 }]
+        : [adapterClass, { resolution: sphereResolution(), baseBlur: false, antialias: wantsTileMipmaps() }]) as any,
     defaultYaw: startScene.settings.yaw_default,
     defaultPitch: startScene.settings.pitch_default,
     defaultZoomLvl: 0,
@@ -2375,8 +2409,9 @@ export async function initVirtualTourViewer(
       )]
       for (const id of linkedIds) {
         const target = scenes.find(s => s.id === id)
-        if (target) {
+        if (target && !panoActive()) {
           // Preview into the browser cache, so PSV has it the moment we walk there.
+          // (Not with ?pano=1: no speculative downloads; see prefetchPanoPreview.)
           void preloadPreview(target.imageUrl)
           prefetchSceneTiles(target, resolvedPerformanceMode)
         }
@@ -2397,6 +2432,7 @@ export async function initVirtualTourViewer(
       const target = targetId ? scenes.find(s => s.id === targetId) : null
       if (!target) continue
       const prefetch = () => {
+        if (prefetchPanoPreview(target)) return
         // Preview into the browser cache as soon as the pointer heads for it.
         void preloadPreview(target.imageUrl)
         prefetchSceneTiles(target, resolvedPerformanceMode)
@@ -2417,7 +2453,7 @@ export async function initVirtualTourViewer(
       const nodeId: string | undefined = (el as any).tourLink?.nodeId
       const target = nodeId ? scenes.find(s => s.id === nodeId) : null
       if (!target) return
-      const prefetch = () => prefetchSceneTiles(target, resolvedPerformanceMode)
+      const prefetch = () => { if (!prefetchPanoPreview(target)) prefetchSceneTiles(target, resolvedPerformanceMode) }
       el.addEventListener('pointerenter', prefetch, { passive: true })
       el.addEventListener('touchstart',   prefetch, { passive: true })
     })
@@ -2469,6 +2505,7 @@ export async function initVirtualTourViewer(
 /** Fetch a room ahead of a walk into it: its preview into the browser cache, then its tiles. */
 export function vtPrefetchScene(handle: PsvViewerHandle | null, scene: TourScene | null | undefined): void {
   if (!handle || !scene) return
+  if (prefetchPanoPreview(scene)) return
   void preloadPreview(scene.imageUrl)
   prefetchSceneTiles(scene, handle.performanceMode === 'lite' ? 'lite' : 'full')
 }
@@ -2523,7 +2560,7 @@ export async function vtWalkToNode(
   const motion = !!gyro?.isEnabled()
 
   // Next room's preview in the browser cache (PSV's own request is then a cache hit).
-  void preloadPreview(opts.previewUrl ?? '')
+  if (!panoActive()) void preloadPreview(opts.previewUrl ?? '')
 
   // The walk owns the camera: stop the opening turn, auto-rotate or any other
   // camera animation, or it would carry on turning the view mid-step.
