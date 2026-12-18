@@ -256,12 +256,30 @@ function panoActive(): boolean {
   return (_panoActive = e.ok)
 }
 
-/** In the single-image viewer a room ahead is just its tiny preview (≤50 KiB). */
+/**
+ * In the single-image viewer a room ahead is its tiny preview (≤50 KiB), and,
+ * on a fast connection, its tiles too: a pointer over an arrow or dock card (or
+ * a finger on it) comes 0.3-0.8 s before the click, so the sharp picture is
+ * mostly downloaded by the time the walk starts. Not on data saver or slow links.
+ */
 function prefetchPanoPreview(scene: TourScene): boolean {
   if (!panoActive()) return false
   const p = usablePano(scene)
-  if (p) void preloadPreview(p.preview.url)
+  if (p) {
+    void preloadPreview(p.preview.url)
+    if (fastLink()) prefetchPanoTiles(panoTilesOf(scene))
+  }
   return true
+}
+
+function fastLink(): boolean {
+  try {
+    const c: any = (navigator as any).connection
+    if (!c) return true // not reported (Firefox, Safari): treated as fast, like the ?pano=1 choice itself
+    if (c.saveData) return false
+    if (c.effectiveType && c.effectiveType !== '4g') return false
+    return !(typeof c.downlink === 'number' && c.downlink > 0 && c.downlink < 5)
+  } catch { return false }
 }
 
 export function prefetchSceneTiles(scene: TourScene, performanceMode: 'lite' | 'full'): void {

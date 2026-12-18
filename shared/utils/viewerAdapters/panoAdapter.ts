@@ -73,7 +73,7 @@ async function loadBitmap(url: string, signal?: AbortSignal): Promise<ImageBitma
 /** The medium tiles of a scene: the same picture as the 4096 base, in pieces. */
 export interface PanoTiles { cols: number; rows: number; url: (col: number, row: number) => string }
 
-const nextFrame = () => new Promise<void>(r => requestAnimationFrame(() => r()))
+const nextFrame = () => new Promise<number>(r => requestAnimationFrame(t => r(t)))
 
 // Tile downloads, shared between the prefetch at the click and the build on
 // arrival, so a tile is never fetched twice. Kept until the build takes it
@@ -135,6 +135,8 @@ function bitmapTexture(bitmap: ImageBitmap): Texture {
 }
 
 const IDLE_MS = 250        // the view counts as still after this long without moving
+const USER_IDLE_MS = 200   // the visitor counts as done after this long without touching (drag glide is ~160 ms)
+const IN_FLIGHT = 4        // tiles decoding at once (in the worker pool)
 const MAX_DEFER_MS = 4000  // never hold the sharp image back longer than this
 const GIVE_UP_MS = 30000   // a room that never comes on screen: drop its sharp image
 
@@ -148,6 +150,27 @@ export class PanoAdapter extends SingleImageAdapter {
   private lastMove = 0
   private destroyed = false
   private onMove = () => { this.lastMove = performance.now() }
+  /**
+   * The visitor's own input (drag, wheel, pinch, keys), not any movement: the
+   * opening spin, auto-rotate and phone motion move the view too, but evenly,
+   * and the sharp picture's small copies fit in those frames. Waiting for a
+   * fully still view kept the first room soft for as long as auto-rotate ran.
+   */
+  private lastUserMove = 0
+  private pointerDown = false
+  private onUserInput = (e: Event) => {
+    // @ts-ignore PSV internals
+    const box: HTMLElement | undefined = this.viewer?.container
+    const t = e.target as Node | null
+    if (e.type === 'keydown') {
+      if (!/^(Arrow|Page|\+|-|=)/.test((e as KeyboardEvent).key)) return
+    } else if (box && t && !box.contains(t)) return
+    if (e.type === 'pointerdown') this.pointerDown = true
+    if (e.type === 'pointermove' && !(e as PointerEvent).buttons) return
+    this.lastUserMove = performance.now()
+  }
+  private onPointerUp = () => { if (this.pointerDown) { this.pointerDown = false; this.lastUserMove = performance.now() } }
+  private userBusy(): boolean { return this.pointerDown || performance.now() - this.lastUserMove < USER_IDLE_MS }
   private onLoaded = (e: any) => {
     // The renderer exists only once PSV has built it (after this adapter): hook in at the first room.
     // @ts-ignore PSV internals
@@ -155,6 +178,34 @@ export class PanoAdapter extends SingleImageAdapter {
     const td = e?.data; if (td && this.pending.has(td)) void this.upgrade(td)
   }
   private warmed = false
+
+  /**
+   * Sharp pictures of the last rooms, kept on the GPU (~42 MB each): walking
+   * back shows the room sharp at once, with nothing to download or build.
+   * 3 rooms on computers, 1 on phones (shared memory).
+   */
+  private sharpKept = new Map<string, Texture>()
+  private keepMax = (() => { try { return matchMedia('(pointer: coarse)').matches ? 1 : 3 } catch { return 1 } })()
+  private keepSharp(key: string, tex: Texture): void {
+    tex.userData.vwKept = key
+    this.sharpKept.delete(key)
+    this.sharpKept.set(key, tex)
+    // @ts-ignore PSV internals
+    const inUse = (t: Texture) => this.viewer?.renderer?.mesh?.material?.map === t
+    while (this.sharpKept.size > this.keepMax + 1) {   // + the room on screen
+      const [k, old] = this.sharpKept.entries().next().value as [string, Texture]
+      this.sharpKept.delete(k)
+      if (!inUse(old)) old.dispose()
+    }
+  }
+
+  /** A kept sharp picture stays on the GPU when PSV lets go of its room. */
+  override disposeTexture(textureData: any): void {
+    const t = textureData?.texture
+    const k = t?.userData?.vwKept
+    if (k && this.sharpKept.get(k) === t) return
+    super.disposeTexture(textureData)
+  }
 
   // @ts-ignore PSV's constructor signature is internal
   constructor(viewer: any, config: any) {
@@ -164,6 +215,8 @@ export class PanoAdapter extends SingleImageAdapter {
       viewer.addEventListener('position-updated', this.onMove)
       viewer.addEventListener('zoom-updated', this.onMove)
       viewer.addEventListener('panorama-loaded', this.onLoaded)
+      for (const t of ['pointerdown', 'pointermove', 'wheel', 'touchmove', 'keydown']) window.addEventListener(t, this.onUserInput, { capture: true, passive: true })
+      for (const t of ['pointerup', 'pointercancel']) window.addEventListener(t, this.onPointerUp, { capture: true, passive: true })
     } catch { /* ignore */ }
   }
 
@@ -232,6 +285,8 @@ export class PanoAdapter extends SingleImageAdapter {
 
   override destroy(): void {
     this.destroyed = true
+    for (const t of this.sharpKept.values()) { try { t.dispose() } catch { /* gone */ } }
+    this.sharpKept.clear()
     if (this.keeper) {
       try { for (const m of this.keeper.meshes) { m.geometry.dispose(); m.material.dispose() } this.keeper.tex.dispose() } catch { /* gone */ }
       this.keeper = null
@@ -242,6 +297,8 @@ export class PanoAdapter extends SingleImageAdapter {
       v?.removeEventListener('position-updated', this.onMove)
       v?.removeEventListener('zoom-updated', this.onMove)
       v?.removeEventListener('panorama-loaded', this.onLoaded)
+      for (const t of ['pointerdown', 'pointermove', 'wheel', 'touchmove', 'keydown']) window.removeEventListener(t, this.onUserInput, { capture: true } as any)
+      for (const t of ['pointerup', 'pointercancel']) window.removeEventListener(t, this.onPointerUp, { capture: true } as any)
     } catch { /* ignore */ }
     super.destroy()
   }
@@ -249,6 +306,16 @@ export class PanoAdapter extends SingleImageAdapter {
   override async loadTexture(panorama: any, loader = true, newPanoData?: any, useXmp?: boolean): Promise<any> {
     const pano: ScenePano | null = panorama?.vwPano ?? null
     if (!pano) return super.loadTexture(panorama, loader, newPanoData, useXmp) // stitch from tiles
+    const kept = this.sharpKept.get(pano.base.url)
+    if (kept) {
+      // Been here recently: the sharp picture is still on the GPU.
+      this.sharpKept.delete(pano.base.url); this.sharpKept.set(pano.base.url, kept)
+      const w0 = pano.base.width, h0 = pano.base.height
+      return {
+        panorama, texture: kept, cacheKey: pano.base.url,
+        panoData: { isEquirectangular: true, fullWidth: w0, fullHeight: h0, croppedWidth: w0, croppedHeight: h0, croppedX: 0, croppedY: 0, poseHeading: 0, posePitch: 0, poseRoll: 0 },
+      }
+    }
     let bitmap: ImageBitmap
     try {
       bitmap = await loadBitmap(pano.preview.url)
@@ -292,32 +359,52 @@ export class PanoAdapter extends SingleImageAdapter {
     const at = new Vector2()
     let next = 0, failed = false
     let target: DataTexture | null = null
-    const decoded: Array<Promise<ImageBitmap | null>> = []
-    const want = (i: number) => { if (i < order.length && !decoded[i]) { const [c, r] = order[i]!; decoded[i] = decodeTile(tiles.url(c, r)) } }
-    want(0); want(1)
-    // The picture is made once the room is on screen and the view still (not mid-walk).
-    if (!(await this.whenStill(td))) { for (const p of decoded) void p?.then(b => b?.close()); return 'gone' }
+    const decoded: Array<Promise<ImageBitmap | null> | undefined> = []
+    const done: Array<ImageBitmap | null | undefined> = []   // decoded and not yet copied
+    const want = (i: number) => {
+      if (i >= order.length || decoded[i] !== undefined) return
+      const [c, r] = order[i]!
+      decoded[i] = decodeTile(tiles.url(c, r))
+      void decoded[i]!.then(b => { done[i] = b })
+    }
+    for (let i = 0; i < IN_FLIGHT; i++) want(i)
+    // The picture is made once the room is on screen (not mid-walk) and the visitor isn't dragging.
+    if (!(await this.whenStill(td, 'user'))) { for (const p of decoded) void p?.then(b => b?.close()); return 'gone' }
     target = this.emptyPicture(gl, W, H)
     if (!target) { for (const p of decoded) void p?.then(b => b?.close()); return 'fallback' }
+    let lastFrame = 0
     while (next < order.length) {
-      const bm = await decoded[next]
-      if (!bm || failed) { failed = true; bm?.close(); break }
-      want(next + 2) // keep two in flight
-      // Wait for a still view and a fresh frame before each copy.
-      while (!gone() && performance.now() - this.lastMove < IDLE_MS) await new Promise(r => setTimeout(r, 100))
-      await nextFrame()
-      if (gone()) { bm.close(); break }
-      const [c, r] = order[next]!
-      const src = new Texture(bm as any)
-      at.set(c * tileW, H - r * tileH - bm.height)
-      if (next === order.length - 1) target!.generateMipmaps = true
-      try { gl.copyTextureToTexture(src, target!, null, at) } catch { failed = true }
-      bm.close()
-      next++
+      const first = await decoded[next]
+      if (!first) { failed = true; break }
+      // Pause while the visitor drags or a walk is under way; then on a fresh frame.
+      while (!gone() && (this.userBusy() || viewer.state?.transitionAnimation)) await new Promise(r => setTimeout(r, 100))
+      const t = await nextFrame()
+      if (gone()) break
+      // One copy per frame, more while they stay under ~4 ms in all and the
+      // last frame was on time (a copy is ~1-2 ms on a real graphics chip).
+      const onTime = !!lastFrame && t - lastFrame < 20
+      lastFrame = t
+      const t0 = performance.now()
+      let copies = 0
+      while (next < order.length && (copies === 0 || (onTime && copies < 4 && performance.now() - t0 < 4))) {
+        copies++
+        const bm = done[next]
+        if (!bm) { if (bm === null) failed = true; break }
+        const [c, r] = order[next]!
+        const src = new Texture(bm as any)
+        at.set(c * tileW, H - r * tileH - bm.height)
+        if (next === order.length - 1) target!.generateMipmaps = true
+        try { gl.copyTextureToTexture(src, target!, null, at) } catch { failed = true }
+        bm.close(); done[next] = undefined
+        want(next + IN_FLIGHT)
+        next++
+        if (failed) break
+      }
+      if (failed) break
     }
     if (failed || next < order.length) {
       // Close what was still decoding, free the half-built picture.
-      for (const p of decoded.slice(next + 1)) void p?.then(b => b?.close())
+      for (const p of decoded.slice(next)) void p?.then(b => b?.close())
       target?.dispose()
       return gone() ? 'gone' : 'fallback'
     }
@@ -364,7 +451,7 @@ export class PanoAdapter extends SingleImageAdapter {
   }
 
   /** Resolves true once `td` is the room on screen and the view has been still a moment; false if it never will be. */
-  private whenStill(td: any): Promise<boolean> {
+  private whenStill(td: any, mode: 'any' | 'user' = 'any'): Promise<boolean> {
     // @ts-ignore PSV internals
     const viewer: any = this.viewer
     const since = performance.now()
@@ -377,7 +464,8 @@ export class PanoAdapter extends SingleImageAdapter {
           if (coming && now - since < GIVE_UP_MS) { setTimeout(check, 100); return }
           return resolve(false)
         }
-        if (viewer.state?.transitionAnimation || now - this.lastMove < IDLE_MS) { setTimeout(check, 100); return }
+        const moving = mode === 'user' ? this.userBusy() : now - this.lastMove < IDLE_MS
+        if (viewer.state?.transitionAnimation || moving) { setTimeout(check, 100); return }
         resolve(true)
       }
       check()
@@ -421,7 +509,7 @@ export class PanoAdapter extends SingleImageAdapter {
         sharp.dispose(); this.pending.delete(td); return
       }
       const now = performance.now()
-      const still = now - this.lastMove > IDLE_MS && !viewer.state?.transitionAnimation
+      const still = !this.userBusy() && !viewer.state?.transitionAnimation
       if (!still && now - since < MAX_DEFER_MS) { setTimeout(tryCommit, 100); return }
       const mesh = viewer.renderer?.mesh
       if (!mesh?.material) { sharp.dispose(); this.pending.delete(td); return }
@@ -430,6 +518,7 @@ export class PanoAdapter extends SingleImageAdapter {
       mesh.material.needsUpdate = true
       td.texture = sharp // PSV disposes textureData.texture when the room changes
       this.pending.delete(td)
+      this.keepSharp(job.base.url, sharp)
       if (old && old !== sharp) old.dispose()
       viewer.needsUpdate()
     }

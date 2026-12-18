@@ -2458,6 +2458,15 @@ const introChips = computed(() => {
   return chips
 })
 useHead(() => introLo.value && !props.hideIntro ? { link: [{ rel: 'preload', as: 'image', href: introLo.value, fetchpriority: 'high' } as any] } : {})
+// ?pano=1: the first room's small preview (≤50 KiB) downloads with the page's
+// scripts instead of after them (the viewer then finds it in the browser cache).
+const panoFirstPreview = computed(() => {
+  const q = useRoute().query.pano
+  if (q !== '1' && q !== 'force') return ''
+  const p = (introScene.value as any)?.pano
+  return p?.v === 1 && typeof p?.preview?.url === 'string' && p.tiles === (introScene.value as any)?.tile_manifest_url ? p.preview.url as string : ''
+})
+useHead(() => panoFirstPreview.value ? { link: [{ rel: 'preload', as: 'fetch', href: panoFirstPreview.value, crossorigin: 'anonymous', fetchpriority: 'high' } as any] } : {})
 
 // Counts plots on the scene being viewed, e.g. "4 available · 1 reserved · 3 sold".
 const plotLegend = computed(() => {
