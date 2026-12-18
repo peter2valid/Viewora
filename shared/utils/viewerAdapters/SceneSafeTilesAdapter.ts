@@ -62,6 +62,17 @@ function getDecodePool(): Worker[] | null {
   return decodePool
 }
 
+/** Decode an already downloaded image off the main thread (null: no worker, or it failed). */
+export function decodeBlobInWorker(blob: Blob): Promise<ImageBitmap | null> {
+  const pool = getDecodePool()
+  if (!pool) return Promise.resolve(null)
+  return new Promise(resolve => {
+    const id = ++decodeSeq
+    decodePending.set(id, resolve)
+    pool[decodeNext++ % pool.length]!.postMessage({ id, blob })
+  })
+}
+
 export function decodeTileInWorker(url: string): Promise<ImageBitmap | null> {
   const pool = getDecodePool()
   if (!pool) return Promise.resolve(null)

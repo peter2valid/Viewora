@@ -20,7 +20,7 @@ import { VirtualTourPlugin } from '@photo-sphere-viewer/virtual-tour-plugin'
 import { SceneSafeTilesAdapter } from './SceneSafeTilesAdapter'
 import { installDragFeel } from './dragFeel'
 import { SingleImageAdapter, singleImageMode } from './singleImageAdapter'
-import { PanoAdapter, panoEligibility, usablePano } from './panoAdapter'
+import { PanoAdapter, panoEligibility, prefetchPanoTiles, usablePano, type PanoTiles } from './panoAdapter'
 import { tileLevelSizeScale } from './tileLevel'
 import { buildCardStyleEl, isCardStyle } from './cardStyles'
 import { openMediaLightbox, youtubeId, youtubeThumb } from './mediaLightbox'
@@ -152,7 +152,9 @@ function installTileFetchThrottle(): void {
   let active = 0
   const queue: Array<() => void> = []
   function next() {
-    while (active < 8 && queue.length > 0) { active++; queue.shift()!() }
+    // ?pano=1 downloads one room's 32 tiles together for the sharp picture (no tiled viewer to protect).
+    const limit = panoActive() ? 32 : 8
+    while (active < limit && queue.length > 0) { active++; queue.shift()!() }
   }
   window.fetch = ((input: RequestInfo | URL, init?: RequestInit) => {
     const url = typeof input === 'string' ? input : input instanceof URL ? input.href : (input as Request).url
@@ -1315,15 +1317,16 @@ function buildPanorama(scene: TourScene, performanceMode: 'lite' | 'full' = 'ful
   // The single-image viewer reads the scene's files from here; without them it stitches the tiles.
   if (panoActive() && tiles && typeof tiles === 'object') {
     const pano = usablePano(scene)
-    if (pano) {
-      // The medium tiles are the same 4096 image in 32 pieces: the sharp image is built from them (panoAdapter.ts).
-      const vwTiles = canUseMediumTiles(scene)
-        ? { cols: scene.tileMediumCols!, rows: scene.tileMediumRows!, url: (c: number, r: number) => `${scene.tileMediumManifestUrl}/${c}_${r}.webp` }
-        : null
-      return { ...tiles, vwPano: pano, vwTiles }
-    }
+    // The medium tiles are the same 4096 image in 32 pieces: the sharp image is built from them (panoAdapter.ts).
+    if (pano) return { ...tiles, vwPano: pano, vwTiles: panoTilesOf(scene) }
   }
   return tiles
+}
+
+function panoTilesOf(scene: TourScene): PanoTiles | null {
+  return canUseMediumTiles(scene)
+    ? { cols: scene.tileMediumCols!, rows: scene.tileMediumRows!, url: (c: number, r: number) => `${scene.tileMediumManifestUrl}/${c}_${r}.webp` }
+    : null
 }
 
 function buildTilePanorama(scene: TourScene, performanceMode: 'lite' | 'full' = 'full', useKtx2 = false) {
@@ -2153,7 +2156,7 @@ export async function initVirtualTourViewer(
   }
 
   const nodes = buildTourNodes(scenes, hotspotsByScene, resolvedPerformanceMode, ktx2Available)
-  if (panoActive()) for (const sc of scenes) { const p = usablePano(sc); if (p) _panoPreviewByNode.set(sc.id, p.preview.url) }
+  if (panoActive()) for (const sc of scenes) _panoSceneByNode.set(sc.id, sc)
 
   // Floor-plan minimap. VirtualTourPlugin takes over any loaded MapPlugin and
   // needs a map config when one is present; its single-image hotspots can't
@@ -2531,8 +2534,8 @@ export async function vtGoToNode(handle: PsvViewerHandle | null, nodeId: string)
 
 /** Viewers that have walked to another room: the opening turn never starts after that. */
 const walkingViewers = new WeakSet<object>()
-/** ?pano=1: each room's preview URL, filled when the tour viewer starts. */
-const _panoPreviewByNode = new Map<string, string>()
+/** ?pano=1: each room by id, filled when the tour viewer starts. */
+const _panoSceneByNode = new Map<string, TourScene>()
 
 /**
  * Walk into another room, so moving through a tour feels like walking rather
@@ -2574,7 +2577,12 @@ export async function vtWalkToNode(
   if (!panoActive()) void preloadPreview(opts.previewUrl ?? '')
   // Pano mode: the next room's small preview, fetched during the turn so the
   // crossfade can start as soon as the turn ends.
-  else { const p = _panoPreviewByNode.get(nodeId); if (p) void preloadPreview(p) }
+  // and its tiles (for the sharp picture), all downloading during the walk.
+  else {
+    const sc = _panoSceneByNode.get(nodeId)
+    const p = sc ? usablePano(sc) : null
+    if (p) { void preloadPreview(p.preview.url); prefetchPanoTiles(panoTilesOf(sc!)) }
+  }
 
   // The walk owns the camera: stop the opening turn, auto-rotate or any other
   // camera animation, or it would carry on turning the view mid-step.

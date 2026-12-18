@@ -15,7 +15,7 @@
 // the tiled viewer. Not for production as it is.
 
 import { DataTexture, LinearFilter, LinearMipmapLinearFilter, Mesh, MeshBasicMaterial, RGBAFormat, Scene, SphereGeometry, Texture, UnsignedByteType, Vector2 } from 'three'
-import { decodeTileInWorker } from './SceneSafeTilesAdapter'
+import { decodeBlobInWorker, decodeTileInWorker } from './SceneSafeTilesAdapter'
 import { SingleImageAdapter } from './singleImageAdapter'
 
 export interface PanoAsset { url: string; width: number; height: number; bytes?: number; format?: string }
@@ -74,6 +74,54 @@ async function loadBitmap(url: string, signal?: AbortSignal): Promise<ImageBitma
 export interface PanoTiles { cols: number; rows: number; url: (col: number, row: number) => string }
 
 const nextFrame = () => new Promise<void>(r => requestAnimationFrame(() => r()))
+
+// Tile downloads, shared between the prefetch at the click and the build on
+// arrival, so a tile is never fetched twice. Kept until the build takes it
+// (bounded, oldest dropped first).
+const tileBlobs = new Map<string, Promise<Blob | null>>()
+const TILE_BLOBS_MAX = 160
+function tileBlob(url: string): Promise<Blob | null> {
+  let p = tileBlobs.get(url)
+  if (!p) {
+    p = fetch(url, { mode: 'cors', credentials: 'omit' }).then(r => (r.ok ? r.blob() : null), () => null)
+    tileBlobs.set(url, p)
+    while (tileBlobs.size > TILE_BLOBS_MAX) tileBlobs.delete(tileBlobs.keys().next().value!)
+  }
+  return p
+}
+function takeTileBlob(url: string): Promise<Blob | null> {
+  const p = tileBlob(url)
+  tileBlobs.delete(url)
+  return p
+}
+
+/** Tiles in the order they are wanted: rows nearest the horizon first. */
+function tileOrder(tiles: PanoTiles): Array<[number, number]> {
+  const order: Array<[number, number]> = []
+  for (let r = 0; r < tiles.rows; r++) for (let c = 0; c < tiles.cols; c++) order.push([c, r])
+  const mid = (tiles.rows - 1) / 2
+  return order.sort((a, b) => Math.abs(a[1] - mid) - Math.abs(b[1] - mid))
+}
+
+/**
+ * Start downloading a room's tiles now (the visitor has clicked to go there):
+ * the 1.2 s walk hides the download. Downloading costs no frames; decoding
+ * waits for the arrival.
+ */
+export function prefetchPanoTiles(tiles: PanoTiles | null | undefined): void {
+  if (!tiles) return
+  for (const [c, r] of tileOrder(tiles)) void tileBlob(tiles.url(c, r))
+}
+
+async function decodeTile(url: string): Promise<ImageBitmap | null> {
+  const blob = await takeTileBlob(url)
+  if (blob) {
+    const bm = await decodeBlobInWorker(blob)
+    if (bm) return bm
+    try { return await createImageBitmap(blob, BITMAP_OPTS) } catch { return null }
+  }
+  return loadBitmap(url).catch(() => null)
+}
 
 function bitmapTexture(bitmap: ImageBitmap): Texture {
   const t = new Texture(bitmap as any)
@@ -236,29 +284,21 @@ export class PanoAdapter extends SingleImageAdapter {
     if (!gl?.copyTextureToTexture || !gl?.initTexture) return 'fallback'
     const W = base.width, H = base.height
     const tileW = Math.ceil(W / tiles.cols), tileH = Math.ceil(H / tiles.rows)
-    const target = new DataTexture(null as any, W, H, RGBAFormat, UnsignedByteType)
-    target.flipY = false          // tiles arrive bottom-up (flipped when decoded)
-    target.generateMipmaps = true // storage for every level; filled with the last tile
-    target.minFilter = LinearMipmapLinearFilter
-    target.magFilter = LinearFilter
-    target.anisotropy = 4
-    ;(target as any).source.dataReady = false // allocate only, nothing to send yet
-    target.needsUpdate = true
-    gl.initTexture(target)
-    target.generateMipmaps = false // no mipmaps per tile; turned back on for the last one
-
-    // Rows nearest the horizon first: what the visitor looks at sharpens first.
-    const order: Array<[number, number]> = []
-    for (let r = 0; r < tiles.rows; r++) for (let c = 0; c < tiles.cols; c++) order.push([c, r])
-    const mid = (tiles.rows - 1) / 2
-    order.sort((a, b) => Math.abs(a[1] - mid) - Math.abs(b[1] - mid))
+    const order = tileOrder(tiles)
+    // All downloads at once (shared with the click-time prefetch).
+    for (const [c, r] of order) void tileBlob(tiles.url(c, r))
 
     const gone = () => this.destroyed || !(viewer.state?.textureData === td || viewer.config?.panorama === td.panorama)
     const at = new Vector2()
     let next = 0, failed = false
+    let target: DataTexture | null = null
     const decoded: Array<Promise<ImageBitmap | null>> = []
-    const want = (i: number) => { if (i < order.length && !decoded[i]) { const [c, r] = order[i]!; decoded[i] = loadBitmap(tiles.url(c, r)).catch(() => null) } }
+    const want = (i: number) => { if (i < order.length && !decoded[i]) { const [c, r] = order[i]!; decoded[i] = decodeTile(tiles.url(c, r)) } }
     want(0); want(1)
+    // The picture is made once the room is on screen and the view still (not mid-walk).
+    if (!(await this.whenStill(td))) { for (const p of decoded) void p?.then(b => b?.close()); return 'gone' }
+    target = this.emptyPicture(gl, W, H)
+    if (!target) { for (const p of decoded) void p?.then(b => b?.close()); return 'fallback' }
     while (next < order.length) {
       const bm = await decoded[next]
       if (!bm || failed) { failed = true; bm?.close(); break }
@@ -270,18 +310,57 @@ export class PanoAdapter extends SingleImageAdapter {
       const [c, r] = order[next]!
       const src = new Texture(bm as any)
       at.set(c * tileW, H - r * tileH - bm.height)
-      if (next === order.length - 1) target.generateMipmaps = true
-      try { gl.copyTextureToTexture(src, target, null, at) } catch { failed = true }
+      if (next === order.length - 1) target!.generateMipmaps = true
+      try { gl.copyTextureToTexture(src, target!, null, at) } catch { failed = true }
       bm.close()
       next++
     }
     if (failed || next < order.length) {
       // Close what was still decoding, free the half-built picture.
       for (const p of decoded.slice(next + 1)) void p?.then(b => b?.close())
-      target.dispose()
+      target?.dispose()
       return gone() ? 'gone' : 'fallback'
     }
-    return target
+    return target!
+  }
+
+  /**
+   * An empty W×H picture on the GPU with room for all its mipmap levels, its
+   * main level cleared on the GPU. (Letting three.js make mipmaps of a picture
+   * with nothing in it made Firefox fill it in slowly first, with a warning.)
+   */
+  private emptyPicture(gl: any, W: number, H: number): DataTexture | null {
+    try {
+      const target = new DataTexture(null as any, W, H, RGBAFormat, UnsignedByteType)
+      target.flipY = false     // tiles arrive bottom-up (flipped when decoded)
+      target.minFilter = LinearMipmapLinearFilter
+      target.magFilter = LinearFilter
+      target.anisotropy = 4
+      // One entry per mipmap level: three.js allocates them all, sends nothing (dataReady=false),
+      // and makes no mipmaps yet; they are made once, with the last tile.
+      const levels = Math.floor(Math.log2(Math.max(W, H))) + 1
+      target.mipmaps = Array.from({ length: levels }, (_, i) => ({ data: null, width: Math.max(1, W >> i), height: Math.max(1, H >> i) })) as any
+      target.generateMipmaps = false
+      ;(target as any).source.dataReady = false
+      target.needsUpdate = true
+      gl.initTexture(target)
+      const ctx: WebGL2RenderingContext = gl.getContext()
+      const tex = gl.properties.get(target).__webglTexture
+      if (tex) {
+        const fb = ctx.createFramebuffer()
+        gl.state.bindFramebuffer(ctx.FRAMEBUFFER, fb)
+        ctx.framebufferTexture2D(ctx.FRAMEBUFFER, ctx.COLOR_ATTACHMENT0, ctx.TEXTURE_2D, tex, 0)
+        if (ctx.checkFramebufferStatus(ctx.FRAMEBUFFER) === ctx.FRAMEBUFFER_COMPLETE) {
+          const scissor = ctx.isEnabled(ctx.SCISSOR_TEST)
+          if (scissor) ctx.disable(ctx.SCISSOR_TEST)
+          ctx.clearBufferfv(ctx.COLOR, 0, [0, 0, 0, 1])
+          if (scissor) ctx.enable(ctx.SCISSOR_TEST)
+        }
+        gl.state.bindFramebuffer(ctx.FRAMEBUFFER, null)
+        ctx.deleteFramebuffer(fb)
+      }
+      return target
+    } catch { return null }
   }
 
   /** Resolves true once `td` is the room on screen and the view has been still a moment; false if it never will be. */
@@ -315,17 +394,20 @@ export class PanoAdapter extends SingleImageAdapter {
     // froze one frame for 200-250 ms in the walk tests (gone with no decode).
     // Start once the room is on screen and the view is still.
     // Built from the medium tiles, a piece at a time; the single base file if that can't work.
-    job.started = this.whenStill(td).then(async ok => {
-      if (!ok) return null
+    // From the tiles: downloads start now (most are already on their way since
+    // the click); each copy onto the GPU waits for the room on screen and a
+    // still view. The single base file is the fallback, decoded only when still.
+    job.started = (async () => {
       const tiles: PanoTiles | null = td.panorama?.vwTiles ?? null
       if (tiles) {
         const built = await this.buildFromTiles(td, tiles, job.base).catch(() => 'fallback' as const)
         if (built === 'gone') return null
         if (built !== 'fallback') return built
       }
+      if (!(await this.whenStill(td))) return null
       const bm = await loadBitmap(job.base.url).catch(() => null)
       return bm ? bitmapTexture(bm) : null
-    })
+    })()
     const sharp = await job.started
     if (!sharp) { this.pending.delete(td); return } // keep the preview; nothing breaks
     const since = performance.now()
