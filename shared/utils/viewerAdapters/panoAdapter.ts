@@ -104,6 +104,20 @@ function tileOrder(tiles: PanoTiles): Array<[number, number]> {
 }
 
 /**
+ * Tiles nearest the point the visitor looks at first (great-circle distance
+ * between tile centres and that point). `tx`, `ty`: the point in picture pixels.
+ */
+function tileOrderFrom(tiles: PanoTiles, W: number, H: number, tx: number, ty: number): Array<[number, number]> {
+  const lon0 = (tx / W) * 2 * Math.PI, lat0 = (0.5 - ty / H) * Math.PI
+  const s0 = Math.sin(lat0), c0 = Math.cos(lat0)
+  const dist = ([c, r]: [number, number]) => {
+    const lon = ((c + 0.5) / tiles.cols) * 2 * Math.PI, lat = (0.5 - (r + 0.5) / tiles.rows) * Math.PI
+    return -(s0 * Math.sin(lat) + c0 * Math.cos(lat) * Math.cos(lon - lon0)) // smaller = nearer
+  }
+  return tileOrder(tiles).sort((a, b) => dist(a) - dist(b))
+}
+
+/**
  * Start downloading a room's tiles now (the visitor has clicked to go there):
  * the 1.2 s walk hides the download. Downloading costs no frames; decoding
  * waits for the arrival.
@@ -336,79 +350,153 @@ export class PanoAdapter extends SingleImageAdapter {
   }
 
   /**
-   * The sharp picture, put together on the GPU from the medium tiles.
-   * Decoding the whole 4096 image at once froze the page for 170-270 ms in
-   * Firefox (worker or not, WebP or JPEG alike); 32 tiles of ~9 ms each, two at
-   * a time with a frame between copies, never went over 17 ms. Each tile is
-   * copied straight into its place (texSubImage2D); mipmaps are made once, with
-   * the last tile. Pauses while the view moves. 'fallback': it couldn't (the
-   * base file is used instead); 'gone': the room was left, nothing to do.
+   * The sharp picture, put together on the GPU from the medium tiles, in view.
+   *
+   * One big picture (a single draw per frame, as with one image), shown at
+   * once filled with the preview stretched to size; each tile is then pasted
+   * into its place as it arrives (texSubImage2D, ~1-2 ms), nearest the view
+   * first, so the room sharpens patch by patch like the old tiled viewer
+   * without its ~500 draws. Decoding the whole 4096 image at once froze the
+   * page for 170-270 ms in Firefox; tiles never went over 17 ms.
+   * Pastes pause while the visitor drags or a walk runs.
+   * If the preview can't be copied in (no WebGL2 blit), the picture is built
+   * out of sight and swapped in whole when done, as before.
+   * Returns the picture ('shown' when it is already on the sphere);
+   * 'fallback': it couldn't (the base file is used instead); 'gone': the room was left.
    */
-  private async buildFromTiles(td: any, tiles: PanoTiles, base: PanoAsset): Promise<Texture | 'fallback' | 'gone'> {
+  private async buildFromTiles(td: any, tiles: PanoTiles, base: PanoAsset): Promise<{ tex: Texture; shown: boolean } | 'fallback' | 'gone'> {
     // @ts-ignore PSV internals
     const viewer: any = this.viewer
     const gl = viewer?.renderer?.renderer
     if (!gl?.copyTextureToTexture || !gl?.initTexture) return 'fallback'
     const W = base.width, H = base.height
     const tileW = Math.ceil(W / tiles.cols), tileH = Math.ceil(H / tiles.rows)
-    const order = tileOrder(tiles)
     // All downloads at once (shared with the click-time prefetch).
-    for (const [c, r] of order) void tileBlob(tiles.url(c, r))
+    for (const [c, r] of tileOrder(tiles)) void tileBlob(tiles.url(c, r))
 
     const gone = () => this.destroyed || !(viewer.state?.textureData === td || viewer.config?.panorama === td.panorama)
+    const key = (c: number, r: number) => c + ',' + r
+    const decoded = new Map<string, Promise<ImageBitmap | null>>()
+    const done = new Map<string, ImageBitmap | null>()   // decoded and not yet pasted
+    const want = (t: [number, number] | undefined) => {
+      if (!t) return
+      const k = key(t[0], t[1])
+      if (decoded.has(k)) return
+      const p = decodeTile(tiles.url(t[0], t[1]))
+      decoded.set(k, p)
+      void p.then(b => { done.set(k, b) })
+    }
+    const closeAll = () => { for (const p of decoded.values()) void p.then(b => b?.close()) }
+    // Decoding can start during the walk in; where the visitor looks is known on arrival.
+    const early = tileOrder(tiles)
+    for (let i = 0; i < IN_FLIGHT; i++) want(early[i])
+    if (!(await this.whenStill(td, 'user'))) { closeAll(); return 'gone' }
+    let order = early
+    try {
+      const at0 = viewer.dataHelper.sphericalCoordsToTextureCoords(viewer.getPosition())
+      if (Number.isFinite(at0?.textureX) && Number.isFinite(at0?.textureY)) order = tileOrderFrom(tiles, W, H, at0.textureX, at0.textureY)
+    } catch { /* horizon first */ }
+    for (let i = 0; i < IN_FLIGHT; i++) want(order[i])
+
+    const target = this.emptyPicture(gl, W, H)
+    if (!target) { closeAll(); return 'fallback' }
+    // Shown straight away, the preview stretched into it; tiles sharpen it in place.
+    const mesh = viewer.renderer?.mesh
+    const preview: Texture | undefined = mesh?.material?.map
+    let shown = false
+    if (preview && td.texture === preview && this.fillFrom(gl, preview, target, W, H)) {
+      mesh.material.map = target
+      mesh.material.needsUpdate = true
+      td.texture = target // PSV disposes textureData.texture when the room changes
+      preview.dispose()
+      shown = true
+      viewer.needsUpdate()
+    }
     const at = new Vector2()
     let next = 0, failed = false
-    let target: DataTexture | null = null
-    const decoded: Array<Promise<ImageBitmap | null> | undefined> = []
-    const done: Array<ImageBitmap | null | undefined> = []   // decoded and not yet copied
-    const want = (i: number) => {
-      if (i >= order.length || decoded[i] !== undefined) return
-      const [c, r] = order[i]!
-      decoded[i] = decodeTile(tiles.url(c, r))
-      void decoded[i]!.then(b => { done[i] = b })
-    }
-    for (let i = 0; i < IN_FLIGHT; i++) want(i)
-    // The picture is made once the room is on screen (not mid-walk) and the visitor isn't dragging.
-    if (!(await this.whenStill(td, 'user'))) { for (const p of decoded) void p?.then(b => b?.close()); return 'gone' }
-    target = this.emptyPicture(gl, W, H)
-    if (!target) { for (const p of decoded) void p?.then(b => b?.close()); return 'fallback' }
     let lastFrame = 0
     while (next < order.length) {
-      const first = await decoded[next]
+      const [c0, r0] = order[next]!
+      want(order[next]); want(order[next + IN_FLIGHT - 1])
+      const first = await decoded.get(key(c0, r0))
       if (!first) { failed = true; break }
       // Pause while the visitor drags or a walk is under way; then on a fresh frame.
       while (!gone() && (this.userBusy() || viewer.state?.transitionAnimation)) await new Promise(r => setTimeout(r, 100))
       const t = await nextFrame()
       if (gone()) break
-      // One copy per frame, more while they stay under ~4 ms in all and the
-      // last frame was on time (a copy is ~1-2 ms on a real graphics chip).
+      // One paste per frame, more while they stay under ~4 ms in all and the
+      // last frame was on time (a paste is ~1-2 ms on a real graphics chip).
       const onTime = !!lastFrame && t - lastFrame < 20
       lastFrame = t
       const t0 = performance.now()
       let copies = 0
       while (next < order.length && (copies === 0 || (onTime && copies < 4 && performance.now() - t0 < 4))) {
-        copies++
-        const bm = done[next]
-        if (!bm) { if (bm === null) failed = true; break }
         const [c, r] = order[next]!
+        const k = key(c, r)
+        const bm = done.get(k)
+        if (!bm) { if (bm === null) failed = true; break }
+        copies++
         const src = new Texture(bm as any)
         at.set(c * tileW, H - r * tileH - bm.height)
-        if (next === order.length - 1) target!.generateMipmaps = true
-        try { gl.copyTextureToTexture(src, target!, null, at) } catch { failed = true }
-        bm.close(); done[next] = undefined
-        want(next + IN_FLIGHT)
+        if (next === order.length - 1) target.generateMipmaps = true   // zoomed-out detail, once, with the last tile
+        try { gl.copyTextureToTexture(src, target, null, at) } catch { failed = true }
+        bm.close(); done.delete(k)
         next++
+        want(order[next + IN_FLIGHT - 1])
         if (failed) break
       }
+      if (copies && shown) viewer.needsUpdate()
       if (failed) break
     }
     if (failed || next < order.length) {
-      // Close what was still decoding, free the half-built picture.
-      for (const p of decoded.slice(next)) void p?.then(b => b?.close())
-      target?.dispose()
-      return gone() ? 'gone' : 'fallback'
+      closeAll()
+      // On the sphere already: it stays (part sharp, part preview) and PSV frees it with the room.
+      if (!shown) target.dispose()
+      if (gone()) return 'gone'
+      return shown ? { tex: target, shown, partial: true } as any : 'fallback'
     }
-    return target!
+    return { tex: target, shown }
+  }
+
+  /**
+   * Copy `src` (the preview, already on the GPU) into `dst` stretched to W×H
+   * with smoothing, on the GPU (WebGL2 blit), then make dst's zoomed-out levels.
+   * False if it can't (WebGL1, or a format the blit won't take).
+   */
+  private fillFrom(gl: any, src: Texture, dst: Texture, W: number, H: number): boolean {
+    try {
+      const ctx: WebGL2RenderingContext = gl.getContext()
+      if (typeof (ctx as any).blitFramebuffer !== 'function') return false
+      gl.initTexture(src)
+      const s = gl.properties.get(src).__webglTexture, d = gl.properties.get(dst).__webglTexture
+      const img: any = src.image
+      if (!s || !d || !img?.width || !img?.height) return false
+      const rf = ctx.createFramebuffer(), df = ctx.createFramebuffer()
+      gl.state.bindFramebuffer(ctx.READ_FRAMEBUFFER, rf)
+      ctx.framebufferTexture2D(ctx.READ_FRAMEBUFFER, ctx.COLOR_ATTACHMENT0, ctx.TEXTURE_2D, s, 0)
+      gl.state.bindFramebuffer(ctx.DRAW_FRAMEBUFFER, df)
+      ctx.framebufferTexture2D(ctx.DRAW_FRAMEBUFFER, ctx.COLOR_ATTACHMENT0, ctx.TEXTURE_2D, d, 0)
+      let ok = ctx.checkFramebufferStatus(ctx.READ_FRAMEBUFFER) === ctx.FRAMEBUFFER_COMPLETE
+        && ctx.checkFramebufferStatus(ctx.DRAW_FRAMEBUFFER) === ctx.FRAMEBUFFER_COMPLETE
+      if (ok) {
+        while (ctx.getError() !== ctx.NO_ERROR) { /* clear earlier errors */ }
+        const scissor = ctx.isEnabled(ctx.SCISSOR_TEST)
+        if (scissor) ctx.disable(ctx.SCISSOR_TEST)
+        // Both pictures are stored bottom-up (flipped when decoded): a straight stretch.
+        ctx.blitFramebuffer(0, 0, img.width, img.height, 0, 0, W, H, ctx.COLOR_BUFFER_BIT, ctx.LINEAR)
+        if (scissor) ctx.enable(ctx.SCISSOR_TEST)
+        ok = ctx.getError() === ctx.NO_ERROR
+      }
+      gl.state.bindFramebuffer(ctx.READ_FRAMEBUFFER, null)
+      gl.state.bindFramebuffer(ctx.DRAW_FRAMEBUFFER, null)
+      ctx.deleteFramebuffer(rf); ctx.deleteFramebuffer(df)
+      if (!ok) return false
+      // Zoomed-out levels from the stretched preview (poles, zoomed out); remade with the last tile.
+      gl.state.bindTexture(ctx.TEXTURE_2D, d)
+      ctx.generateMipmap(ctx.TEXTURE_2D)
+      gl.state.bindTexture(ctx.TEXTURE_2D, null)
+      return true
+    } catch { return false }
   }
 
   /**
@@ -488,16 +576,25 @@ export class PanoAdapter extends SingleImageAdapter {
     job.started = (async () => {
       const tiles: PanoTiles | null = td.panorama?.vwTiles ?? null
       if (tiles) {
-        const built = await this.buildFromTiles(td, tiles, job.base).catch(() => 'fallback' as const)
+        const built: any = await this.buildFromTiles(td, tiles, job.base).catch(() => 'fallback' as const)
         if (built === 'gone') return null
-        if (built !== 'fallback') return built
+        if (built !== 'fallback') {
+          if (!built.shown) return built.tex
+          // Already on the sphere, sharpened in place.
+          // A tile failed (partial): the whole base file finishes it, swapped in below.
+          if (!built.partial) {
+            this.pending.delete(td)
+            this.keepSharp(job.base.url, built.tex)
+            return null
+          }
+        }
       }
       if (!(await this.whenStill(td))) return null
       const bm = await loadBitmap(job.base.url).catch(() => null)
       return bm ? bitmapTexture(bm) : null
     })()
     const sharp = await job.started
-    if (!sharp) { this.pending.delete(td); return } // keep the preview; nothing breaks
+    if (!sharp) { this.pending.delete(td); return } // keep what is on screen; nothing breaks
     const since = performance.now()
     const tryCommit = () => {
       if (this.destroyed) { sharp.dispose(); this.pending.delete(td); return }
