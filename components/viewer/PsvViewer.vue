@@ -1,5 +1,5 @@
 <template>
-  <div ref="viewerRootEl" class="public-viewer" :class="{ 'public-viewer--chrome-hidden': chromeHidden, 'public-viewer--vr': stereoActive, 'public-viewer--pseudo-fs': pseudoFullscreen, 'public-viewer--map-crowded': floorMapCrowded, 'public-viewer--rail-lifted': dockLift.rail !== null, 'public-viewer--wa-lifted': dockLift.wa !== null, 'public-viewer--rail-tight': dockLift.railTight, 'public-viewer--mode-switch': showPhotoSwitch, 'public-viewer--powered': props.poweredBy && !props.hideOwnChrome }" :style="dockLiftStyle" @click="onViewerClick">
+  <div ref="viewerRootEl" class="public-viewer" :class="{ 'public-viewer--chrome-hidden': chromeHidden, 'public-viewer--vr': stereoActive, 'public-viewer--pseudo-fs': pseudoFullscreen, 'public-viewer--map-crowded': floorMapCrowded, 'public-viewer--rail-lifted': dockLift.rail !== null, 'public-viewer--wa-lifted': dockLift.wa !== null, 'public-viewer--rail-tight': dockLift.railTight, 'public-viewer--mode-switch': showPhotoSwitch, 'public-viewer--powered': props.poweredBy && !props.hideOwnChrome, 'public-viewer--simple': simpleView }" :style="dockLiftStyle" @click="onViewerClick">
 
     <!-- Aerial plot map: flat drone photos with plots drawn on them -->
     <button
@@ -165,7 +165,7 @@
          screen), the listing's name and key facts, and a progress ring. When
          the 360 is ready the blur dissolves into the live view of that room. -->
     <Transition name="vt-intro">
-      <div v-if="hasTourData && !vtReady && !vtError && !props.hideIntro" class="vt-intro" aria-live="polite" :aria-label="`Loading ${introTitle}`">
+      <div v-if="hasTourData && !vtReady && !vtError && !simpleView && !props.hideIntro" class="vt-intro" aria-live="polite" :aria-label="`Loading ${introTitle}`">
         <img v-if="introLo" :src="introLo" class="vt-intro__bg" alt="" aria-hidden="true" fetchpriority="high" decoding="async" />
         <img v-if="introHi" :src="introHi" class="vt-intro__bg vt-intro__bg--hi" :class="{ 'vt-intro__bg--shown': introHiReady }" alt="" aria-hidden="true" decoding="async" @load="introHiReady = true" />
         <div class="vt-intro__shade" />
@@ -262,7 +262,7 @@
           @click.capture="onMoreChoice"
         >
         <!-- VR Mode -->
-        <button v-if="gyroscopeSupported" :role="isPhone ? 'menuitemcheckbox' : undefined" class="viewer-rail__btn" :class="{ 'viewer-rail__btn--active': stereoActive }" type="button" aria-label="VR mode" :aria-pressed="stereoActive" :aria-checked="isPhone ? stereoActive : undefined" data-tooltip="VR Mode" @click.stop="toggleStereoView">
+        <button v-if="gyroscopeSupported && !simpleView" :role="isPhone ? 'menuitemcheckbox' : undefined" class="viewer-rail__btn" :class="{ 'viewer-rail__btn--active': stereoActive }" type="button" aria-label="VR mode" :aria-pressed="stereoActive" :aria-checked="isPhone ? stereoActive : undefined" data-tooltip="VR Mode" @click.stop="toggleStereoView">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
             <path d="M4.5 8.5h4a2.5 2.5 0 0 1 2.5 2.5v2a2.5 2.5 0 0 1-2.5 2.5h-4V8.5Z" />
             <path d="M19.5 8.5h-4a2.5 2.5 0 0 0-2.5 2.5v2a2.5 2.5 0 0 0 2.5 2.5h4V8.5Z" />
@@ -286,7 +286,7 @@
         </template>
 
         <!-- Guided Tour (multi-scene only) -->
-        <button v-if="sceneCount > 1 && hasTourData" :role="isPhone ? 'menuitemcheckbox' : undefined" class="viewer-rail__btn viewer-rail__btn--guided" :class="{ 'viewer-rail__btn--active': autoplaying }" type="button" aria-label="Guided tour" :aria-pressed="autoplaying" :aria-checked="isPhone ? autoplaying : undefined" data-tooltip="Guided Tour" @click.stop="toggleAutoplay">
+        <button v-if="sceneCount > 1 && hasTourData && !simpleView" :role="isPhone ? 'menuitemcheckbox' : undefined" class="viewer-rail__btn viewer-rail__btn--guided" :class="{ 'viewer-rail__btn--active': autoplaying }" type="button" aria-label="Guided tour" :aria-pressed="autoplaying" :aria-checked="isPhone ? autoplaying : undefined" data-tooltip="Guided Tour" @click.stop="toggleAutoplay">
           <svg v-if="!autoplaying" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
             <path d="M8 5v14l11-7z" />
           </svg>
@@ -297,7 +297,7 @@
         </button>
 
         <!-- Auto Rotate -->
-        <button :role="isPhone ? 'menuitemcheckbox' : undefined" class="viewer-rail__btn" :class="{ 'viewer-rail__btn--active': autoRotateActive }" type="button" aria-label="Toggle auto rotate" :aria-pressed="autoRotateActive" :aria-checked="isPhone ? autoRotateActive : undefined" data-tooltip="Auto Rotate" @click.stop="toggleAutoRotate">
+        <button v-if="!simpleView" :role="isPhone ? 'menuitemcheckbox' : undefined" class="viewer-rail__btn" :class="{ 'viewer-rail__btn--active': autoRotateActive }" type="button" aria-label="Toggle auto rotate" :aria-pressed="autoRotateActive" :aria-checked="isPhone ? autoRotateActive : undefined" data-tooltip="Auto Rotate" @click.stop="toggleAutoRotate">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
             <path d="M21.5 2v6h-6" />
             <path d="M21.5 8A10 10 0 1 1 8 2.5" />
@@ -306,7 +306,7 @@
         </button>
 
         <!-- Gyroscope (shown only on touch/motion capable devices) -->
-        <button v-if="gyroscopeSupported" :role="isPhone ? 'menuitemcheckbox' : undefined" class="viewer-rail__btn" :class="{ 'viewer-rail__btn--active': gyroscopeActive }" type="button" aria-label="Look around by moving your phone" :aria-pressed="gyroscopeActive" :aria-checked="isPhone ? gyroscopeActive : undefined" :data-tooltip="gyroscopeActive ? 'Motion on' : 'Move to look'" @click.stop="handleGyroscopeToggle">
+        <button v-if="gyroscopeSupported && !simpleView" :role="isPhone ? 'menuitemcheckbox' : undefined" class="viewer-rail__btn" :class="{ 'viewer-rail__btn--active': gyroscopeActive }" type="button" aria-label="Look around by moving your phone" :aria-pressed="gyroscopeActive" :aria-checked="isPhone ? gyroscopeActive : undefined" :data-tooltip="gyroscopeActive ? 'Motion on' : 'Move to look'" @click.stop="handleGyroscopeToggle">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
             <ellipse cx="12" cy="12" rx="10" ry="4" />
             <ellipse cx="12" cy="12" rx="4" ry="10" />
@@ -676,6 +676,14 @@
           'hide-nav-arrows': !dockCollapsed || props.hideNavArrows || compactNavActive || showAreaRail
         }"
       />
+      <SimpleRoomView
+        v-if="simpleView"
+        class="public-viewer__simple"
+        :scenes="simpleScenes"
+        :active-id="vtActiveNodeId"
+        :root-el="viewerRootEl"
+        @select="(id: string) => handleDockSelect(id)"
+      />
 
       <!-- VT error -->
       <!-- A scene that won't load: a calm card, not a raw error. Over the scene
@@ -833,6 +841,11 @@ import VenueMapViewer, { type VenueWalkRoute, type VenueRouteGap } from '~/compo
 import RouteGuide from '~/components/viewer/RouteGuide.vue'
 import JourneyPlayer, { type JourneyApi, type JourneyCommand, type JourneyTrack } from '~/components/viewer/JourneyPlayer.vue'
 import AreaRail from '~/components/viewer/AreaRail.vue'
+import { defineAsyncComponent } from 'vue'
+// Loaded only on phones that need it (no WebGL2): no cost for everyone else.
+const SimpleRoomView = defineAsyncComponent(() => import('~/components/viewer/SimpleRoomView.vue'))
+import type { SimpleScene } from '~/components/viewer/SimpleRoomView.vue'
+import { canRun3d, simpleViewReason, type SimpleViewReason } from '~/shared/utils/simpleView'
 import PhotoGallery, { type GalleryPhoto } from '~/components/viewer/PhotoGallery.vue'
 import { routeJourney, tourAreas, tourJourneys, type TourArea } from '~/shared/utils/journey'
 import { createVisitEvents } from '~/composables/useVisitEvents'
@@ -992,6 +1005,9 @@ const journeyPlayerEl = ref<InstanceType<typeof JourneyPlayer> | null>(null)
 const SPOT_BAR_MAX_W = 640
 const vtHandle = ref<PsvViewerHandle | null>(null)
 const vtReady = ref(false)
+// Simple view: phones that can't run the 3D tour (no WebGL2) see each room as
+// a drag-to-look photo instead of a dead end (shared/utils/simpleView.ts).
+const simpleView = ref(false)
 
 // ── Floor-plan minimap (only for tours with scenes placed on a plan) ──────
 const floorMapFloorId = ref<string | null>(null)
@@ -2727,6 +2743,38 @@ onUnmounted(() => {
   window.removeEventListener('offline', onNetOffline)
 })
 
+// ── Simple view (no WebGL2) ──────────────────────────────────────────────
+function enterSimpleView(startId: string, reason: SimpleViewReason) {
+  simpleView.value = true
+  vtError.value = ''
+  vtTransitioning.value = false
+  vtActiveNodeId.value = startId || exploreScenes.value[0]?.id || ''
+  console.info('[Viewora] simple view:', reason)
+  $posthog?.capture('simple_view', { reason })
+}
+/** Each room as the simple view draws it: a quick small photo, then a sharper one. */
+const simpleScenes = computed<SimpleScene[]>(() => {
+  if (!simpleView.value) return []
+  return exploreScenes.value.map((s: any) => {
+    const raw: string = s.thumbnail_url || ''
+    const sized = (width: number, quality: number) => {
+      if (!raw || raw.startsWith('data:') || raw.startsWith('blob:')) return raw
+      try { return img(raw, { width, format: 'webp', quality }) } catch { return raw }
+    }
+    const pano = s.pano
+    const preview = pano?.v === 1 && typeof pano?.preview?.url === 'string' ? pano.preview.url as string : ''
+    const start = startViewFor(s)
+    return {
+      id: s.id,
+      name: (s.name || s.title || 'Room') as string,
+      sd: preview || sized(1024, 70),
+      hd: sized(2048, 72) || preview,
+      yaw: start.yaw,
+      pitch: start.pitch,
+    }
+  })
+})
+
 // ── Initialize VirtualTour viewer ─────────────────────────────────────────
 async function initVT() {
   if (!vtContainerEl.value || !hasTourData.value) return
@@ -2771,6 +2819,10 @@ async function initVT() {
   const autoRotate = props.tour?.space?.property_360_settings?.[0]?.auto_rotate_enabled ?? false
   floorMapCompact.value = window.matchMedia('(max-width: 640px)').matches
 
+  // No WebGL2 (old, low-end phones): the 3D viewer can't start at all.
+  const simpleWhy = simpleViewReason()
+  if (simpleWhy) { enterSimpleView(startNodeId, simpleWhy); return }
+
   try {
     const handle = await initVirtualTourViewer(
       vtContainerEl.value,
@@ -2801,6 +2853,7 @@ async function initVT() {
         },
         onError: (err, failedNodeId) => {
           if (version !== vtInitVersion) return
+          if (!vtReady.value && !canRun3d()) { enterSimpleView(startNodeId, 'viewer-failed'); return }
           vtTransitioning.value = false
           vtRetrying.value = false
           vtFailedNodeId.value = failedNodeId ?? null
@@ -3043,6 +3096,7 @@ async function initVT() {
     configureStereo(handle, { onTap: vrTapSelect, fullscreenTarget: viewerRootEl.value })
   } catch (err: any) {
     if (version !== vtInitVersion) return
+    if (!canRun3d()) { enterSimpleView(startNodeId, 'viewer-failed'); return }
     vtError.value = err?.message || 'Viewer initialisation failed'
     emit('error', err instanceof Error ? err : new Error(String(err)))
   }
@@ -3275,6 +3329,11 @@ async function walkThroughFloorCursor(handle: PsvViewerHandle, targetSceneId: st
 
 // ── GlassDock navigation ───────────────────────────────────────────────────
 async function handleDockSelect(sceneId: string, via: string = 'dock') {
+  if (simpleView.value) {
+    // No 3D viewer: the simple view opens the room.
+    if (sceneId && sceneId !== vtActiveNodeId.value) vtActiveNodeId.value = sceneId
+    return
+  }
   autoplayFromButton = true
   if (autoplaying.value) { autoplaying.value = false; if (autoplayTimer) { clearTimeout(autoplayTimer); autoplayTimer = null } }
   if (vtHandle.value && !vtTransitioning.value && vtActiveNodeId.value !== sceneId) {
@@ -4601,6 +4660,18 @@ watch(vtActiveNodeId, (newId, oldId) => {
 }
 
 /* ── VirtualTour canvas ─────────────────────────────────── */
+/* Simple view (phones without 3D): no frosted-glass blur, which is costly on
+   those phones; the panels get a solid tint instead so text stays readable. */
+.public-viewer--simple :deep(*) {
+  -webkit-backdrop-filter: none !important;
+  backdrop-filter: none !important;
+}
+.public-viewer--simple :deep(.glass-dock-container),
+.public-viewer--simple :deep(.glass-dock-expand-trigger),
+.public-viewer--simple :deep(.viewer-rail__btn),
+.public-viewer--simple :deep(.viewer-more) {
+  background-color: rgba(16, 16, 22, 0.84) !important;
+}
 .vt-canvas {
   position: absolute;
   inset: 0;
