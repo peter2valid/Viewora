@@ -91,6 +91,11 @@ export function decodeTileInWorker(url: string): Promise<ImageBitmap | null> {
  * 80-120 ms hitch. Steady beats fast: while the view moves, or after a slow
  * frame, only one tile goes up and the rest wait for the next frame.
  */
+/** PSV's tile id (equirectangular-tiles-adapter tileId). */
+function vwTileId(tile: any): string {
+  return `${tile.col}x${tile.row}/${tile.config.level}`
+}
+
 const FRAME_SLOW_MS = 30      // a frame this long means the GPU/CPU has no spare time
 const MOVING_MS = 150         // the view counts as moving this long after the last camera update
 const STARVE_MS = 200         // never hold a ready tile back longer than this between uploads
@@ -108,15 +113,42 @@ export class SceneSafeTilesAdapter extends EquirectangularTilesAdapter {
   /** True while walking out of the room: no new tiles are requested or drawn. */
   private vwHeld = false
 
+  /**
+   * Medium first, then full resolution. On desktops the level check picks the
+   * full-resolution tiles at the default zoom (tileLevel.ts), and PSV then
+   * shows nothing between the soft preview and ~30-45 full-res tiles (1.5-2.4
+   * MB; measured 11-19 s on a slow link, vs 3-8 s for the 8-24 medium tiles of
+   * the same view). So each refresh first asks for the medium tiles of what is
+   * on screen; once those are on the sphere (or failed), the full-res ones
+   * follow and are drawn over them. ?tiles=direct turns this off.
+   */
+  private vwStaged = (() => { try { return new URLSearchParams(location.search).get('tiles') !== 'direct' } catch { return true } })()
+  /** Tile ids (PSV's "colxrow/level") drawn on the current sphere, or given up on. */
+  private vwDone = new Set<string>()
+  /** Medium tiles of the view the last refresh is waiting for. */
+  private vwWaitMedium: string[] = []
+  /** Collects the tiles a refresh would load, instead of loading them. */
+  private vwCapture: any[] | null = null
+  private vwStageTimer: ReturnType<typeof setTimeout> | null = null
+
   /** Hold tile loading while leaving a room; on release, catch up with the current view. */
   vwHoldTiles(on: boolean) {
     if (this.vwHeld === on) return
     this.vwHeld = on
+    // Queued tiles that haven't started wait too (downloads already running finish);
+    // the refresh on release re-enables the ones still in view.
+    // @ts-ignore
+    if (on) { try { this.queue.disableAllTasks() } catch { /* no queue */ } }
     if (!on) {
       // @ts-ignore
       try { this.__refresh() } catch { /* viewer gone */ }
       if (this.vwReady.length && !this.vwRaf) this.vwRaf = requestAnimationFrame(this.vwPump)
     }
+  }
+
+  /** Work left before the room is sharp that PSV's queue doesn't show: held, drawn later, or between levels. */
+  vwBusy(): boolean {
+    return this.vwHeld || this.vwReady.length > 0 || this.vwWaitMedium.length > 0
   }
 
   /** Sub-division of each sphere piece (sphereDetail.ts); 1 = PSV's own sphere. */
@@ -141,6 +173,7 @@ export class SceneSafeTilesAdapter extends EquirectangularTilesAdapter {
   // @ts-ignore
   destroy() {
     cancelAnimationFrame(this.vwRaf); this.vwRaf = 0
+    if (this.vwStageTimer) clearTimeout(this.vwStageTimer)
     this.vwReady.length = 0
     this.vwInflight.clear()
     // @ts-ignore
@@ -227,6 +260,8 @@ export class SceneSafeTilesAdapter extends EquirectangularTilesAdapter {
   // @ts-ignore
   __switchMesh(group: any) {
     this.vwPanorama = group.userData.vwPanorama
+    this.vwDone.clear()
+    this.vwWaitMedium = []
     // @ts-ignore
     const result = super.__switchMesh(group)
     this.vwDense = group.userData.vwDense ?? null
@@ -246,21 +281,78 @@ export class SceneSafeTilesAdapter extends EquirectangularTilesAdapter {
     const config = this.viewer.config
     if (this.vwHeld) return
     const next = config.panorama
-    if (this.vwPanorama === undefined || this.vwPanorama === next) {
-      // @ts-ignore
-      return super.__refresh()
-    }
+    if (this.vwPanorama === undefined || this.vwPanorama === next) return this.vwRefreshStaged()
     config.panorama = this.vwPanorama
     try {
-      // @ts-ignore
-      return super.__refresh()
+      return this.vwRefreshStaged()
     } finally {
       config.panorama = next
     }
   }
 
+  /** PSV's refresh, medium tiles of the view first (see vwStaged). */
+  private vwRefreshStaged() {
+    // @ts-ignore
+    const viewer = this.viewer
+    const levels = viewer.config.panorama?.levels
+    if (!this.vwStaged || !Array.isArray(levels) || levels.length < 2) {
+      // @ts-ignore
+      return super.__refresh()
+    }
+    // Which tiles would the lowest level need for this view? A 1×1 "screen"
+    // makes PSV's level check pick level 0; the visible area is unchanged.
+    const size = viewer.state.size
+    const captured: any[] = []
+    this.vwCapture = captured
+    viewer.state.size = { width: 1, height: 1 }
+    try {
+      // @ts-ignore
+      super.__refresh()
+    } finally {
+      viewer.state.size = size
+      this.vwCapture = null
+    }
+    const medium = captured.filter(t => t.config.level === 0)
+    const missing = medium.filter(t => !this.vwDone.has(vwTileId(t)))
+    if (missing.length) {
+      this.vwWaitMedium = missing.map(vwTileId)
+      // Never wait on the medium tiles for long: a stuck download must not keep the room soft.
+      if (this.vwStageTimer) clearTimeout(this.vwStageTimer)
+      this.vwStageTimer = setTimeout(() => {
+        this.vwStageTimer = null
+        for (const id of this.vwWaitMedium) this.vwDone.add(id)
+        this.vwWaitMedium = []
+        this.vwKick()
+      }, 6000)
+      return this.__loadTiles(captured)
+    }
+    this.vwWaitMedium = []
+    // @ts-ignore
+    return super.__refresh()
+  }
+
+  /** A medium tile landed or failed: once the view's set is complete, go on to full resolution. */
+  private vwStageStep(id: string) {
+    this.vwDone.add(id)
+    if (!this.vwWaitMedium.length || !this.vwWaitMedium.includes(id)) return
+    if (this.vwWaitMedium.every(t => this.vwDone.has(t))) {
+      this.vwWaitMedium = []
+      if (this.vwStageTimer) { clearTimeout(this.vwStageTimer); this.vwStageTimer = null }
+      this.vwKick()
+    }
+  }
+
+  private vwKick() {
+    setTimeout(() => {
+      // Through the instance's own __refresh (psvAdapter wraps it with the device-pixel level check).
+      // @ts-ignore
+      try { if (!this.vwHeld && this.state?.geom) this.__refresh() } catch { /* viewer gone */ }
+    }, 0)
+  }
+
   // @ts-ignore
   __loadTiles(tiles: any[]) {
+    if (this.vwCapture) { this.vwCapture.push(...tiles); return }
     for (const tile of tiles) tile.vwPanorama = this.vwPanorama
     // @ts-ignore
     return super.__loadTiles(tiles)
@@ -275,6 +367,7 @@ export class SceneSafeTilesAdapter extends EquirectangularTilesAdapter {
     }
     // @ts-ignore
     const result = super.__swapMaterial(tile, material, isError)
+    this.vwStageStep(vwTileId(tile))
     // @ts-ignore
     const geom = this.state.geom
     if (this.vwDense && geom) {
@@ -358,7 +451,10 @@ export class SceneSafeTilesAdapter extends EquirectangularTilesAdapter {
       }
       finish(bm ?? image, bm)
     }).catch((err: unknown) => {
-      if (!task.isCancelled() && utils.isAbortError(err)) this.forgetTile(tile)
+      if (task.isCancelled()) return
+      if (utils.isAbortError(err)) this.forgetTile(tile)
+      // Failed for good: the preview stays there, and the next level mustn't wait for it.
+      else if (tile.vwPanorama === this.vwPanorama) this.vwStageStep(vwTileId(tile))
     })
   }
 

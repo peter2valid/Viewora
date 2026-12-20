@@ -14,6 +14,12 @@ import { utils } from '@photo-sphere-viewer/core'
 export { introSkipReason, type IntroEnv } from '~/shared/utils/introRules'
 
 export const INTRO_MS = 2400
+/**
+ * How far the camera has come up from the floor before tiles load. Before that
+ * it looks at the floor through a fisheye: PSV queued 76-107 tiles there and
+ * fetched floor tiles ahead of the room the visitor ends up facing.
+ */
+const TILES_FROM = 0.8
 /** Little planet: straight down, widest view, PSV fisheye 2 (the official demo's values). */
 const PLANET = { pitch: -Math.PI / 2, zoom: 0, fisheye: 2, turn: -Math.PI / 2 }
 
@@ -83,6 +89,19 @@ export function playIntro(viewer: any, target: Pose, opts: { delayMs?: number; d
     viewer.rotate({ yaw: p.yaw, pitch: p.pitch })
     viewer.zoom(p.zoom)
   }
+  // No tiles for the little planet (tiled viewer only; other adapters don't
+  // have the switch). Held before the pose: its camera move would queue them.
+  const adapter = viewer.adapter
+  let holding = typeof adapter?.vwHoldTiles === 'function'
+  const releaseTiles = () => {
+    if (!holding) return
+    holding = false
+    clearTimeout(releaseTimer)
+    try { adapter.vwHoldTiles(false) } catch { /* viewer gone */ }
+  }
+  if (holding) adapter.vwHoldTiles(true)
+  // Fallback: the end of the animation, in case its frames run late.
+  const releaseTimer = setTimeout(releaseTiles, (opts.delayMs ?? 0) + (opts.durationMs ?? INTRO_MS) + 200)
   pose({ yaw: startYaw, pitch: PLANET.pitch, zoom: PLANET.zoom, fisheye: PLANET.fisheye })
 
   let fisheye = PLANET.fisheye
@@ -103,6 +122,8 @@ export function playIntro(viewer: any, target: Pose, opts: { delayMs?: number; d
     onTick: (p: { yaw: number; pitch: number; zoom: number; fisheye: number }) => {
       fisheye = p.fisheye
       pose(p)
+      const rise = target.pitch - PLANET.pitch
+      if (holding && (rise <= 0 || (p.pitch - PLANET.pitch) / rise >= TILES_FROM)) releaseTiles()
     },
   })
 
@@ -117,6 +138,7 @@ export function playIntro(viewer: any, target: Pose, opts: { delayMs?: number; d
     if (finished) return
     finished = true
     cleanup()
+    releaseTiles()
     container.classList.remove(PLAYING)
     container.classList.add(REVEAL)
     setTimeout(() => container.classList.remove(REVEAL), 250)

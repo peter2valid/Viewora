@@ -239,12 +239,125 @@ function canUseMediumTiles(scene: TourScene): boolean {
 }
 
 // ── Tile prefetcher ───────────────────────────────────────────────────────
-// Warms the browser cache for a scene's tiles before the user navigates to it.
-// Uses low-priority fetch so it never competes with the active scene's rendering.
-// Only one prefetch runs at a time — a new call cancels the previous one.
-let _prefetchController: AbortController | null = null
-/** Next-room tiles downloaded at once; the tile throttle allows 8 in total. */
+// Warms the browser cache with the medium tiles of rooms the visitor may walk
+// into next. These are the tiles shown first on arrival (medium first, then
+// full resolution: SceneSafeTilesAdapter), so a warmed room is sharp almost at
+// once. One room at a time, a few requests at once, low priority:
+//   - 'now' (pointer on an arrow or dock card, a walk starting): that room
+//     goes first, interrupting the one being fetched (which is resumed later);
+//   - 'later' (the rooms linked from the one on screen, once it is sharp):
+//     queued behind, in order.
+// Rooms already fetched are skipped. Entering a room drops the 'later' rooms
+// of the previous one (resetSceneTilePrefetch).
+/** Tile requests in flight for prefetching; the tile throttle allows 8 in total. */
 const PREFETCH_CONCURRENCY = 4
+/** Rooms ('later') warmed after each arrival, at most. */
+const PREFETCH_LATER_ROOMS = 3
+type PrefetchRoom = { key: string; urls: string[]; next: number }
+let _prefetchRooms: PrefetchRoom[] = []
+const _prefetchedRooms = new Set<string>()
+let _prefetchController: AbortController | null = null
+let _prefetchWorkers = 0
+
+function prefetchAllowed(): boolean {
+  // Data-saver / very slow connections: don't spend their bandwidth on rooms they may never open.
+  const conn = (navigator as any).connection
+  return !(conn?.saveData || /(^|-)2g$/.test(conn?.effectiveType || ''))
+}
+
+/** Medium tiles of a scene, centre-out (the equirectangular centre is the default forward view). */
+function prefetchRoomOf(scene: TourScene): PrefetchRoom | null {
+  if (!scene.tilesReady || !canUseMediumTiles(scene)) return null
+  const manifest = scene.tileMediumManifestUrl!
+  const cols = scene.tileMediumCols!
+  const rows = scene.tileMediumRows!
+  const midC = Math.floor(cols / 2)
+  const midR = Math.floor(rows / 2)
+  const order: Array<[number, number]> = []
+  for (let r = 0; r < rows; r++) for (let c = 0; c < cols; c++) order.push([c, r])
+  order.sort(([c1, r1], [c2, r2]) =>
+    (Math.abs(c1 - midC) + Math.abs(r1 - midR)) - (Math.abs(c2 - midC) + Math.abs(r2 - midR)))
+  return { key: manifest, urls: order.map(([c, r]) => `${manifest}/${c}_${r}.webp`), next: 0 }
+}
+
+function runPrefetch(): void {
+  if (_prefetchWorkers > 0 || !_prefetchRooms.length) return
+  const controller = new AbortController()
+  _prefetchController = controller
+  const worker = async () => {
+    _prefetchWorkers++
+    try {
+      while (!controller.signal.aborted) {
+        const room = _prefetchRooms[0]
+        if (!room) return
+        if (room.next >= room.urls.length) {
+          _prefetchRooms.shift()
+          continue
+        }
+        const url = room.urls[room.next++]!
+        try {
+          const r = await fetch(url, { signal: controller.signal, priority: 'low' as any, credentials: 'omit' })
+          await r.blob()
+        } catch {
+          if (controller.signal.aborted) { room.next = Math.max(0, room.next - PREFETCH_CONCURRENCY); return }
+          // Network error: leave this room (the viewer will fetch what it needs itself).
+          if (_prefetchRooms[0] === room) _prefetchRooms.shift()
+          continue
+        }
+        if (room.next >= room.urls.length && _prefetchRooms[0] === room) {
+          _prefetchedRooms.add(room.key)
+          _prefetchRooms.shift()
+        }
+      }
+    } finally {
+      _prefetchWorkers--
+      if (_prefetchWorkers === 0 && !controller.signal.aborted) _prefetchController = null
+    }
+  }
+  for (let i = 0; i < PREFETCH_CONCURRENCY; i++) void worker()
+}
+
+/** Stop fetching: workers finish, then the queue restarts with the new order. */
+function restartPrefetch(): void {
+  if (_prefetchController && _prefetchWorkers > 0) {
+    const c = _prefetchController
+    _prefetchController = null
+    c.abort()
+    // Workers leave on their next await; start fresh ones once they have.
+    const wait = () => { if (_prefetchWorkers > 0) setTimeout(wait, 20); else runPrefetch() }
+    wait()
+    return
+  }
+  runPrefetch()
+}
+
+/**
+ * A new room is on screen: forget the rooms queued for the previous one, and
+ * stop warming the room just entered (the viewer is fetching it itself). A room
+ * part-way through for another target (a hover) is kept.
+ */
+export function resetSceneTilePrefetch(entered?: TourScene): void {
+  const key = entered?.tileMediumManifestUrl
+  const wasFirst = _prefetchRooms[0]
+  _prefetchRooms = _prefetchRooms.filter(r => r.key !== key && r.next > 0 && r.next < r.urls.length).slice(0, 1)
+  if (wasFirst && wasFirst.key === key) restartPrefetch()
+}
+
+export function prefetchSceneTiles(scene: TourScene, performanceMode: 'lite' | 'full', when: 'now' | 'later' = 'now'): void {
+  if (typeof window === 'undefined') return
+  void performanceMode
+  if (!prefetchAllowed()) return
+  const room = prefetchRoomOf(scene)
+  if (!room || _prefetchedRooms.has(room.key)) return
+  const existing = _prefetchRooms.find(r => r.key === room.key)
+  if (when === 'later') {
+    if (!existing) { _prefetchRooms.push(room); runPrefetch() }
+    return
+  }
+  if (_prefetchRooms[0] === existing && existing) return // already first
+  _prefetchRooms = [existing ?? room, ..._prefetchRooms.filter(r => r.key !== room.key)]
+  restartPrefetch()
+}
 
 // ?pano=1 (panoAdapter.ts): one decision per page, logged once.
 let _panoActive: boolean | null = null
@@ -281,66 +394,6 @@ function fastLink(): boolean {
     return !(typeof c.downlink === 'number' && c.downlink > 0 && c.downlink < 5)
   } catch { return false }
 }
-
-export function prefetchSceneTiles(scene: TourScene, performanceMode: 'lite' | 'full'): void {
-  if (typeof window === 'undefined') return
-  if (!scene.tilesReady) return
-  void performanceMode
-  // Data-saver / very slow connections: don't spend their bandwidth on rooms
-  // they may never open.
-  const conn = (navigator as any).connection
-  if (conn?.saveData || /(^|-)2g$/.test(conn?.effectiveType || '')) return
-
-  // Only the tile set the viewer draws on entry. buildPanorama() starts on the
-  // medium set when it exists (full-res tiles only load once zoomed in, for
-  // the part on screen); this used to prefetch the full-resolution
-  // set (512 tiles a scene) on most devices — never displayed, and it took
-  // the download slots from the tiles on screen (the black squares).
-  if (!canUseMediumTiles(scene)) return
-  const manifest = scene.tileMediumManifestUrl!
-  const cols = scene.tileMediumCols!
-  const rows = scene.tileMediumRows!
-
-  // Cancel any in-flight prefetch so we don't pile up requests
-  _prefetchController?.abort()
-  _prefetchController = new AbortController()
-  const signal = _prefetchController.signal
-
-  // Build tile order: centre-out spiral so the most visible tiles load first.
-  // The equirectangular centre (col≈cols/2, row≈rows/2) maps to the viewer's
-  // default forward-facing position, which is what the user sees on entry.
-  const midC = Math.floor(cols / 2)
-  const midR = Math.floor(rows / 2)
-  const order: Array<[number, number]> = []
-  for (let r = 0; r < rows; r++) {
-    for (let c = 0; c < cols; c++) {
-      order.push([c, r])
-    }
-  }
-  order.sort(([c1, r1], [c2, r2]) =>
-    (Math.abs(c1 - midC) + Math.abs(r1 - midR)) -
-    (Math.abs(c2 - midC) + Math.abs(r2 - midR))
-  )
-
-  // A few requests at a time, in that order. One at a time took ~6.5 s a
-  // room (each tile is ~200 ms, mostly server wait); all at once would take
-  // every slot of the tile throttle from the room on screen.
-  let nextTile = 0
-  const worker = async () => {
-    while (nextTile < order.length && !signal.aborted) {
-      const [col, row] = order[nextTile++]
-      const url = `${manifest}/${col}_${row}.webp`
-      try {
-        await fetch(url, { signal, priority: 'low' as any, credentials: 'omit' })
-      } catch {
-        // abort or network error — stop quietly
-        return
-      }
-    }
-  }
-  for (let i = 0; i < PREFETCH_CONCURRENCY; i++) void worker()
-}
-
 
 // ── Marker position smoother ──────────────────────────────────────────────────
 // PSV recalculates marker positions from spherical coords every RAF. Because RAF
@@ -1992,6 +2045,39 @@ export function nudgeRender(handle: PsvViewerHandle | null): void {
   } catch { /* noop */ }
 }
 
+/**
+ * Resolves once the room on screen has its tiles: the queue has had work and
+ * has none left (medium and full-resolution stages both done). Unlike
+ * waitForTileQueueIdle, an empty queue before the first refresh doesn't count.
+ */
+function waitForRoomSharp(viewer: any, isCancelled: () => boolean): Promise<void> {
+  return new Promise(resolve => {
+    const t0 = performance.now()
+    const busy = () => {
+      const queue = viewer.adapter?.queue
+      const running = Object.keys(queue?.runningTasks ?? {}).length
+      const pending = (Object.values(queue?.tasks ?? {}) as Array<{ status: number }>).some(t => t.status === 1)
+      // Held (opening animation, a walk), decoded but not drawn yet, or between
+      // the medium and full-resolution stages: the queue is empty, the room isn't sharp.
+      return running > 0 || pending || viewer.adapter?.vwBusy?.() === true
+    }
+    let started = false
+    let idleSince = 0
+    const check = () => {
+      if (isCancelled()) return resolve()
+      const now = performance.now()
+      if (busy()) { started = true; idleSince = 0 }
+      else if (started || now - t0 > 1500) {
+        // Idle for 300 ms: the medium stage hands over to full resolution in between.
+        if (!idleSince) idleSince = now
+        else if (now - idleSince > 300) return resolve()
+      }
+      setTimeout(check, 100)
+    }
+    check()
+  })
+}
+
 /** Resolves once PSV has no tile download pending or running. */
 function waitForTileQueueIdle(viewer: any, isCancelled: () => boolean): Promise<void> {
   return new Promise(resolve => {
@@ -2414,21 +2500,18 @@ export async function initVirtualTourViewer(
     onNodeChanged?.(e.node.id)
     nadir.show(nadirByScene.get(e.node.id) ?? null)
 
-    // Prefetch tiles for all scenes reachable from the new node so the next
-    // navigation feels instant. We schedule this after a short delay so the
-    // current scene's own tile loading settles first. For the room the tour
-    // opens in, that's after the opening turn: in the 2026-11-04 profile this
-    // preload (32 requests) ran during the turn and slowed its tiles. Capped
-    // at 10 s in case the turn never settles.
-    const settled = firstNodeChange
-      ? Promise.race([
-          firstRoomSettled.then(() => new Promise<void>(r => setTimeout(r, 300))),
-          new Promise<void>(r => setTimeout(r, 10_000)),
-        ])
-      : new Promise<void>(r => setTimeout(r, 1500))
+    // Warm the rooms reachable from here once this one is sharp, so their
+    // downloads don't compete with the tiles the visitor is looking at (they
+    // used to start 1.5 s after arrival, or with the first room's own tiles).
+    // Capped so a room that never goes idle still gets its neighbours warmed.
+    resetSceneTilePrefetch(scenes.find(s => s.id === e.node.id))
+    const nodeId = e.node.id
+    const delay = (ms: number) => new Promise<void>(r => setTimeout(r, ms))
+    const settled = (firstNodeChange ? firstRoomSettled : Promise.resolve())
+      .then(() => Promise.race([waitForRoomSharp(viewer, () => destroyed || currentNodeId() !== nodeId), delay(8000)]))
     firstNodeChange = false
     void settled.then(() => {
-      if (destroyed) return
+      if (destroyed || currentNodeId() !== nodeId) return
       const currentScene = scenes.find(s => s.id === e.node.id)
       if (!currentScene) return
       const hotspots = hotspotsByScene[currentScene.id] ?? []
@@ -2436,18 +2519,19 @@ export async function initVirtualTourViewer(
         hotspots
           .filter(h => h.type === 'scene_link' && h.targetSceneId)
           .map(h => h.targetSceneId!)
-      )]
+      )].slice(0, PREFETCH_LATER_ROOMS)
       for (const id of linkedIds) {
         const target = scenes.find(s => s.id === id)
         if (target && !panoActive()) {
           // Preview into the browser cache, so PSV has it the moment we walk there.
           // (Not with ?pano=1: no speculative downloads; see prefetchPanoPreview.)
           void preloadPreview(target.imageUrl)
-          prefetchSceneTiles(target, resolvedPerformanceMode)
+          prefetchSceneTiles(target, resolvedPerformanceMode, 'later')
         }
       }
     })
   }
+  const currentNodeId = (): string | undefined => (virtualTour as any).state?.currentNode?.id
   virtualTour.addEventListener('node-changed', handleNodeChanged)
   cleanupFns.push(() => virtualTour.removeEventListener('node-changed', handleNodeChanged))
 
