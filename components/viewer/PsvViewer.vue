@@ -180,9 +180,9 @@
           <p v-if="introChips.length" class="vt-intro__facts">{{ introChips.join('  ·  ') }}</p>
         </div>
 
-        <!-- Viewora tours: the Viewora mark draws itself at the bottom, where the
-             Powered by badge sits once the tour is open. White-label tours:
-             a plain ring in the middle, no Viewora branding. -->
+        <!-- Viewora tours: the Viewora mark draws itself in the middle (the
+             Powered by badge appears in its corner once the tour is open).
+             White-label tours: a plain ring, no Viewora branding. -->
         <ViewerBrandLoader v-if="props.poweredBy && !props.hideOwnChrome" class="vt-intro__brand" />
         <UiRingLoader v-else class="vt-intro__ring" label="Loading virtual tour" text="" />
       </div>
@@ -5272,10 +5272,10 @@ watch(vtActiveNodeId, (newId, oldId) => {
 }
 /* Name and facts sit in the upper part of the screen, the ring in the middle. */
 .vt-intro__content {
-  position: absolute; z-index: 1;
-  left: calc(32px + env(safe-area-inset-left, 0px)); top: calc(28px + env(safe-area-inset-top, 0px));
-  width: min(560px, calc(100% - 64px));
-  display: flex; flex-direction: column; align-items: flex-start; text-align: left; gap: 6px;
+  position: absolute; z-index: 1; left: 50%; top: max(9%, calc(env(safe-area-inset-top, 0px) + 28px));
+  transform: translateX(-50%);
+  width: min(720px, calc(100% - 48px));
+  display: flex; flex-direction: column; align-items: center; text-align: center; gap: 6px;
   color: #fff; font-family: var(--font-sans);
   text-shadow: 0 1px 18px rgba(0,0,0,0.35);
   animation: vt-intro-in 0.6s ease-out both;
@@ -5301,16 +5301,14 @@ watch(vtActiveNodeId, (newId, oldId) => {
 /* White-label loader (UiRingLoader), centred on the screen above the dock. */
 .vt-intro .vt-intro__ring { position: relative; z-index: 1; width: 84px; height: 84px; animation: vt-intro-in 0.4s ease-out 0.15s both; }
 
-/* Viewora mark: centred at the bottom, just above the open dock
-   (--vt-intro-bottom, from measureDockLift), or at the bottom when it's folded. */
-.vt-intro .vt-intro__brand {
-  position: absolute; z-index: 1; left: 50%; transform: translateX(-50%);
-  bottom: calc(var(--vt-intro-bottom, calc(16px + env(safe-area-inset-bottom, 0px))) + 6px);
-  --vbl-size: 34px;
+/* Viewora mark: the loader, in the middle of the space above the dock
+   (.vt-intro centres it and keeps clear of the dock with --vt-intro-bottom). */
+.vt-intro .vt-intro__brand { position: relative; z-index: 1; --vbl-size: 52px; }
+@media (max-width: 640px) {
+  .vt-intro .vt-intro__brand { --vbl-size: 40px; }
 }
-/* Phones: in the Powered by badge's own slot, under the dock. */
-@media (max-width: 640px), (pointer: coarse) and (max-height: 500px) {
-  .vt-intro .vt-intro__brand { bottom: calc(9px + env(safe-area-inset-bottom, 0px)); --vbl-size: 24px; }
+@media (max-height: 560px) {
+  .vt-intro .vt-intro__brand { --vbl-size: 36px; }
 }
 
 /* Ready: the text goes first, then the dimmed photo dissolves into the live
@@ -5328,14 +5326,14 @@ watch(vtActiveNodeId, (newId, oldId) => {
 /* Phones: the contact column (left) and control rail (right) sit over the
    screen, so the text keeps between them. */
 @media (max-width: 640px) {
-  .vt-intro__content { left: calc(20px + env(safe-area-inset-left, 0px)); width: calc(100% - 40px); top: calc(64px + env(safe-area-inset-top, 0px)); }
+  .vt-intro__content { width: calc(100% - 2 * (60px + env(safe-area-inset-right, 0px))); top: max(12%, calc(env(safe-area-inset-top, 0px) + 56px)); }
   .vt-intro__title { font-size: 24px; }
   .vt-intro__loc, .vt-intro__facts { font-size: 12.5px; }
   .vt-intro .vt-intro__ring { width: 68px; height: 68px; }
 }
 /* Short screens (phones on their side): smaller stack, no logo or facts. */
 @media (max-height: 560px) {
-  .vt-intro__content { top: calc(14px + env(safe-area-inset-top, 0px)); gap: 4px; }
+  .vt-intro__content { top: max(6%, calc(env(safe-area-inset-top, 0px) + 12px)); gap: 4px; }
   .vt-intro__logo, .vt-intro__facts { display: none; }
   .vt-intro__title { font-size: 22px; }
   .vt-intro .vt-intro__ring { width: 58px; height: 58px; }
