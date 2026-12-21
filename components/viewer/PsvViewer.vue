@@ -180,7 +180,11 @@
           <p v-if="introChips.length" class="vt-intro__facts">{{ introChips.join('  ·  ') }}</p>
         </div>
 
-        <UiRingLoader class="vt-intro__ring" label="Loading virtual tour" />
+        <!-- Viewora tours: the Viewora mark draws itself at the bottom, where the
+             Powered by badge sits once the tour is open. White-label tours:
+             a plain ring in the middle, no Viewora branding. -->
+        <ViewerBrandLoader v-if="props.poweredBy && !props.hideOwnChrome" class="vt-intro__brand" />
+        <UiRingLoader v-else class="vt-intro__ring" label="Loading virtual tour" text="" />
       </div>
     </Transition>
 
@@ -1599,10 +1603,7 @@ function measureDockLift() {
   const poweredBottom: number | null = null
   let poweredTop = 0
   let dockStripVw: number | null = null
-  // While the opening screen shows, larger screens centre the badge (see
-  // .public-viewer--intro .vo-powered); it moves back to the corner when the
-  // tour is ready, so measure the corner position only.
-  if (powered && !badgeUnderDock() && !viewerRootEl.value?.classList.contains('public-viewer--intro')) {
+  if (powered && !badgeUnderDock()) {
     const pr = powered.getBoundingClientRect()
     poweredTop = Math.max(0, Math.round(rootRect.bottom - pr.top))
     // The dock is centred: keep both its sides this far in from the edges.
@@ -3553,8 +3554,6 @@ onMounted(() => {
 })
 
 // Show hint after the viewer is ready — wait for the init overlay to finish fading (600ms transition + buffer)
-// The badge leaves the centre for its corner: measure the dock and rail again.
-watch(vtReady, () => nextTick(scheduleDockLift))
 watch(vtReady, (ready) => {
   if (!ready) return
   if (typeof window === 'undefined') return
@@ -5273,10 +5272,10 @@ watch(vtActiveNodeId, (newId, oldId) => {
 }
 /* Name and facts sit in the upper part of the screen, the ring in the middle. */
 .vt-intro__content {
-  position: absolute; z-index: 1; left: 50%; top: max(9%, calc(env(safe-area-inset-top, 0px) + 28px));
-  transform: translateX(-50%);
-  width: min(720px, calc(100% - 48px));
-  display: flex; flex-direction: column; align-items: center; text-align: center; gap: 6px;
+  position: absolute; z-index: 1;
+  left: calc(32px + env(safe-area-inset-left, 0px)); top: calc(28px + env(safe-area-inset-top, 0px));
+  width: min(560px, calc(100% - 64px));
+  display: flex; flex-direction: column; align-items: flex-start; text-align: left; gap: 6px;
   color: #fff; font-family: var(--font-sans);
   text-shadow: 0 1px 18px rgba(0,0,0,0.35);
   animation: vt-intro-in 0.6s ease-out both;
@@ -5299,31 +5298,44 @@ watch(vtActiveNodeId, (newId, oldId) => {
   margin: 2px 0 0; font-size: 13px; font-weight: 400; color: rgba(255,255,255,0.82);
   font-variant-numeric: tabular-nums; white-space: pre-wrap;
 }
-/* Loader (UiRingLoader), centred on the screen above the dock. */
+/* White-label loader (UiRingLoader), centred on the screen above the dock. */
 .vt-intro .vt-intro__ring { position: relative; z-index: 1; width: 84px; height: 84px; animation: vt-intro-in 0.4s ease-out 0.15s both; }
+
+/* Viewora mark: centred at the bottom, just above the open dock
+   (--vt-intro-bottom, from measureDockLift), or at the bottom when it's folded. */
+.vt-intro .vt-intro__brand {
+  position: absolute; z-index: 1; left: 50%; transform: translateX(-50%);
+  bottom: calc(var(--vt-intro-bottom, calc(16px + env(safe-area-inset-bottom, 0px))) + 6px);
+  --vbl-size: 34px;
+}
+/* Phones: in the Powered by badge's own slot, under the dock. */
+@media (max-width: 640px), (pointer: coarse) and (max-height: 500px) {
+  .vt-intro .vt-intro__brand { bottom: calc(9px + env(safe-area-inset-bottom, 0px)); --vbl-size: 24px; }
+}
 
 /* Ready: the text goes first, then the dimmed photo dissolves into the live
    360 of the same room. */
 .vt-intro-leave-active { transition: opacity 280ms ease-out; }
 .vt-intro-leave-active .vt-intro__bg { filter: blur(0) brightness(1); animation: none; transition: filter 280ms ease-out; }
 .vt-intro-leave-active .vt-intro__content,
-.vt-intro-leave-active .vt-intro__ring { transition: opacity 120ms ease; opacity: 0; }
+.vt-intro-leave-active .vt-intro__ring,
+.vt-intro-leave-active .vt-intro__brand { transition: opacity 120ms ease; opacity: 0; }
 .vt-intro-leave-to { opacity: 0; }
 @media (prefers-reduced-motion: reduce) {
-  .vt-intro__bg, .vt-intro__content, .vt-intro__ring { animation: none; }
+  .vt-intro__bg, .vt-intro__content, .vt-intro__ring, .vt-intro__brand { animation: none; }
   .vt-intro-leave-active { transition-duration: 120ms; }
 }
 /* Phones: the contact column (left) and control rail (right) sit over the
    screen, so the text keeps between them. */
 @media (max-width: 640px) {
-  .vt-intro__content { width: calc(100% - 2 * (60px + env(safe-area-inset-right, 0px))); top: max(12%, calc(env(safe-area-inset-top, 0px) + 56px)); }
+  .vt-intro__content { left: calc(20px + env(safe-area-inset-left, 0px)); width: calc(100% - 40px); top: calc(64px + env(safe-area-inset-top, 0px)); }
   .vt-intro__title { font-size: 24px; }
   .vt-intro__loc, .vt-intro__facts { font-size: 12.5px; }
   .vt-intro .vt-intro__ring { width: 68px; height: 68px; }
 }
 /* Short screens (phones on their side): smaller stack, no logo or facts. */
 @media (max-height: 560px) {
-  .vt-intro__content { top: max(6%, calc(env(safe-area-inset-top, 0px) + 12px)); gap: 4px; }
+  .vt-intro__content { top: calc(14px + env(safe-area-inset-top, 0px)); gap: 4px; }
   .vt-intro__logo, .vt-intro__facts { display: none; }
   .vt-intro__title { font-size: 22px; }
   .vt-intro .vt-intro__ring { width: 58px; height: 58px; }
@@ -5855,22 +5867,10 @@ watch(vtActiveNodeId, (newId, oldId) => {
   }
   .vo-powered:active { transform: translateX(-50%) scale(0.97); }
 }
-/* Desktop, while the opening screen shows: centred at the bottom like a
-   credit line, with a small spaced POWERED BY above the name. It sits just
-   above the open dock (--vt-intro-bottom, measured in measureDockLift), or at
-   the bottom when the dock is folded. Phones keep it centred under the dock. */
-@media (min-width: 641px) and (pointer: fine), (min-width: 641px) and (min-height: 501px) {
-  .public-viewer--intro .vo-powered {
-    right: auto; left: 50%; transform: translateX(-50%);
-    bottom: calc(var(--vt-intro-bottom, 2px) + 12px);
-    flex-wrap: wrap; justify-content: center; row-gap: 5px; width: max-content;
-  }
-  .public-viewer--intro .vo-powered:active { transform: translateX(-50%) scale(0.97); }
-  .public-viewer--intro .vo-powered__by {
-    flex-basis: 100%; text-align: center; margin: 0;
-    font-size: 9px; font-weight: 600; letter-spacing: 0.16em; text-transform: uppercase;
-  }
-}
+/* While the opening screen shows, the Viewora mark draws itself at the
+   bottom instead (ViewerBrandLoader); the badge fades in once the tour is
+   open. It keeps its place, so nothing around it moves. */
+.public-viewer--intro .vo-powered { opacity: 0; pointer-events: none; }
 /* Short landscape phones: name only. */
 @media (max-height: 420px) {
   .vo-powered__by { display: none; }
