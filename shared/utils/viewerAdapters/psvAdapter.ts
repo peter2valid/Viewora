@@ -2078,6 +2078,54 @@ function waitForRoomSharp(viewer: any, isCancelled: () => boolean): Promise<void
   })
 }
 
+/**
+ * What the opening screen waits for before it lifts.
+ *
+ * PSV's 'ready' means the room's preview photo is up: the whole room, but
+ * soft. Shown as it is, the first thing a client sees is a blurry room that
+ * sharpens patch by patch. What makes the first look right is the medium
+ * tiles of the view on screen (8-24 tiles, 0.4-1 MB): with those the room
+ * reads as sharp, and the full-resolution tiles (1.5-2.4 MB on desktop) only
+ * add detail afterwards. So the screen waits for those, and nothing else:
+ * - not the full-resolution tiles (11-19 s measured on a slow link),
+ * - not the other rooms (prefetched after the first room is in),
+ * - not the dock pictures, floor map or spotlights (they arrive with the controls).
+ * Capped, so a slow or stuck download never keeps a client waiting: past the
+ * cap the room opens soft and keeps sharpening. Shorter on Save-Data / 2G,
+ * where every second of a cover costs more than the sharpness gains.
+ */
+export const OPENING_SHARP_WAIT_MS = 2500
+export const OPENING_SHARP_WAIT_SLOW_MS = 1200
+
+export interface OpeningInfo {
+  /** The view's medium tiles were in when the screen lifted. */
+  sharp: boolean
+  /** Time waited after the preview photo was up. */
+  waitedMs: number
+}
+
+function waitForOpeningView(viewer: any, isCancelled: () => boolean): Promise<OpeningInfo> {
+  const adapter = viewer.adapter
+  const t0 = performance.now()
+  // Adapters without staged tiles (single image, ?pano): the preview is the room.
+  if (typeof adapter?.vwViewCovered !== 'function') return Promise.resolve({ sharp: true, waitedMs: 0 })
+  const conn = (navigator as any).connection
+  const slow = !!conn?.saveData || /(^|-)2g$/.test(String(conn?.effectiveType ?? ''))
+  const cap = slow ? OPENING_SHARP_WAIT_SLOW_MS : OPENING_SHARP_WAIT_MS
+  return new Promise(resolve => {
+    const check = () => {
+      const waitedMs = Math.round(performance.now() - t0)
+      if (isCancelled()) return resolve({ sharp: false, waitedMs })
+      let covered = true
+      try { covered = adapter.vwViewCovered() === true } catch { /* adapter gone */ }
+      if (covered) return resolve({ sharp: true, waitedMs })
+      if (waitedMs >= cap) return resolve({ sharp: false, waitedMs })
+      setTimeout(check, 50)
+    }
+    check()
+  })
+}
+
 /** Resolves once PSV has no tile download pending or running. */
 function waitForTileQueueIdle(viewer: any, isCancelled: () => boolean): Promise<void> {
   return new Promise(resolve => {
@@ -2199,7 +2247,8 @@ function buildTourNodes(
 }
 
 export interface VirtualTourInitOptions {
-  onReady?: () => void
+  /** The first room is ready to show (see waitForOpeningView). */
+  onReady?: (info: OpeningInfo) => void
   /** `failedNodeId`: the scene being opened when the load failed (for a retry). */
   onError?: (err: Error, failedNodeId?: string | null) => void
   onNodeChanged?: (nodeId: string) => void
@@ -2451,7 +2500,8 @@ export async function initVirtualTourViewer(
   const firstRoomSettled = new Promise<void>(resolve => { finishFirstRoom = resolve })
 
   viewer.addEventListener('ready', () => {
-    onReady?.()
+    // The opening screen stays up until the room looks right (or the wait cap).
+    void waitForOpeningView(viewer, () => destroyed).then((info) => { if (!destroyed) onReady?.(info) })
 
     // No camera moves on load: the room opens where it was set to face and
     // stays put until the visitor moves it. (A "Smart Focus" turn toward the

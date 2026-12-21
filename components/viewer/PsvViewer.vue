@@ -2838,9 +2838,11 @@ async function initVT() {
           if (version !== vtInitVersion || !vtHandle.value) return
           void walkThroughFloorCursor(vtHandle.value, nodeId, yaw, 'arrow')
         },
-        onReady: () => {
+        onReady: (opening) => {
           if (version !== vtInitVersion) return
           vtReady.value = true
+          // How long the opening screen waited for the first view to be sharp (cap: OPENING_SHARP_WAIT_MS).
+          $posthog?.capture('tour_opened', { sharp: opening.sharp, waited_ms: opening.waitedMs })
           autoRotateActive.value = false // nothing turns on load; the autorotate event flips it later
           vtActiveNodeId.value = startNodeId
           emit('loaded')

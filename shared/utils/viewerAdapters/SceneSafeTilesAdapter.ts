@@ -146,6 +146,19 @@ export class SceneSafeTilesAdapter extends EquirectangularTilesAdapter {
     }
   }
 
+  /** A refresh has worked out which medium tiles the view needs, since this sphere went up. */
+  private vwViewKnown = false
+
+  /**
+   * The view on screen has its medium tiles drawn (or given up on): the room
+   * reads as sharp, the full-resolution tiles are still to come. The opening
+   * screen waits for this (psvAdapter waitForOpeningView). True straight away
+   * when tiles aren't staged (?tiles=direct, single-level panoramas).
+   */
+  vwViewCovered(): boolean {
+    return this.vwViewKnown && this.vwWaitMedium.length === 0
+  }
+
   /** Work left before the room is sharp that PSV's queue doesn't show: held, drawn later, or between levels. */
   vwBusy(): boolean {
     return this.vwHeld || this.vwReady.length > 0 || this.vwWaitMedium.length > 0
@@ -262,6 +275,7 @@ export class SceneSafeTilesAdapter extends EquirectangularTilesAdapter {
     this.vwPanorama = group.userData.vwPanorama
     this.vwDone.clear()
     this.vwWaitMedium = []
+    this.vwViewKnown = false
     // @ts-ignore
     const result = super.__switchMesh(group)
     this.vwDense = group.userData.vwDense ?? null
@@ -296,6 +310,7 @@ export class SceneSafeTilesAdapter extends EquirectangularTilesAdapter {
     const viewer = this.viewer
     const levels = viewer.config.panorama?.levels
     if (!this.vwStaged || !Array.isArray(levels) || levels.length < 2) {
+      this.vwViewKnown = true
       // @ts-ignore
       return super.__refresh()
     }
@@ -314,6 +329,7 @@ export class SceneSafeTilesAdapter extends EquirectangularTilesAdapter {
     }
     const medium = captured.filter(t => t.config.level === 0)
     const missing = medium.filter(t => !this.vwDone.has(vwTileId(t)))
+    this.vwViewKnown = true
     if (missing.length) {
       this.vwWaitMedium = missing.map(vwTileId)
       // Never wait on the medium tiles for long: a stuck download must not keep the room soft.
