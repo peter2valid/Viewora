@@ -154,3 +154,7 @@
 .vw-spot-hint--edit.is-dragging .vw-spot-hint__dot { transform: scale(1.15); }
 /* Hidden while its spotlight is open (the outline marks the object then). */
 .vw-spot-on .vw-spot-hint { visibility: hidden; }
+/* Picture / info icons step aside too: one placed on the object (a camera
+   icon on a poster, say) sat in the bright cut-out over the very text being
+   read out. They come back when the spotlight closes. */
+.vw-spot-on .vhs-info { visibility: hidden; pointer-events: none; }
