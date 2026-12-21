@@ -5871,8 +5871,6 @@ watch(vtActiveNodeId, (newId, oldId) => {
    the dock measurements hold) and fade in together once the 360 is ready. */
 .public-viewer--intro :deep(.glass-dock-container),
 .public-viewer--intro :deep(.glass-dock-expand-trigger),
-.public-viewer--intro .vt-canvas :deep(.psv-markers),
-.public-viewer--intro .vt-canvas :deep(.psv-virtual-tour-arrows),
 .public-viewer--intro :deep(.psv-map),
 .public-viewer--intro :deep(.psv-compass),
 .public-viewer--intro .viewer-control-stack,
@@ -5884,10 +5882,16 @@ watch(vtActiveNodeId, (newId, oldId) => {
 .public-viewer--intro .plot-map-btn {
   opacity: 0 !important; visibility: hidden !important; pointer-events: none !important;
 }
+/* The walk arrows and hotspots are drawn in 3D (VirtualTourPlugin renderMode
+   '3d', nested preserve-3d). Any opacity on their containers, even a fade
+   that ends at 1, flattens that 3D and the arrows point the wrong way. So
+   they're only made invisible, and come back as the opening screen fades. */
+.public-viewer--intro .vt-canvas :deep(.psv-markers),
+.public-viewer--intro .vt-canvas :deep(.psv-virtual-tour-arrows) {
+  visibility: hidden !important; pointer-events: none !important;
+}
 .public-viewer--revealed :deep(.glass-dock-container),
 .public-viewer--revealed :deep(.glass-dock-expand-trigger),
-.public-viewer--revealed .vt-canvas :deep(.psv-markers),
-.public-viewer--revealed .vt-canvas :deep(.psv-virtual-tour-arrows),
 .public-viewer--revealed :deep(.psv-map),
 .public-viewer--revealed .viewer-control-stack,
 .public-viewer--revealed .viewer-contact,
@@ -5899,8 +5903,6 @@ watch(vtActiveNodeId, (newId, oldId) => {
 @media (prefers-reduced-motion: reduce) {
   .public-viewer--revealed :deep(.glass-dock-container),
   .public-viewer--revealed :deep(.glass-dock-expand-trigger),
-  .public-viewer--revealed .vt-canvas :deep(.psv-markers),
-  .public-viewer--revealed .vt-canvas :deep(.psv-virtual-tour-arrows),
   .public-viewer--revealed :deep(.psv-map),
   .public-viewer--revealed .viewer-control-stack,
   .public-viewer--revealed .viewer-contact,
