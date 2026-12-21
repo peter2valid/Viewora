@@ -8,6 +8,7 @@ import { useApiFetch } from '~/composables/useApiFetch'
 import { mapDbHotspot, mapDbHotspots, type EditorHotspot } from '~/features/editor/mappers'
 import { hotspotToPayload } from '~/features/editor/hotspotPayload'
 import { convertPhotoToPanorama, isEquirectangular, readImageSize } from '~/shared/utils/photoToPanorama'
+import { alreadyUploaded, fingerprintFile, type KnownScene } from '~/shared/utils/uploadDedupe'
 
 export type SceneUploadState = 'queued' | 'signing' | 'uploading' | 'registering' | 'processing' | 'ready' | 'failed'
 
@@ -249,7 +250,7 @@ export function useEditorUpload(
     return sceneNameFromFile(fileName, sceneNumber)
   }
 
-  async function createSceneWithPanorama(rawImageUrl: string, name?: string, localSceneId?: string, initialPitchDeg = 0) {
+  async function createSceneWithPanorama(rawImageUrl: string, name?: string, localSceneId?: string, initialPitchDeg = 0, sourceHash?: string | null) {
     const sceneNumber = (scenes.value?.length || 0) + 1
     // The dock slot this upload was given (file-number order). Without it the
     // server numbers scenes in the order their uploads happen to finish, so
@@ -273,6 +274,7 @@ export function useEditorUpload(
           raw_image_url: rawImageUrl,
           initial_yaw: 0,
           initial_pitch: Math.max(-90, Math.min(90, Math.round(initialPitchDeg))),
+          ...(sourceHash ? { source_hash: sourceHash } : {}),
         },
         timeout: 45_000,
       })
@@ -357,15 +359,54 @@ export function useEditorUpload(
     }
   }
 
+  /** Fingerprints of photos uploading right now, so dropping the folder twice doesn't send them twice. */
+  const inFlightHashes = new Set<string>()
+
+  /**
+   * Leave out the photos already in this tour (re-uploading a folder after
+   * some failed). Fingerprints are worked out here, one file at a time.
+   * If the check itself fails, everything uploads as before.
+   */
+  async function skipAlreadyUploaded(files: File[]): Promise<{ files: File[]; hashes: (string | null)[]; skipped: number }> {
+    const toastId = files.length > 1 ? toast.loading(`Checking which of ${files.length} photos are already in this tour…`) : undefined
+    try {
+      const res = await apiFetch<any>(`/spaces/${spaceId}/scenes/fingerprints`, { timeout: 30_000 })
+      const known: KnownScene[] = Array.isArray(res?.scenes) ? res.scenes : []
+      const hashes: (string | null)[] = []
+      for (const f of files) hashes.push(await fingerprintFile(f))
+      const known2 = [...known, ...[...inFlightHashes].map(h => ({ source_hash: h, file_size: null }))]
+      const dup = alreadyUploaded(files.map((f, i) => ({ hash: hashes[i] ?? null, size: f.size })), known2)
+      const keep = files.map((_, i) => i).filter(i => !dup[i])
+      return { files: keep.map(i => files[i]!), hashes: keep.map(i => hashes[i] ?? null), skipped: files.length - keep.length }
+    } catch {
+      return { files, hashes: files.map(() => null), skipped: 0 }
+    } finally {
+      if (toastId !== undefined) toast.dismiss(toastId)
+    }
+  }
+
   async function enqueuePanoramaFiles(rawFiles: File[]) {
     if (!rawFiles.length) return
+    const picked = await skipAlreadyUploaded(sortBySequenceNumber(rawFiles))
+    if (picked.skipped) {
+      showToast(picked.files.length
+        ? `${picked.skipped} of ${rawFiles.length} photos are already in this tour. Uploading the other ${picked.files.length}.`
+        : rawFiles.length === 1 ? 'This photo is already in this tour.' : `All ${rawFiles.length} photos are already in this tour.`)
+    }
+    if (!picked.files.length) return
+    for (const h of picked.hashes) if (h) inFlightHashes.add(h)
     const sceneCountBeforeUpload = scenes.value.length
     const shouldSelectFirst = !selectedSceneId.value && scenes.value.length === 0
 
     // Sequential: conversion is CPU/memory heavy, and phones can't hold several at once.
     const prepared: Array<{ file: File; initialPitchDeg: number }> = []
-    for (const f of sortBySequenceNumber(rawFiles)) prepared.push(await prepareForPanorama(f))
+    for (const f of picked.files) prepared.push(await prepareForPanorama(f))
     const files = prepared.map(p => p.file)
+    // Photos that didn't make it, for one summary at the end with a retry.
+    const failed: Array<{ file: File; reason: string }> = []
+    const batch = files.length > 1
+    let added = 0
+    let overLimit = 0
 
     // Every scene shows in the dock at once; its small thumbnail follows. The dock used to show the
     // full-size file and decode every panorama at the same time to make thumbnails: 70 panoramas at
@@ -398,13 +439,14 @@ export function useEditorUpload(
               setSceneUploadState(item.localSceneId, 'registering')
               const sceneName = deriveSceneName(item.file.name, sceneCountBeforeUpload + idx + 1)
               try {
-                const createdScene = await createSceneWithPanorama(record.public_url, sceneName, item.localSceneId, prepared[idx]?.initialPitchDeg ?? 0)
+                const createdScene = await createSceneWithPanorama(record.public_url, sceneName, item.localSceneId, prepared[idx]?.initialPitchDeg ?? 0, picked.hashes[idx])
                 if (createdScene) {
+                  added++
                   setSceneUploadState(createdScene.id, 'ready')
                   inlineEditMode.value = true
                   if (sceneCountBeforeUpload === 0 && idx === 0) {
                     showToast('Scene ready. Click anywhere in the viewer to add your first hotspot')
-                  } else {
+                  } else if (!batch) {
                     showToast(`${createdScene.name || 'Scene'} added`)
                   }
                   $posthog?.capture('scene_uploaded', { space_id: spaceId, scene_count: scenes.value.length })
@@ -415,21 +457,24 @@ export function useEditorUpload(
                   // itself succeeded, it's the scene record that will never be
                   // created until the user upgrades. Roll it back entirely.
                   removeOptimisticLocalScene(item.localSceneId)
-                  toast.error(
+                  // Once per upload, not once per photo over the limit.
+                  if (overLimit++ === 0) toast.error(
                     err.data?.statusMessage || `Scene limit reached (${err.data?.limit ?? ''} per tour). Upgrade to add more.`,
                     { action: { label: 'Upgrade', onClick: () => navigateTo('/app/billing') } }
                   )
                 } else {
                   setSceneUploadState(item.localSceneId, 'failed')
                   removeOptimisticLocalScene(item.localSceneId)
-                  showToast(`${item.file.name} uploaded but its scene couldn't be created. Add the photo again.`, 'error')
+                  failed.push({ file: picked.files[idx]!, reason: "its scene couldn't be created" })
+                  if (!batch) showToast(`${item.file.name} uploaded but its scene couldn't be created. Add the photo again.`, 'error')
                 }
               }
             },
             onError: (err: any, humanError: string) => {
               setSceneUploadState(item.localSceneId, 'failed')
               removeOptimisticLocalScene(item.localSceneId)
-              showToast(humanError, 'error')
+              failed.push({ file: picked.files[idx]!, reason: humanError })
+              if (!batch) showToast(humanError, 'error')
             },
           }).finally(() => {
             active--
@@ -444,6 +489,26 @@ export function useEditorUpload(
       }
       pump()
     })
+    for (const h of picked.hashes) if (h) inFlightHashes.delete(h)
+    if (batch) reportBatch(files.length, added, failed, overLimit)
+  }
+
+  /** One summary for a multi-photo upload: how many made it, which didn't, and a retry. */
+  function reportBatch(total: number, added: number, failed: Array<{ file: File; reason: string }>, overLimit: number) {
+    if (!failed.length) {
+      if (added === total) showToast(`All ${total} photos added`)
+      else if (overLimit) showToast(`${added} of ${total} photos added. The rest are over this tour's scene limit.`, 'error')
+      return
+    }
+    const names = failed.map(f => f.file.name)
+    const list = names.length > 6 ? `${names.slice(0, 6).join(', ')} and ${names.length - 6} more` : names.join(', ')
+    const reasons = [...new Set(failed.map(f => f.reason))]
+    toast.error(`${added} of ${total} added. ${failed.length} didn't upload: ${list}`, {
+      description: reasons.length === 1 ? reasons[0] : 'Uploading them again skips the ones already in the tour.',
+      duration: Infinity,
+      action: { label: 'Retry these', onClick: () => { void enqueuePanoramaFiles(failed.map(f => f.file)) } },
+    })
+    console.warn('[Viewora] Photos that did not upload:', names)
   }
 
   // ── Event handlers ────────────────────────────────────────────
