@@ -1,5 +1,5 @@
 <template>
-  <div ref="viewerRootEl" class="public-viewer" :class="{ 'public-viewer--chrome-hidden': chromeHidden, 'public-viewer--vr': stereoActive, 'public-viewer--pseudo-fs': pseudoFullscreen, 'public-viewer--map-crowded': floorMapCrowded, 'public-viewer--rail-lifted': dockLift.rail !== null, 'public-viewer--wa-lifted': dockLift.wa !== null, 'public-viewer--rail-tight': dockLift.railTight, 'public-viewer--mode-switch': showPhotoSwitch, 'public-viewer--powered': props.poweredBy && !props.hideOwnChrome, 'public-viewer--simple': simpleView }" :style="dockLiftStyle" @click="onViewerClick">
+  <div ref="viewerRootEl" class="public-viewer" :class="{ 'public-viewer--chrome-hidden': chromeHidden, 'public-viewer--vr': stereoActive, 'public-viewer--pseudo-fs': pseudoFullscreen, 'public-viewer--map-crowded': floorMapCrowded, 'public-viewer--rail-lifted': dockLift.rail !== null, 'public-viewer--wa-lifted': dockLift.wa !== null, 'public-viewer--rail-tight': dockLift.railTight, 'public-viewer--mode-switch': showPhotoSwitch, 'public-viewer--powered': props.poweredBy && !props.hideOwnChrome, 'public-viewer--simple': simpleView, 'public-viewer--intro': hasTourData && !vtReady && !vtError && !props.hideIntro }" :style="dockLiftStyle" @click="onViewerClick">
 
     <!-- Aerial plot map: flat drone photos with plots drawn on them -->
     <button
@@ -1599,7 +1599,10 @@ function measureDockLift() {
   const poweredBottom: number | null = null
   let poweredTop = 0
   let dockStripVw: number | null = null
-  if (powered && !badgeUnderDock()) {
+  // While the opening screen shows, larger screens centre the badge (see
+  // .public-viewer--intro .vo-powered); it moves back to the corner when the
+  // tour is ready, so measure the corner position only.
+  if (powered && !badgeUnderDock() && !viewerRootEl.value?.classList.contains('public-viewer--intro')) {
     const pr = powered.getBoundingClientRect()
     poweredTop = Math.max(0, Math.round(rootRect.bottom - pr.top))
     // The dock is centred: keep both its sides this far in from the edges.
@@ -3550,6 +3553,8 @@ onMounted(() => {
 })
 
 // Show hint after the viewer is ready — wait for the init overlay to finish fading (600ms transition + buffer)
+// The badge leaves the centre for its corner: measure the dock and rail again.
+watch(vtReady, () => nextTick(scheduleDockLift))
 watch(vtReady, (ready) => {
   if (!ready) return
   if (typeof window === 'undefined') return
@@ -5849,6 +5854,22 @@ watch(vtActiveNodeId, (newId, oldId) => {
     transform: translateX(-50%);
   }
   .vo-powered:active { transform: translateX(-50%) scale(0.97); }
+}
+/* Desktop, while the opening screen shows: centred at the bottom like a
+   credit line, with a small spaced POWERED BY above the name. It sits just
+   above the open dock (--vt-intro-bottom, measured in measureDockLift), or at
+   the bottom when the dock is folded. Phones keep it centred under the dock. */
+@media (min-width: 641px) and (pointer: fine), (min-width: 641px) and (min-height: 501px) {
+  .public-viewer--intro .vo-powered {
+    right: auto; left: 50%; transform: translateX(-50%);
+    bottom: calc(var(--vt-intro-bottom, 2px) + 12px);
+    flex-wrap: wrap; justify-content: center; row-gap: 5px; width: max-content;
+  }
+  .public-viewer--intro .vo-powered:active { transform: translateX(-50%) scale(0.97); }
+  .public-viewer--intro .vo-powered__by {
+    flex-basis: 100%; text-align: center; margin: 0;
+    font-size: 9px; font-weight: 600; letter-spacing: 0.16em; text-transform: uppercase;
+  }
 }
 /* Short landscape phones: name only. */
 @media (max-height: 420px) {
