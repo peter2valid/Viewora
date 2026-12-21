@@ -758,7 +758,7 @@
 
     <!-- ── Journey: the tour plays itself, stop by stop ── -->
     <JourneyPlayer
-      v-if="(journeys.length || viewerCommand) && journeyOn && hasTourData && vtReady && !showVenue && !routeGuide"
+      v-if="(journeys.length || viewerCommand) && journeyOn && hasTourData && vtReady && (introSettled || viewerCommand || props.journeyPreview || props.journeyCommand) && !showVenue && !routeGuide"
       ref="journeyPlayerEl"
       :key="playerKey"
       :journeys="journeys"
@@ -2003,6 +2003,25 @@ function endRouteGuide() {
 // tour `journeys` is empty and nothing below runs.
 const journeys = computed(() => tourJourneys(props.tour, new Set(visitScenes.value.map((s: any) => s.id))))
 const journeyOn = ref(true)
+// The guided-visit card waits for the opening to finish (the screen fading,
+// the opening flight landing) and a short beat after, instead of sitting on
+// top of the flight. A fallback opens the way if no intro ever reports back.
+const introSettled = ref(false)
+let settleTimer: ReturnType<typeof setTimeout> | null = null
+function settleIntro(afterMs: number) {
+  if (settleTimer) clearTimeout(settleTimer)
+  settleTimer = setTimeout(() => { introSettled.value = true; settleTimer = null }, afterMs)
+}
+watch(vtReady, (ready) => { if (ready && !introSettled.value && !settleTimer) settleIntro(6000) })
+onUnmounted(() => { if (settleTimer) clearTimeout(settleTimer) })
+// Someone who chose "Explore on my own" isn't asked again on this tour in
+// this browser; the small "Guided visit" button still brings the card back.
+const VISITS_DISMISSED_KEY = 'vo:visits-explored:'
+function visitsDismissedKey() { return VISITS_DISMISSED_KEY + String((props.tour?.space as any)?.id ?? '') }
+onMounted(() => {
+  if (props.journeyPreview || props.journeyCommand) return
+  try { if (localStorage.getItem(visitsDismissedKey())) { journeyOn.value = false; exploring.value = true } } catch { /* private mode */ }
+})
 const journeyState = ref(props.journeyPreview ? 'idle' : 'intro')
 const journeyRunning = computed(() => journeys.value.length > 0 && journeyOn.value && journeyState.value !== 'intro' && journeyState.value !== 'idle')
 // The tile level check asks this: on phones a playing visit gets sharp tiles
@@ -2127,6 +2146,7 @@ const guidedBackEl = ref<HTMLElement | null>(null)
 const { top: guidedBackTop } = useBesideBrandHeading(guidedBackEl, '(max-width: 600px)')
 function exploreOnMyOwn() {
   exploring.value = true
+  try { localStorage.setItem(visitsDismissedKey(), String(Date.now())) } catch { /* private mode */ }
   endJourney()
 }
 // The host page's brand card sits top-left too: it moves right of the list
@@ -3330,13 +3350,16 @@ function maybePlayIntro(handle: PsvViewerHandle, deepLink: boolean, autoRotate: 
     aerial: showAerial.value,
     hosted: !!props.hideIntro,
   })
-  if (skip) return
+  // No flight: the card follows the opening screen's fade.
+  if (skip) { settleIntro(700); return }
   const at = viewer.getPosition?.()
   const zoom = viewer.getZoomLevel?.()
-  if (!at || typeof zoom !== 'number') return
+  if (!at || typeof zoom !== 'number') { settleIntro(700); return }
   // Starts as the opening screen fades (600 ms), so the planet is seen settling.
   void playIntro(viewer, { yaw: at.yaw, pitch: at.pitch, zoom }, { delayMs: 450 }).then((played) => {
     $posthog?.capture(played ? 'intro_played' : 'intro_skipped')
+    // Landed: a short beat in the room, then the guided-visit card.
+    settleIntro(played ? 700 : 300)
     // The owner's auto-rotate picks up where the animation ends (PSV's own pairing).
     // Not while it's held (holdAutorotate): a spotlight opened during the
     // animation would otherwise be turned away from and fold shut.

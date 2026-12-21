@@ -959,7 +959,11 @@ onBeforeUnmount(() => {
   backdrop-filter: blur(28px) saturate(170%); -webkit-backdrop-filter: blur(28px) saturate(170%);
   box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.14), 0 10px 30px rgba(0, 0, 0, 0.22);
   letter-spacing: -0.01em;
+  /* Arrives once the tour has settled (PsvViewer introSettled): a soft rise, not a pop. */
+  animation: jp-intro-in 320ms cubic-bezier(0.16, 1, 0.3, 1) both;
 }
+@keyframes jp-intro-in { from { opacity: 0; transform: translateY(10px) scale(0.98); } }
+@media (prefers-reduced-motion: reduce) { .jp-intro { animation-duration: 1ms; } }
 @supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) { .jp-intro { background: rgba(22, 24, 30, 0.9); } }
 .jp-intro__eyebrow { margin: 0; font-size: 12px; font-weight: 600; letter-spacing: 0.02em; color: rgba(255, 255, 255, 0.6); font-variant-numeric: tabular-nums; }
 .jp-intro__title { margin: 6px 0 0; font-size: 21px; font-weight: 700; line-height: 1.2; }
