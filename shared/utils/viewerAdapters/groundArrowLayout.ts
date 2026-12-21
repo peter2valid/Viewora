@@ -269,6 +269,9 @@ const clamp = (n: number, min: number, max: number) => Math.max(min, Math.min(ma
 
 /** Space between the lowest arrow and whatever sits under the ring (dock, badge). */
 export const RING_GAP = 10
+/** In a short view the ring's centre stays at most this share of the height up from the bottom. */
+export const SHORT_VIEW_CENTRE = 0.42
+const SHORT_VIEW_MIN_ICON = 40
 
 /**
  * Responsive size and a low, safe vertical position.
@@ -298,6 +301,20 @@ export function groundArrowMetrics(
   const maxRadius = wide ? 132 : Math.min(108, width * 0.32)
   // Phones: a roomier ring (was 14% of the width), so the arrows ahead and behind don't crowd.
   let radius = Math.round(clamp(width * (count >= 4 ? 0.22 : 0.2), icon * 0.85, wide ? 112 : 92))
+  if (height < 480 && clearance > 0) {
+    // A short view (a small embed): a ring sized for the width had to climb
+    // to the middle of the picture to clear the dock's button, so the arrows
+    // stood on the walls. Shrink it until its centre stays in the lower part.
+    const room = height * SHORT_VIEW_CENTRE - clearance - RING_GAP
+    const reach = ringReachPx(icon, radius)
+    if (reach > room) {
+      const s = Math.max(0.3, room / reach)
+      icon = Math.max(SHORT_VIEW_MIN_ICON, Math.round(icon * s))
+      radius = Math.max(Math.round(icon * 1.2), Math.round(radius * s))
+      // The arrows can't shrink past tappable: tighten the ring instead.
+      while (radius > icon * 1.2 && ringReachPx(icon, radius) > room) radius -= 2
+    }
+  }
   if (gap < (80 * Math.PI) / 180) {
     // Two neighbours `gap` apart don't touch when their inner ends (the
     // chevron's full width, half a depth in from the ring) are a width apart.

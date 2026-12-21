@@ -4,7 +4,7 @@ import assert from 'node:assert/strict'
 import {
   groundArrowMetrics, groundArrows, angleDiff, RING_GAP, spreadYaws, smallestGap, SPREAD_ANGLE,
   arrowOnFloor, arrowOnScreen, arrowRing, ringReachPx, ringOpacity, ringViewAngle, projectFloorPoint, EYE, THICKNESS_SHARE, HOVER_GROW,
-  VIEW_ANGLE_LEVEL, VIEW_ANGLE_MIN, VIEW_ANGLE_MAX,
+  VIEW_ANGLE_LEVEL, VIEW_ANGLE_MIN, VIEW_ANGLE_MAX, SHORT_VIEW_CENTRE,
 } from '../shared/utils/viewerAdapters/groundArrowLayout.ts'
 import { GROUND_ARROW_CHEVRON } from '../shared/utils/viewerAdapters/groundArrows.ts'
 
@@ -209,4 +209,18 @@ test('looking steeply up the arrows fade; level or down they are fully there', (
   for (const p of [60, 90]) assert.equal(ringOpacity(deg(p)), 0)
   let prev = 1
   for (let p = 40; p <= 60; p++) { const o = ringOpacity(deg(p)); assert.ok(o <= prev + 1e-12); prev = o }
+})
+
+test('a short embed keeps the ring low, on the floor, not up on the walls', () => {
+  for (const [w, h, dock] of [[570, 355, 72], [640, 400, 72], [800, 450, 72]]) {
+    for (const count of [2, 3]) {
+      const m = groundArrowMetrics(w, h, count, dock)
+      const bottom = Math.max(m.bottom, dock + ringReachPx(m.icon, m.radius) + RING_GAP)
+      assert.ok(bottom <= h * SHORT_VIEW_CENTRE + 1, `${w}x${h} x${count}: centre ${bottom}px up`)
+      assert.ok(m.icon >= 40, `${w}x${h}: arrows stay tappable`)
+      const r = arrowRing(m.icon, m.radius, ringViewAngle(0))
+      const a = arrowOnScreen(r, -Math.PI / 2); const b = arrowOnScreen(r, 0)
+      assert.ok(Math.max(...a.map(q => q.x)) <= Math.min(...b.map(q => q.x)) + 1, `${w}x${h}: side and ahead don't touch`)
+    }
+  }
 })
