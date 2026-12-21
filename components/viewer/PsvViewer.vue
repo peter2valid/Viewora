@@ -1,5 +1,5 @@
 <template>
-  <div ref="viewerRootEl" class="public-viewer" :class="{ 'public-viewer--chrome-hidden': chromeHidden, 'public-viewer--vr': stereoActive, 'public-viewer--pseudo-fs': pseudoFullscreen, 'public-viewer--map-crowded': floorMapCrowded, 'public-viewer--rail-lifted': dockLift.rail !== null, 'public-viewer--wa-lifted': dockLift.wa !== null, 'public-viewer--rail-tight': dockLift.railTight, 'public-viewer--mode-switch': showPhotoSwitch, 'public-viewer--powered': props.poweredBy && !props.hideOwnChrome, 'public-viewer--simple': simpleView, 'public-viewer--intro': hasTourData && !vtReady && !vtError && !props.hideIntro }" :style="dockLiftStyle" @click="onViewerClick">
+  <div ref="viewerRootEl" class="public-viewer" :class="{ 'public-viewer--chrome-hidden': chromeHidden, 'public-viewer--vr': stereoActive, 'public-viewer--pseudo-fs': pseudoFullscreen, 'public-viewer--map-crowded': floorMapCrowded, 'public-viewer--rail-lifted': dockLift.rail !== null, 'public-viewer--wa-lifted': dockLift.wa !== null, 'public-viewer--rail-tight': dockLift.railTight, 'public-viewer--mode-switch': showPhotoSwitch, 'public-viewer--powered': props.poweredBy && !props.hideOwnChrome, 'public-viewer--simple': simpleView, 'public-viewer--intro': hasTourData && !vtReady && !vtError && !props.hideIntro, 'public-viewer--revealed': vtReady }" :style="dockLiftStyle" @click="onViewerClick">
 
     <!-- Aerial plot map: flat drone photos with plots drawn on them -->
     <button
@@ -5864,6 +5864,48 @@ watch(vtActiveNodeId, (newId, oldId) => {
     transform: translateX(-50%);
   }
   .vo-powered:active { transform: translateX(-50%) scale(0.97); }
+}
+/* While the opening screen shows, the tour's controls wait: the walk arrows,
+   hotspots, dock, side buttons, map and floor switch would otherwise pop up
+   one by one over it as each finishes loading. They keep their places (so
+   the dock measurements hold) and fade in together once the 360 is ready. */
+.public-viewer--intro :deep(.glass-dock-container),
+.public-viewer--intro :deep(.glass-dock-expand-trigger),
+.public-viewer--intro .vt-canvas :deep(.psv-markers),
+.public-viewer--intro .vt-canvas :deep(.psv-virtual-tour-arrows),
+.public-viewer--intro :deep(.psv-map),
+.public-viewer--intro :deep(.psv-compass),
+.public-viewer--intro .viewer-control-stack,
+.public-viewer--intro .viewer-contact,
+.public-viewer--intro .viewer-cta-btn,
+.public-viewer--intro .viewer-action-badge,
+.public-viewer--intro .floor-switch,
+.public-viewer--intro .plot-legend,
+.public-viewer--intro .plot-map-btn {
+  opacity: 0 !important; visibility: hidden !important; pointer-events: none !important;
+}
+.public-viewer--revealed :deep(.glass-dock-container),
+.public-viewer--revealed :deep(.glass-dock-expand-trigger),
+.public-viewer--revealed .vt-canvas :deep(.psv-markers),
+.public-viewer--revealed .vt-canvas :deep(.psv-virtual-tour-arrows),
+.public-viewer--revealed :deep(.psv-map),
+.public-viewer--revealed .viewer-control-stack,
+.public-viewer--revealed .viewer-contact,
+.public-viewer--revealed .viewer-cta-btn,
+.public-viewer--revealed .floor-switch {
+  animation: vo-chrome-in 0.3s ease-out 0.12s both;
+}
+@keyframes vo-chrome-in { from { opacity: 0; } }
+@media (prefers-reduced-motion: reduce) {
+  .public-viewer--revealed :deep(.glass-dock-container),
+  .public-viewer--revealed :deep(.glass-dock-expand-trigger),
+  .public-viewer--revealed .vt-canvas :deep(.psv-markers),
+  .public-viewer--revealed .vt-canvas :deep(.psv-virtual-tour-arrows),
+  .public-viewer--revealed :deep(.psv-map),
+  .public-viewer--revealed .viewer-control-stack,
+  .public-viewer--revealed .viewer-contact,
+  .public-viewer--revealed .viewer-cta-btn,
+  .public-viewer--revealed .floor-switch { animation: none; }
 }
 /* While the opening screen shows, the Viewora mark draws itself at the
    bottom instead (ViewerBrandLoader); the badge fades in once the tour is
