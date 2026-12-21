@@ -176,19 +176,11 @@
             <img :ref="onIntroLogoEl" :src="introLogo" :alt="introTitle" decoding="async" @load="introLogoReady = true" @error="introLogoFailed = true" />
           </div>
           <p class="vt-intro__title">{{ introTitle }}</p>
-          <p v-if="introLocation" class="vt-intro__loc">
-            <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" aria-hidden="true"><path d="M12 21s-7-6.2-7-11.5A7 7 0 0 1 19 9.5C19 14.8 12 21 12 21z"/><circle cx="12" cy="9.5" r="2.5"/></svg>
-            {{ introLocation }}
-          </p>
-
-          <div v-if="introChips.length" class="vt-intro__chips">
-            <span v-for="c in introChips" :key="c" class="vt-intro__chip">{{ c }}</span>
-          </div>
-
-          <div class="vt-intro__progress">
-            <UiSpiralLoader class="vt-intro__loader" label="Loading virtual tour" />
-          </div>
+          <p v-if="introLocation" class="vt-intro__loc">{{ introLocation }}</p>
+          <p v-if="introChips.length" class="vt-intro__facts">{{ introChips.join('  ·  ') }}</p>
         </div>
+
+        <UiRingLoader class="vt-intro__ring" label="Loading virtual tour" />
       </div>
     </Transition>
 
@@ -5258,106 +5250,78 @@ watch(vtActiveNodeId, (newId, oldId) => {
   box-sizing: border-box; padding: 16px 0 var(--vt-intro-bottom, 16px);
   background: #0b0d12; pointer-events: none;
 }
+/* The first room's photo, near sharp and dimmed. The tiny copy stays blurred
+   so its low resolution never shows; the 1024 px copy fades in over it. */
 .vt-intro__bg {
-  position: absolute; inset: -6%; width: 112%; height: 112%; object-fit: cover;
-  filter: blur(26px) saturate(1.25) brightness(0.72);
-  transform: scale(1.08);
-  animation: vt-intro-drift 14s ease-in-out infinite alternate;
-  transition: filter 0.9s ease, transform 0.9s ease, opacity 0.6s ease;
+  position: absolute; inset: -2%; width: 104%; height: 104%; object-fit: cover;
+  filter: blur(14px) brightness(0.7);
+  transform: scale(1.02);
+  animation: vt-intro-drift 22s ease-out both;
+  transition: filter 0.6s ease, opacity 0.6s ease;
 }
-.vt-intro__bg--hi { opacity: 0; filter: blur(14px) saturate(1.2) brightness(0.72); }
+.vt-intro__bg--hi { opacity: 0; filter: blur(1.5px) brightness(0.7); }
 .vt-intro__bg--shown { opacity: 1; }
-@keyframes vt-intro-drift { from { transform: scale(1.08) translate3d(-1.5%, -1%, 0); } to { transform: scale(1.16) translate3d(1.5%, 1%, 0); } }
+@keyframes vt-intro-drift { from { transform: scale(1.02); } to { transform: scale(1.07); } }
 .vt-intro__shade {
   position: absolute; inset: 0;
-  background:
-    radial-gradient(ellipse at center, rgba(0,0,0,0.05) 0%, rgba(0,0,0,0.45) 75%),
-    linear-gradient(180deg, rgba(0,0,0,0.25) 0%, rgba(0,0,0,0) 35%, rgba(0,0,0,0.35) 100%);
+  background: linear-gradient(180deg, rgba(0,0,0,0.32) 0%, rgba(0,0,0,0) 38%, rgba(0,0,0,0) 70%, rgba(0,0,0,0.3) 100%);
 }
+/* Name and facts sit in the upper part of the screen, the ring in the middle. */
 .vt-intro__content {
-  position: relative; z-index: 1; max-width: min(640px, calc(100% - 40px));
-  display: flex; flex-direction: column; align-items: center; text-align: center; gap: 10px;
-  color: #fff; animation: vt-intro-rise 0.7s cubic-bezier(0.22, 1, 0.36, 1) both;
+  position: absolute; z-index: 1; left: 50%; top: max(9%, calc(env(safe-area-inset-top, 0px) + 28px));
+  transform: translateX(-50%);
+  width: min(720px, calc(100% - 48px));
+  display: flex; flex-direction: column; align-items: center; text-align: center; gap: 6px;
+  color: #fff; font-family: var(--font-sans);
+  text-shadow: 0 1px 18px rgba(0,0,0,0.35);
+  animation: vt-intro-in 0.6s ease-out both;
 }
-@keyframes vt-intro-rise { from { opacity: 0; transform: translateY(14px); } to { opacity: 1; transform: none; } }
+@keyframes vt-intro-in { from { opacity: 0; } }
 .vt-intro__logo {
   display: flex; align-items: center; justify-content: center;
-  padding: 12px 18px; margin-bottom: 6px; border-radius: 18px;
+  padding: 8px 12px; margin-bottom: 10px; border-radius: 10px;
   background: rgba(255,255,255,0.94);
-  box-shadow: 0 12px 40px rgba(0,0,0,0.35), 0 0 0 1px rgba(255,255,255,0.4);
-  opacity: 0; transform: translateY(6px) scale(0.96);
-  transition: opacity 0.5s ease, transform 0.6s cubic-bezier(0.22, 1, 0.36, 1);
+  opacity: 0; transition: opacity 0.4s ease;
 }
-.vt-intro__logo--shown { opacity: 1; transform: none; }
-.vt-intro__logo img { display: block; max-height: 64px; max-width: min(220px, 60vw); width: auto; height: auto; object-fit: contain; }
-@media (max-width: 640px) {
-  .vt-intro__logo { padding: 10px 14px; border-radius: 14px; }
-  .vt-intro__logo img { max-height: 48px; }
-}
+.vt-intro__logo--shown { opacity: 1; }
+.vt-intro__logo img { display: block; max-height: 44px; max-width: min(180px, 50vw); width: auto; height: auto; object-fit: contain; }
 .vt-intro__title {
-  margin: 4px 0 0; font-size: clamp(26px, 5.2vw, 48px); font-weight: 900; line-height: 1.08; letter-spacing: -0.02em;
-  text-shadow: 0 2px 24px rgba(0,0,0,0.45);
+  margin: 0; font-size: clamp(24px, 3.4vw, 40px); font-weight: 300; line-height: 1.15; letter-spacing: -0.01em;
+  overflow-wrap: break-word;
 }
-.vt-intro__loc { margin: 0; display: inline-flex; align-items: center; gap: 6px; font-size: 14px; font-weight: 600; color: rgba(255,255,255,0.85); }
-.vt-intro__chips { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; margin-top: 4px; }
-.vt-intro__chip {
-  padding: 6px 12px; border-radius: 10px; font-size: 13px; font-weight: 700;
-  background: rgba(10, 12, 20, 0.45); border: 1px solid rgba(255,255,255,0.16);
-  backdrop-filter: blur(8px); -webkit-backdrop-filter: blur(8px);
+.vt-intro__loc { margin: 0; font-size: 14px; font-weight: 400; color: rgba(255,255,255,0.82); }
+.vt-intro__facts {
+  margin: 2px 0 0; font-size: 13px; font-weight: 400; color: rgba(255,255,255,0.82);
+  font-variant-numeric: tabular-nums; white-space: pre-wrap;
 }
-.vt-intro__progress { margin-top: 18px; display: flex; justify-content: center; }
-/* 360° loader: comes in out of a blur with a soft glow, then the arrows orbit.
-   The glow is static: a filter animating every frame would compete with the
-   first tiles loading. */
-.vt-intro__loader {
-  width: 44px; height: 44px; overflow: visible; color: #fff;
-  filter: drop-shadow(0 0 10px rgba(255,255,255,0.35)) drop-shadow(0 2px 14px rgba(0,0,0,0.45));
-  animation: vt-intro-loader-in 0.35s cubic-bezier(0.22, 1, 0.36, 1) both;
-}
-@keyframes vt-intro-loader-in {
-  from { opacity: 0; transform: scale(0.82); filter: blur(6px); }
-}
+/* Loader (UiRingLoader), centred on the screen above the dock. */
+.vt-intro .vt-intro__ring { position: relative; z-index: 1; width: 84px; height: 84px; animation: vt-intro-in 0.4s ease-out 0.15s both; }
 
-/* Ready: the blur dissolves into the live 360 of the same room. */
-.vt-intro-leave-active { transition: opacity 120ms ease; }
-.vt-intro-leave-active .vt-intro__bg { filter: blur(0) saturate(1) brightness(1); transform: scale(1); animation: none; }
-.vt-intro-leave-active .vt-intro__content { transition: opacity 90ms ease; opacity: 0; }
+/* Ready: the text goes first, then the dimmed photo dissolves into the live
+   360 of the same room. */
+.vt-intro-leave-active { transition: opacity 280ms ease-out; }
+.vt-intro-leave-active .vt-intro__bg { filter: blur(0) brightness(1); animation: none; transition: filter 280ms ease-out; }
+.vt-intro-leave-active .vt-intro__content,
+.vt-intro-leave-active .vt-intro__ring { transition: opacity 120ms ease; opacity: 0; }
 .vt-intro-leave-to { opacity: 0; }
 @media (prefers-reduced-motion: reduce) {
-  .vt-intro__bg { animation: none; }
-  .vt-intro__content { animation: none; }
-  .vt-intro__loader { animation: none; }
+  .vt-intro__bg, .vt-intro__content, .vt-intro__ring { animation: none; }
+  .vt-intro-leave-active { transition-duration: 120ms; }
 }
 /* Phones: the contact column (left) and control rail (right) sit over the
-   opening screen, so the text keeps to the space between them and wraps. */
+   screen, so the text keeps between them. */
 @media (max-width: 640px) {
-  .vt-intro__content { max-width: calc(100% - 2 * 64px); max-width: calc(100% - 2 * (64px + env(safe-area-inset-right, 0px))); }
-  .vt-intro__title { overflow-wrap: break-word; }
-  .vt-intro__loader { width: 40px; height: 40px; }
+  .vt-intro__content { width: calc(100% - 2 * (60px + env(safe-area-inset-right, 0px))); top: max(12%, calc(env(safe-area-inset-top, 0px) + 56px)); }
+  .vt-intro__title { font-size: 24px; }
+  .vt-intro__loc, .vt-intro__facts { font-size: 12.5px; }
+  .vt-intro .vt-intro__ring { width: 68px; height: 68px; }
 }
-@media (max-width: 480px) {
-  .vt-intro__loc { font-size: 13px; }
-  .vt-intro__chip { font-size: 12px; padding: 5px 10px; }
-}
-/* Short screens (landscape phones, small laptops with the dock open): tighten
-   the stack so everything still fits above the dock. */
-@media (max-height: 760px) {
-  .vt-intro__content { gap: 8px; }
-  .vt-intro__logo { padding: 8px 12px; margin-bottom: 2px; border-radius: 14px; }
-  .vt-intro__logo img { max-height: 44px; }
-  .vt-intro__title { font-size: clamp(24px, 4.4vw, 40px); }
-  .vt-intro__progress { margin-top: 8px; }
-  .vt-intro__loader { width: 38px; height: 38px; }
-}
+/* Short screens (phones on their side): smaller stack, no logo or facts. */
 @media (max-height: 560px) {
-  .vt-intro__content { gap: 6px; }
-  .vt-intro__logo img { max-height: 32px; }
-  .vt-intro__title { margin: 0; font-size: clamp(20px, 3.6vw, 30px); }
-  .vt-intro__chips { display: none; }
-  .vt-intro__progress { margin-top: 4px; }
-}
-@media (max-height: 420px) {
-  .vt-intro__logo, .vt-intro__loc { display: none; }
+  .vt-intro__content { top: max(6%, calc(env(safe-area-inset-top, 0px) + 12px)); gap: 4px; }
+  .vt-intro__logo, .vt-intro__facts { display: none; }
+  .vt-intro__title { font-size: 22px; }
+  .vt-intro .vt-intro__ring { width: 58px; height: 58px; }
 }
 
 .vt-init-overlay {

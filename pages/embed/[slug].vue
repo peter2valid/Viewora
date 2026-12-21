@@ -2,7 +2,7 @@
   <div class="embed-viewer" data-fullscreen-root>
     <Transition name="embed-loading">
       <div v-if="!firstFrameReady && !fetchError" class="embed-center embed-loading">
-        <UiSpiralLoader class="embed-loader" label="Loading virtual tour" />
+        <UiRingLoader class="embed-loader" label="Loading virtual tour" />
       </div>
     </Transition>
 
@@ -306,10 +306,10 @@ useHead(computed(() => {
   color: #fff;
 }
 
-.embed-loader {
-  width: 44px;
-  height: 44px;
-  color: rgba(255,255,255,0.94);
+.embed-loading .embed-loader {
+  width: 64px;
+  height: 64px;
+  color: #fff;
 }
 
 .embed-loading {
