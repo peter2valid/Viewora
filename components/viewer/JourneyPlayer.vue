@@ -949,7 +949,9 @@ onBeforeUnmount(() => {
 <style scoped>
 .jp { position: absolute; inset: 0; z-index: 45; pointer-events: none; font-family: inherit; }
 .jp > * { pointer-events: auto; }
-.jp--intro { pointer-events: auto; background: rgba(0, 0, 0, 0.22); display: grid; place-items: center; padding: 16px; }
+/* The dim layer lets drags through to the tour (PsvViewer folds the card on a
+   drag); only the card itself takes taps. */
+.jp--intro { pointer-events: none; background: rgba(0, 0, 0, 0.22); display: grid; place-items: center; padding: 16px; }
 
 /* ── Start card: a frosted sheet, like iOS. Centred, one main action. ── */
 .jp-intro {

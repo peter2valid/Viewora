@@ -757,6 +757,7 @@
     </button>
 
     <!-- ── Journey: the tour plays itself, stop by stop ── -->
+    <Transition name="jp-fold">
     <JourneyPlayer
       v-if="(journeys.length || viewerCommand) && journeyOn && hasTourData && vtReady && (introSettled || viewerCommand || props.journeyPreview || props.journeyCommand) && !showVenue && !routeGuide"
       ref="journeyPlayerEl"
@@ -771,6 +772,7 @@
       @end="endJourney"
       @explore="exploreOnMyOwn"
     />
+    </Transition>
 
     <!-- ── Scene dock (both modes) — hidden when hideOwnChrome is set; the
          host page drives scene switching itself via goToScene() ── -->
@@ -2144,6 +2146,34 @@ const showAreaRail = computed(() => areas.value.length > 1 && hasTourData.value
 // Phones: "Guided visit" sits level with the page's brand heading, which wraps clear of it.
 const guidedBackEl = ref<HTMLElement | null>(null)
 const { top: guidedBackTop } = useBesideBrandHeading(guidedBackEl, '(max-width: 600px)')
+// Dragging to look around while the guided-visit card is up says "I'll
+// explore": the card folds away (not remembered, unlike Explore on my own).
+// Taps and the card's own buttons don't count; only a real drag on the tour.
+const FOLD_DRAG_PX = 14
+let foldDrag: { id: number; x: number; y: number } | null = null
+function cardShowing() {
+  return journeyOn.value && journeyState.value === 'intro' && introSettled.value && journeys.value.length > 0
+    && !viewerCommand.value && !props.journeyPreview && !props.journeyCommand
+}
+function onFoldDown(e: PointerEvent) {
+  foldDrag = cardShowing() && (e.target as HTMLElement | null)?.closest?.('.vt-canvas') ? { id: e.pointerId, x: e.clientX, y: e.clientY } : null
+}
+function onFoldMove(e: PointerEvent) {
+  if (!foldDrag || e.pointerId !== foldDrag.id) return
+  if (Math.hypot(e.clientX - foldDrag.x, e.clientY - foldDrag.y) < FOLD_DRAG_PX) return
+  foldDrag = null
+  if (cardShowing()) endJourney()
+}
+function onFoldEnd() { foldDrag = null }
+// Walking to another room with the card up (a tap on the floor) folds it too.
+watch(() => vtActiveNodeId.value, (now, before) => { if (before && now !== before && cardShowing()) endJourney() })
+watch(viewerRootEl, (el, old) => {
+  for (const [t, fn] of [['pointerdown', onFoldDown], ['pointermove', onFoldMove], ['pointerup', onFoldEnd], ['pointercancel', onFoldEnd]] as const) {
+    old?.removeEventListener(t, fn as any, true)
+    el?.addEventListener(t, fn as any, { capture: true, passive: true })
+  }
+}, { immediate: true })
+
 function exploreOnMyOwn() {
   exploring.value = true
   try { localStorage.setItem(visitsDismissedKey(), String(Date.now())) } catch { /* private mode */ }
@@ -5931,6 +5961,11 @@ watch(vtActiveNodeId, (newId, oldId) => {
   }
   .vo-powered:active { transform: translateX(-50%) scale(0.97); }
 }
+/* The guided-visit card leaves softly (folded by a drag, or a choice). */
+.jp-fold-leave-active { transition: opacity 180ms ease, transform 180ms ease; }
+.jp-fold-leave-to { opacity: 0; transform: translateY(6px); }
+@media (prefers-reduced-motion: reduce) { .jp-fold-leave-active { transition: none; } }
+
 /* While the opening screen shows, the tour's controls wait: the walk arrows,
    hotspots, dock, side buttons, map and floor switch would otherwise pop up
    one by one over it as each finishes loading. They keep their places (so
