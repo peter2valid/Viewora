@@ -80,6 +80,9 @@ export default defineNuxtConfig({
       quoteAbContact: process.env.NUXT_PUBLIC_QUOTE_AB_CONTACT === '1',
       // Self-hosted tour downloads (pages/app/self-hosting.vue): off unless NUXT_PUBLIC_SELF_HOST=1
       selfHost: process.env.NUXT_PUBLIC_SELF_HOST === '1',
+      // 3D floor map (editor tab + viewer button): off unless NUXT_PUBLIC_MAP3D=1.
+      // The backend also needs FEATURE_MAP3D=1 to put the map in public tours.
+      map3d: process.env.NUXT_PUBLIC_MAP3D === '1',
     },
   },
 

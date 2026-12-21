@@ -57,6 +57,32 @@
       @click.stop
     />
 
+    <!-- 3D floor map: only after the first 360 is up, so it never competes with it. -->
+    <button
+      v-if="map3dModel && hasTourData && vtReady && !chromeHidden && !show3dMap && !showAerial && !showVenue && !stereoActive"
+      type="button"
+      class="plot-map-btn map3d-btn"
+      :style="{ top: map3dTop }"
+      @click.stop="open3dMap"
+    >
+      <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3l8 4.5v9L12 21l-8-4.5v-9z"/><path d="M12 12l8-4.5M12 12v9M12 12L4 7.5"/></svg>
+      3D map
+    </button>
+    <Map3DViewer
+      v-if="show3dMap && map3dModel"
+      :model="map3dModel"
+      :scenes="map3dScenes"
+      :active-scene-id="vtActiveNodeId || null"
+      :title="(props.tour as any)?.space?.title || 'this place'"
+      :has-floor-plan="showMinimap"
+      :back-label="routeGuide ? 'Back to your 360° walk' : '360° tour'"
+      @close="show3dMap = false"
+      @open-scene="openSceneFrom3d"
+      @use-floor-plan="show3dMap = false"
+      @track="(ev: string, p?: Record<string, unknown>) => $posthog?.capture(ev, p)"
+      @click.stop
+    />
+
     <!-- 360° / Photos switch: listings with regular photos as well as 360
          scenes. Stays on top of the gallery, so going back is one tap. -->
     <div
@@ -842,6 +868,9 @@ import AreaRail from '~/components/viewer/AreaRail.vue'
 import { defineAsyncComponent } from 'vue'
 // Loaded only on phones that need it (no WebGL2): no cost for everyone else.
 const SimpleRoomView = defineAsyncComponent(() => import('~/components/viewer/SimpleRoomView.vue'))
+// 3D map: its own chunk, and three.js only loads when the map opens.
+const Map3DViewer = defineAsyncComponent(() => import('~/components/viewer/Map3DViewer.vue'))
+import type { PublicMapModel } from '~/shared/utils/map3d/doc'
 import type { SimpleScene } from '~/components/viewer/SimpleRoomView.vue'
 import { canRun3d, simpleViewReason, type SimpleViewReason } from '~/shared/utils/simpleView'
 import PhotoGallery, { type GalleryPhoto } from '~/components/viewer/PhotoGallery.vue'
@@ -1865,8 +1894,8 @@ let pendingMapScene: string | null = null
  * map away — the buyer goes straight from the pin to standing there, without
  * glimpsing the previous room. Back to the map with the "Map" button.
  */
-async function openSceneFromMap(sceneId: string) {
-  $posthog?.capture('aerial_pin_opened', { scene: sceneId })
+async function openSceneFromMap(sceneId: string, via: 'aerial-map' | 'map3d' = 'aerial-map') {
+  if (via === 'aerial-map') $posthog?.capture('aerial_pin_opened', { scene: sceneId })
   if (!vtHandle.value || !vtReady.value) {
     // Still loading: the opening screen covers it; go there once ready.
     pendingMapScene = sceneId
@@ -1876,7 +1905,7 @@ async function openSceneFromMap(sceneId: string) {
   if (vtActiveNodeId.value === sceneId) { showAerial.value = false; return }
   if (vtTransitioning.value) return
   vtTransitioning.value = true
-  navVia = 'aerial-map'
+  navVia = via
   const lift = setTimeout(() => { showAerial.value = false }, 2500) // never stall on a slow link
   try {
     const ok = await vtGoToNode(vtHandle.value, sceneId)
@@ -1966,6 +1995,30 @@ function openVenue() {
 function openSceneFromVenue(sceneId: string) {
   showAerial.value = false
   void openSceneFromMap(sceneId).finally(() => { showVenue.value = false })
+}
+
+// ── 3D floor map (map_models; NUXT_PUBLIC_MAP3D) ──
+const map3dOn = !!useRuntimeConfig().public.map3d
+const map3dModel = computed<PublicMapModel | null>(() => {
+  const m = (props.tour as any)?.map_model
+  return map3dOn && m?.model_url && m?.doc ? m : null
+})
+const show3dMap = ref(false)
+const map3dScenes = computed(() => {
+  const explore = new Set(exploreScenes.value.map((s: any) => s.id))
+  return aerialScenes.value.filter(s => explore.has(s.id))
+})
+// Below the aerial "Map" button when both are there.
+const map3dTop = computed(() => {
+  const aerialTop = plotLegend.value.length ? 102 : 58
+  return aerialMaps.value.length ? `${aerialTop + 46}px` : `${aerialTop}px`
+})
+function open3dMap() {
+  show3dMap.value = true
+}
+/** Tap a place on the 3D map: stand there, map lifted away. */
+function openSceneFrom3d(sceneId: string) {
+  void openSceneFromMap(sceneId, 'map3d').finally(() => { show3dMap.value = false })
 }
 
 // A route visitors asked for that the tour can't walk (or only part of): kept

@@ -1,7 +1,7 @@
 // Run with: tsx --test tests/sphereDetail.test.ts
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { SphereGeometry, type BufferGeometry } from 'three'
+import { SphereGeometry, type BufferAttribute, type BufferGeometry } from 'three'
 import { buildDenseSphere, disposeDenseSphere, mirrorPieceUvs } from '../shared/utils/viewerAdapters/sphereDetail.ts'
 
 const R = 10
@@ -89,7 +89,7 @@ test('mirrored UVs follow the tile rectangle PSV assigned (fan and middle pieces
     { row: 0, col: 0, left: 0, right: 0.25, top: 1, bottom: 0.75 },       // zenith fan
     { row: 6, col: 20, left: 0, right: 0.25, top: 0.5, bottom: 0.25 },   // middle
   ]
-  const uv = dense.geometry.getAttribute('uv')
+  const uv = dense.geometry.getAttribute('uv') as BufferAttribute
   const pos = dense.geometry.getAttribute('position')
   for (const c of cases) {
     psvSetPieceUvs(coarse, c.row, c.col, c.left, c.right, c.top, c.bottom)

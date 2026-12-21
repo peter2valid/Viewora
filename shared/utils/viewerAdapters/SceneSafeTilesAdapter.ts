@@ -1,6 +1,6 @@
 import { EquirectangularTilesAdapter } from '@photo-sphere-viewer/equirectangular-tiles-adapter'
 import { utils } from '@photo-sphere-viewer/core'
-import { MeshBasicMaterial } from 'three'
+import { MeshBasicMaterial, type Mesh } from 'three'
 import { buildDenseSphere, disposeDenseSphere, mirrorPieceUvs, sphereDetail, type DenseSphere } from './sphereDetail'
 import { TILE_ANISOTROPY } from './tileLevel'
 
@@ -241,7 +241,7 @@ export class SceneSafeTilesAdapter extends EquirectangularTilesAdapter {
     if (this.vwDetail > 1) {
       // Draw with the dense sphere; PSV keeps working on its coarse geometry
       // (tile visibility, bookkeeping), restored as state.geom in __switchMesh.
-      const tilesMesh = group.children[1]
+      const tilesMesh = group.children[1] as Mesh
       const coarse = tilesMesh.geometry
       const p = coarse.getAttribute('position')
       const radius = Math.hypot(p.getX(0), p.getY(0), p.getZ(0)) // PSV's SPHERE_RADIUS

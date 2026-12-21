@@ -74,6 +74,14 @@
         @click="setMode('floorplan')"
       >Floor Plan</button>
       <button
+        v-if="map3dEnabled"
+        role="tab"
+        :aria-selected="mode === 'map3d'"
+        class="mode-switch__btn"
+        :class="{ 'mode-switch__btn--active': mode === 'map3d' }"
+        @click="setMode('map3d')"
+      >3D Map</button>
+      <button
         role="tab"
         :aria-selected="mode === 'organize'"
         class="mode-switch__btn"
@@ -116,6 +124,7 @@
     </KeepAlive>
     <KeepAlive>
       <FloorPlanPanel v-if="mode === 'floorplan'" :space-id="spaceId" />
+      <Map3DPanel v-if="mode === 'map3d' && map3dEnabled" :space-id="spaceId" />
     </KeepAlive>
     <KeepAlive>
       <OrganizePanel v-if="mode === 'organize'" :space-id="spaceId" @categories-changed="onCategoriesChanged" @scenes-moved="onScenesMoved" />
@@ -129,8 +138,8 @@
 </template>
 
 <script setup lang="ts">
-import { computed, ref, watch } from 'vue'
-import { definePageMeta, useSeoMeta, useRoute, useRouter } from '#imports'
+import { computed, defineAsyncComponent, ref, watch } from 'vue'
+import { definePageMeta, useSeoMeta, useRoute, useRouter, useRuntimeConfig } from '#imports'
 import { useApiFetch } from '~/composables/useApiFetch'
 import EditorShell from '~/features/editor/EditorShell.vue'
 import PhotosPanel from '~/features/editor/PhotosPanel.vue'
@@ -144,6 +153,8 @@ import { journeyVocab, journeysAvailable } from '~/shared/utils/journeyVocab'
 import { useCarSetup } from '~/features/vehicle/useCarSetup'
 import TopBar from '~/features/editor/components/TopBar.vue'
 import { toast } from 'vue-sonner'
+// The 3D map editor (three.js) loads only when its tab opens.
+const Map3DPanel = defineAsyncComponent(() => import('~/features/editor/Map3DPanel.vue'))
 
 // key: a fresh page per tour. Going from one tour to another (e.g. "Open" after
 // copying scenes into it) reuses this page otherwise, and everything below reads the
@@ -155,10 +166,11 @@ const route = useRoute()
 const router = useRouter()
 const spaceId = route.params.id as string
 
-type Mode = 'tour' | 'car' | 'photos' | 'aerial' | 'floorplan' | 'organize' | 'details' | 'journeys'
+type Mode = 'tour' | 'car' | 'photos' | 'aerial' | 'floorplan' | 'map3d' | 'organize' | 'details' | 'journeys'
 function tabToMode(t: unknown): Mode {
-  return t === 'car' || t === 'photos' || t === 'aerial' || t === 'floorplan' || t === 'organize' || t === 'details' || t === 'journeys' ? t : 'tour'
+  return t === 'car' || t === 'photos' || t === 'aerial' || t === 'floorplan' || t === 'map3d' || t === 'organize' || t === 'details' || t === 'journeys' ? t : 'tour'
 }
+const map3dEnabled = !!useRuntimeConfig().public.map3d
 const mode = ref<Mode>(tabToMode(route.query.tab))
 
 // Car listings get a Car Exterior tab first, 360° becomes the optional interior, and the
@@ -190,7 +202,7 @@ apiFetch<any>(`/spaces/${spaceId}`)
       // Aerial Map, Floor Plan and Organize are hidden for a single car, so a link to one lands on the car tab;
       // so does an old ?tab=360 link (the interior is step 2, the car starts on step 1).
       const t = route.query.tab
-      if (!t || t === '360' || t === 'aerial' || t === 'floorplan' || t === 'organize') setMode('car')
+      if (!t || t === '360' || t === 'aerial' || t === 'floorplan' || t === 'map3d' || t === 'organize') setMode('car')
     }
   })
   .catch(() => { typeKnown.value = true })
