@@ -1,11 +1,11 @@
 <template>
   <!-- Viewora's mark as the tour loader. The globe spins like the Earth, in
-       true 3D (shared/utils/spinGlobe.ts): glowing lines, the far side dimmed,
-       pulsing poles, light trails, an orbit ring and drifting dots. Until the
+       true 3D (shared/utils/spinGlobe.ts), in the logo's plain white: the far side
+       dimmed, a few brighter streaks, an orbit ring and drifting dots. Until the
        page's script runs, the static logo (SVG below) stands in; the spinning
        globe starts from the exact same pose and fades over it. The wordmark is
        revealed left to right. -->
-  <span ref="root" class="vbl" role="status" :style="{ '--vbl-glow': GLOW_COLOR }">
+  <span ref="root" class="vbl" role="status">
     <span class="vbl__globe" :class="{ 'vbl__globe--live': live }" aria-hidden="true">
     <svg class="vbl__static" viewBox="0 0 100 100" focusable="false">
       <defs>
@@ -49,7 +49,7 @@
 
 <script setup lang="ts">
 import { onBeforeUnmount, onMounted, ref } from 'vue'
-import { createSpinGlobe, GLOW_COLOR, REDUCED_MOTION_SPEED } from '~/shared/utils/spinGlobe'
+import { createSpinGlobe, REDUCED_MOTION_SPEED } from '~/shared/utils/spinGlobe'
 
 withDefaults(defineProps<{ label?: string }>(), { label: 'Loading virtual tour' })
 
@@ -122,9 +122,8 @@ onBeforeUnmount(() => {
   gap: calc(var(--vbl-size) * 0.3);
   color: #fff; line-height: 0;
 }
-/* Same lift as the Powered by badge, so white reads on bright rooms. Not on
-   the spinning canvas: a filter there would be redone every frame. */
-.vbl__static, .vbl__word { filter: drop-shadow(0 1px 2px rgba(0, 0, 0, 0.5)); }
+/* Same lift as the Powered by badge, so white reads on bright rooms. */
+.vbl__static, .vbl__canvas, .vbl__word { filter: drop-shadow(0 1px 2px rgba(0, 0, 0, 0.5)); }
 .vbl__globe { position: relative; display: block; width: var(--vbl-size); height: var(--vbl-size); flex-shrink: 0; }
 
 /* Before the script runs: the static logo (the same curves, flat white). */
@@ -142,7 +141,7 @@ onBeforeUnmount(() => {
 .vbl__globe--live .vbl__canvas { opacity: 1; }
 .vbl__globe--live .vbl__static { opacity: 0; }
 
-/* The wordmark is revealed left to right behind a thin glowing line. */
+/* The wordmark is revealed left to right behind a thin green line. */
 .vbl__word { position: relative; display: block; height: calc(var(--vbl-size) * 0.52); overflow: hidden; }
 .vbl__word svg {
   display: block; height: 100%; width: auto; fill: currentColor;
@@ -159,7 +158,7 @@ onBeforeUnmount(() => {
 }
 .vbl__wipe::after {
   content: ''; position: absolute; top: -10%; bottom: -10%; left: 0; width: 1.5px;
-  background: var(--vbl-glow, var(--vbl-green));
+  background: var(--vbl-green);
 }
 @keyframes vbl-wipe {
   0% { transform: translateX(0); opacity: 0; }

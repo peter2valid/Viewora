@@ -1,11 +1,8 @@
 // ── Config ───────────────────────────────────────────────────────────────────
 /** One full turn, in seconds. Constant speed, west to east. */
 export const SPIN_SECONDS = 24
-/** Glow and core colours of the lines (electric cyan, near-white core). */
-export const GLOW_COLOR = '#2fd8ff'
-export const CORE_COLOR = '#b5f3ff'
-/** Bloom: strength of the soft halo drawn under each line (0 = none). */
-export const GLOW_STRENGTH = 0.13
+/** Line colour: the logo's own white. */
+export const LINE_COLOR = '#ffffff'
 /** The pole axis, lower-left node → upper-right node: degrees above horizontal, as drawn in the logo. */
 export const TILT_DEG = 30
 /** How far the north (upper-right) pole leans toward the viewer, as drawn (fitted: 35.6°). */
@@ -26,7 +23,7 @@ export const REDUCED_MOTION_SPEED = 0
  *
  * The sphere turns about that fixed axis, counterclockwise seen from above the
  * north (upper-right) pole, so the near face sweeps toward the lower right.
- * Canvas 2D, additive: no second WebGL context next to the tour's viewer, and
+ * Plain white, like the logo. Canvas 2D: no second WebGL context next to the tour's viewer, and
  * ~20 stroke calls a frame.
  */
 
@@ -158,7 +155,7 @@ export function createSpinGlobe(canvas: HTMLCanvasElement, opts: { motion: numbe
   const X = (p: V3) => cx + p[0] * R
   const Y = (p: V3) => cy - p[1] * R
 
-  /** Strokes polylines with the far side faded: a wide soft pass (bloom), then the thin core. */
+  /** Strokes polylines with the far side faded. */
   const strokeFaded = (lines: V3[][], width: number, gain: number) => {
     const paths: Path2D[] = Array.from({ length: BANDS }, () => new Path2D())
     for (const line of lines) {
@@ -172,25 +169,11 @@ export function createSpinGlobe(canvas: HTMLCanvasElement, opts: { motion: numbe
     }
     for (let b = 0; b < BANDS; b++) {
       const a = depthAlpha(((b + 0.5) / BANDS) * 2 - 1) * gain
-      ctx.strokeStyle = GLOW_COLOR
-      ctx.globalAlpha = a * GLOW_STRENGTH
-      ctx.lineWidth = width * 3.5
-      ctx.stroke(paths[b])
-      ctx.strokeStyle = CORE_COLOR
+      ctx.strokeStyle = LINE_COLOR
       ctx.globalAlpha = a
       ctx.lineWidth = width
       ctx.stroke(paths[b])
     }
-  }
-
-  const glowDot = (x: number, y: number, r: number, a: number) => {
-    const g = ctx.createRadialGradient(x, y, 0, x, y, r)
-    g.addColorStop(0, CORE_COLOR)
-    g.addColorStop(0.25, GLOW_COLOR)
-    g.addColorStop(1, 'rgba(47, 216, 255, 0)')
-    ctx.globalAlpha = a
-    ctx.fillStyle = g
-    ctx.beginPath(); ctx.arc(x, y, r, 0, TAU); ctx.fill()
   }
 
   const draw = (seconds: number) => {
@@ -199,30 +182,25 @@ export function createSpinGlobe(canvas: HTMLCanvasElement, opts: { motion: numbe
     ctx.setTransform(1, 0, 0, 1, 0, 0)
     ctx.globalCompositeOperation = 'source-over'
     ctx.clearRect(0, 0, W, H)
-    ctx.globalCompositeOperation = 'lighter'
     ctx.lineCap = 'round'
     ctx.lineJoin = 'round'
-    // Thin and crisp: ~1.5% of the globe's width, never under one CSS pixel.
-    const lw = Math.max(px, R * 2 * 0.015)
+    // The logo's own stroke: 2.6 of its 100-unit box (outline radius 48).
+    const lw = Math.max(px, R * (2.6 / 48))
 
     // Orbital plane, very faint.
-    strokeFaded([orbit], lw * 0.6, 0.16)
+    strokeFaded([orbit], lw * 0.5, 0.18)
 
     // The globe.
     const rings = globeRings(spin, N)
-    strokeFaded(rings, lw, 0.9)
+    strokeFaded(rings, lw, 1)
 
     // The outline is the sphere's silhouette: it never moves.
-    ctx.strokeStyle = GLOW_COLOR
-    ctx.globalAlpha = GLOW_STRENGTH
-    ctx.lineWidth = lw * 3.5
-    ctx.beginPath(); ctx.arc(cx, cy, R, 0, TAU); ctx.stroke()
-    ctx.strokeStyle = CORE_COLOR
-    ctx.globalAlpha = 0.95
+    ctx.strokeStyle = LINE_COLOR
+    ctx.globalAlpha = 1
     ctx.lineWidth = lw
-    ctx.stroke()
+    ctx.beginPath(); ctx.arc(cx, cy, R, 0, TAU); ctx.stroke()
 
-    // Light trails travelling along a few rings (in the turning globe's frame).
+    // A brighter streak travelling along a few rings (in the turning globe's frame).
     for (const tr of trails) {
       const ring = rings[tr.ring]
       const n = ring.length - 1
@@ -234,28 +212,18 @@ export function createSpinGlobe(canvas: HTMLCanvasElement, opts: { motion: numbe
         const i1 = (i0 + dir + n) % n
         const p = ring[i0], q = ring[i1]
         const fade = 1 - k / len
-        const a = depthAlpha((p[2] + q[2]) / 2) * fade * fade
-        ctx.strokeStyle = GLOW_COLOR
-        ctx.globalAlpha = a * 0.5
-        ctx.lineWidth = lw * 3
-        ctx.beginPath(); ctx.moveTo(X(p), Y(p)); ctx.lineTo(X(q), Y(q)); ctx.stroke()
-        ctx.strokeStyle = CORE_COLOR
+        // Only where the ring is dimmed (far side); the near side is already full white.
+        const a = (1 - depthAlpha((p[2] + q[2]) / 2)) * fade * fade
+        if (a < 0.02) continue
+        ctx.strokeStyle = LINE_COLOR
         ctx.globalAlpha = a
-        ctx.lineWidth = lw * 1.2
-        ctx.stroke()
+        ctx.lineWidth = lw
+        ctx.beginPath(); ctx.moveTo(X(p), Y(p)); ctx.lineTo(X(q), Y(q)); ctx.stroke()
       }
     }
 
-    // The poles: soft, pulsing glow (the far pole dimmer).
-    const pulse = 0.5 + 0.5 * Math.sin((t / 2.6) * TAU)
-    for (const s of [1, -1]) {
-      const p: V3 = [N[0] * s, N[1] * s, N[2] * s]
-      const a = depthAlpha(p[2])
-      glowDot(X(p), Y(p), R * (0.2 + 0.06 * pulse), a * (0.45 + 0.3 * pulse))
-    }
-
     // Data-dots drifting near the sphere.
-    ctx.fillStyle = CORE_COLOR
+    ctx.fillStyle = LINE_COLOR
     for (const d of particles) {
       const ang = d.phase + t * d.speed
       const p: V3 = add(d.a.map(v => v * Math.cos(ang) * d.r) as V3, d.b, Math.sin(ang) * d.r)
