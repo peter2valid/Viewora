@@ -887,6 +887,8 @@ import {
   vtGoToNode,
   vtPrefetchScene,
   vtWalkToNode,
+  vtEndPassHold,
+  prefetchViewTiles,
   vtToggleMarkerActive,
   focusHotspot,
   cameraMoveMs,
@@ -2003,6 +2005,18 @@ const journeys = computed(() => tourJourneys(props.tour, new Set(visitScenes.val
 const journeyOn = ref(true)
 const journeyState = ref(props.journeyPreview ? 'idle' : 'intro')
 const journeyRunning = computed(() => journeys.value.length > 0 && journeyOn.value && journeyState.value !== 'intro' && journeyState.value !== 'idle')
+// The tile level check asks this: on phones a playing visit gets sharp tiles
+// for its close-ups, the views it zooms into (psvAdapter
+// useDevicePixelsForTileLevels; spotlights count on their own). Not its wide
+// views: those would download ~60% more over a visit and slow the next room
+// and the next line on a phone's connection (phone test, 2026-12-21).
+const CLOSE_UP_ZOOM = 8
+watch(vtHandle, (h) => {
+  if (!h?.viewer) return
+  const v = h.viewer
+  v.__vwGuided = () => journeyRunning.value && journeyState.value === 'playing'
+    && (v.getZoomLevel?.() ?? 0) > restZoomHere() + CLOSE_UP_ZOOM
+}, { immediate: true })
 
 // Focus holds the camera: let go the moment a walk, a guided visit, a route or
 // autoplay takes it (those animate the camera, and a hold would fight them).
@@ -2015,17 +2029,24 @@ watch(() => vtTransitioning.value || journeyRunning.value || !!routeGuide.value 
 // Tours turn by themselves after 8 s without a touch. Mid-narration that
 // would swing the camera off what's being described, so it's off while a
 // journey is open and restored after.
-let savedAutorotate: { autostartDelay: any; autostartOnIdle: any } | null = null
+let savedAutorotate: { autostartDelay: any; autostartOnIdle: any; initialStart?: boolean } | null = null
 function holdAutorotate(hold: boolean) {
   const ar = vtHandle.value?.viewer?.getPlugin?.('autorotate')
   if (!ar) return
   try {
     if (hold) {
-      if (!savedAutorotate) savedAutorotate = { autostartDelay: ar.config.autostartDelay, autostartOnIdle: ar.config.autostartOnIdle }
+      if (!savedAutorotate) savedAutorotate = { autostartDelay: ar.config.autostartDelay, autostartOnIdle: ar.config.autostartOnIdle, initialStart: ar.state?.initialStart }
       ar.setOptions({ autostartDelay: null, autostartOnIdle: false })
+      // PSV's first-start flag stays on until it has turned once, and with the
+      // delay now null it compares "idle > null", true at once: the hold
+      // itself started the turn (a spotlight opened before the first turn
+      // was swung off its object and folded).
+      if (ar.state) ar.state.initialStart = false
       ar.stop()
     } else if (savedAutorotate) {
-      ar.setOptions(savedAutorotate)
+      const { initialStart, ...options } = savedAutorotate
+      ar.setOptions(options)
+      if (ar.state && initialStart !== undefined) ar.state.initialStart = initialStart
       savedAutorotate = null
     }
   } catch { /* noop */ }
@@ -2229,20 +2250,30 @@ const journeyApi: JourneyApi = {
     }
     // One room at a time along the tour's own links, each step the same walk
     // as clicking that room's arrow, so arrivals face the way you're going.
-    for (let guard = 0; guard < 40 && !stopped(); guard++) {
-      const h = vtHandle.value
-      const here = vtActiveNodeId.value
-      if (!h || here === target) return
-      const path = scenePath(buildSceneGraph(tourScenes.value as any[]), venueFloors.value, here, target)
-      const next = path[1]
-      if (!next) { await journeyApi.jumpTo(target, face ?? undefined); return }
-      if (vtFocusing.value) dismissInfoCard(h)
-      await waitFor(() => !vtTransitioning.value, 4000, stopped)
-      const arrow = (buildAllHotspots()[here] ?? []).find(x => x.type === 'scene_link' && x.targetSceneId === next)
-      // Last room: arrive facing the step's view; on the way, face onward.
-      await walkThroughFloorCursor(h, next, arrow?.yaw ?? null, 'journey', path[2] ?? null, next === target ? face : null)
-      await waitFor(() => vtActiveNodeId.value === next && !vtTransitioning.value, 10000, stopped)
-      await waitFor(() => false, 250, stopped) // a beat in each room, like a step
+    // Rooms on the way are passed through (a quicker turn and crossfade, no
+    // tiles, no pause): the route is still seen, without a silent wait of ~2 s
+    // per room. The room the step is in downloads from the start of the walk.
+    const raw = tourScenes.value.find((s: any) => s.id === target)
+    if (vtHandle.value && raw) vtPrefetchScene(vtHandle.value, mapRawScene(raw))
+    try {
+      for (let guard = 0; guard < 40 && !stopped(); guard++) {
+        const h = vtHandle.value
+        const here = vtActiveNodeId.value
+        if (!h || here === target) return
+        const path = scenePath(buildSceneGraph(tourScenes.value as any[]), venueFloors.value, here, target)
+        const next = path[1]
+        if (!next) { await journeyApi.jumpTo(target, face ?? undefined); return }
+        if (vtFocusing.value) dismissInfoCard(h)
+        await waitFor(() => !vtTransitioning.value, 4000, stopped)
+        const arrow = (buildAllHotspots()[here] ?? []).find(x => x.type === 'scene_link' && x.targetSceneId === next)
+        const passing = next !== target
+        // Last room: arrive facing the step's view; on the way, face onward.
+        await walkThroughFloorCursor(h, next, arrow?.yaw ?? null, 'journey', path[2] ?? null, passing ? null : face, false, null, passing)
+        await waitFor(() => vtActiveNodeId.value === next && !vtTransitioning.value, 10000, stopped)
+        if (!passing) await waitFor(() => false, 250, stopped) // a beat on arrival, like a step
+      }
+    } finally {
+      vtEndPassHold(vtHandle.value) // stopped part-way: the room on screen loads its tiles
     }
   },
   async jumpTo(sceneId, view) {
@@ -2349,7 +2380,8 @@ const journeyApi: JourneyApi = {
     spotlightCtl?.close()
   },
   preloadSpotlight(key) {
-    spotlightCtl?.preload(key)
+    // Its voice, and the sharp tiles around the object, while the line before it is said.
+    spotlightCtl?.preload(key, (obj) => { if (vtHandle.value) prefetchViewTiles(vtHandle.value, obj.polygon) })
   },
   container: () => vtContainerEl.value,
   setCover(fn) { journeyCover = fn ?? (() => 0) },
@@ -2996,7 +3028,10 @@ async function initVT() {
               doorway: h.corners?.length === 4 ? h.corners : undefined, scale: Number(h.scale || 1), hoverScale: Number(h.hoverScale || 1.3),
               portal: isPortal(h),
             })),
-          isBlocked: () => vtTransitioning.value || vtFocusing.value || stereoActive.value || chromeHidden.value || spotPlacing.value || !!spotlightCtl?.claimsPointer() || !!screensCtl?.claimsTap(),
+          // An open spotlight too: the cursor would sit on the object, over the
+          // bright cut-out (it stays under the pointer after the hint's click).
+          isBlocked: () => vtTransitioning.value || vtFocusing.value || stereoActive.value || chromeHidden.value || spotPlacing.value || !!spotlightCtl?.claimsPointer() || !!screensCtl?.claimsTap()
+            || !!(handle.viewer?.container as HTMLElement | undefined)?.classList?.contains('vw-spot-on'),
           onWalk: (targetSceneId, yaw, via, hotspotId) => walkThroughFloorCursor(handle, targetSceneId, yaw, via, null, null, false, hotspotId),
           onPrefetch: (link) => vtPrefetchScene(handle, mappedScenes.find(sc => sc.id === link.targetSceneId)),
           cursor: floorNav,
@@ -3013,8 +3048,11 @@ async function initVT() {
             getLinks: (sceneId) => (allHS[sceneId] ?? [])
               .filter(h => isFloorLink(h) && !isPortal(h))
               .map(h => ({ hotspotId: h.id, targetSceneId: h.targetSceneId!, name: mappedScenes.find(sc => sc.id === h.targetSceneId)?.title || 'Next scene', yaw: h.yaw, pitch: h.pitch })),
+            // An open spotlight too: looking down at an object on a counter or
+            // table, the ring lands on it, in the bright cut-out.
             isBlocked: () => vtTransitioning.value || vtFocusing.value || stereoActive.value || chromeHidden.value || spotPlacing.value
-              || journeyRunning.value || !!routeGuide.value || showVenue.value || showPhotos.value,
+              || journeyRunning.value || !!routeGuide.value || showVenue.value || showPhotos.value
+              || !!(handle.viewer?.container as HTMLElement | undefined)?.classList?.contains('vw-spot-on'),
             onWalk: (targetSceneId, yaw) => walkThroughFloorCursor(handle, targetSceneId, yaw, 'ground-arrow'),
           })
         } catch (err) {
@@ -3300,13 +3338,15 @@ function maybePlayIntro(handle: PsvViewerHandle, deepLink: boolean, autoRotate: 
   void playIntro(viewer, { yaw: at.yaw, pitch: at.pitch, zoom }, { delayMs: 450 }).then((played) => {
     $posthog?.capture(played ? 'intro_played' : 'intro_skipped')
     // The owner's auto-rotate picks up where the animation ends (PSV's own pairing).
-    if (played && autoRotate && vtHandle.value === handle && !isAutorotateEnabled(handle)) toggleAutorotate(handle)
+    // Not while it's held (holdAutorotate): a spotlight opened during the
+    // animation would otherwise be turned away from and fold shut.
+    if (played && autoRotate && !savedAutorotate && vtHandle.value === handle && !isAutorotateEnabled(handle)) toggleAutorotate(handle)
   })
 }
 
 // Same walk as clicking the floor arrow of that link. `hotspotId`: the link
 // clicked; a door portal walks to the door's centre and arrives on its view.
-async function walkThroughFloorCursor(handle: PsvViewerHandle, targetSceneId: string, yaw: number | null, via: string, afterId: string | null = null, face: { yaw: number; pitch: number } | null = null, reverse = false, hotspotId: string | null = null) {
+async function walkThroughFloorCursor(handle: PsvViewerHandle, targetSceneId: string, yaw: number | null, via: string, afterId: string | null = null, face: { yaw: number; pitch: number } | null = null, reverse = false, hotspotId: string | null = null, pass = false) {
   if (vtTransitioning.value || vtActiveNodeId.value === targetSceneId) return
   vtTransitioning.value = true
   const door = hotspotId && doorPortalsOn() ? findHotspot(hotspotId) : null
@@ -3316,7 +3356,8 @@ async function walkThroughFloorCursor(handle: PsvViewerHandle, targetSceneId: st
   walkedInto = targetSceneId
   try {
     const plan = walkTo(targetSceneId, yaw, afterId, face, reverse)
-    const success = await vtWalkToNode(handle, targetSceneId, isDoor ? doorWalk(plan, { corners: door!.corners!, view: door!.view }) : plan)
+    const walk = isDoor ? doorWalk(plan, { corners: door!.corners!, view: door!.view }) : plan
+    const success = await vtWalkToNode(handle, targetSceneId, pass ? { ...walk, pass: true } : walk)
     if (!success) { vtTransitioning.value = false; walkedInto = null; navVia = null }
   } catch {
     vtTransitioning.value = false

@@ -75,7 +75,8 @@ export interface SpotlightController {
   /** Resolves once it has closed, with how (undefined: it never opened). */
   play: (key: string, opts?: SpotlightPlayOptions) => Promise<SpotlightEndReason | undefined>
   /** Starts downloading an object's recording (a visit, a line before it opens). */
-  preload: (key: string) => void
+  /** Fetch its voice ahead; `onObject` gets the object (e.g. to warm the tiles it will show). */
+  preload: (key: string, onObject?: (obj: SpotlightObject) => void) => void
   destroy: () => void
 }
 
@@ -549,11 +550,13 @@ export function attachSpotlights(handle: PsvViewerHandle, host: SpotlightHost): 
     close() {
       close('scene')
     },
-    preload(key: string) {
+    preload(key: string, onObject?: (obj: SpotlightObject) => void) {
       const scene = sceneId
       void ready.then(() => {
         if (destroyed || sceneId !== scene) return
-        const src = objects.find(p => p.obj.id === key)?.obj.voiceSrc
+        const found = objects.find(p => p.obj.id === key)?.obj
+        if (found) try { onObject?.(found) } catch { /* the host's warming is best-effort */ }
+        const src = found?.voiceSrc
         if (!src || warmed.has(src) || typeof Audio === 'undefined') return
         const a = new Audio()
         a.preload = 'auto'

@@ -131,8 +131,12 @@ export class SceneSafeTilesAdapter extends EquirectangularTilesAdapter {
   private vwCapture: any[] | null = null
   private vwStageTimer: ReturnType<typeof setTimeout> | null = null
 
-  /** Hold tile loading while leaving a room; on release, catch up with the current view. */
-  vwHoldTiles(on: boolean) {
+  /**
+   * Hold tile loading while leaving a room; on release, catch up with the
+   * current view. `refresh: false`: release without loading the room on
+   * screen (about to be replaced: the next room's sphere refreshes itself).
+   */
+  vwHoldTiles(on: boolean, refresh = true) {
     if (this.vwHeld === on) return
     this.vwHeld = on
     // Queued tiles that haven't started wait too (downloads already running finish);
@@ -141,7 +145,7 @@ export class SceneSafeTilesAdapter extends EquirectangularTilesAdapter {
     if (on) { try { this.queue.disableAllTasks() } catch { /* no queue */ } }
     if (!on) {
       // @ts-ignore
-      try { this.__refresh() } catch { /* viewer gone */ }
+      if (refresh) try { this.__refresh() } catch { /* viewer gone */ }
       if (this.vwReady.length && !this.vwRaf) this.vwRaf = requestAnimationFrame(this.vwPump)
     }
   }

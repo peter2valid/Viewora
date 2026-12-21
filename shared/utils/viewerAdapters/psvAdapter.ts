@@ -21,7 +21,7 @@ import { SceneSafeTilesAdapter } from './SceneSafeTilesAdapter'
 import { installDragFeel } from './dragFeel'
 import { SingleImageAdapter, singleImageMode } from './singleImageAdapter'
 import { PanoAdapter, panoEligibility, prefetchPanoTiles, usablePano, type PanoTiles } from './panoAdapter'
-import { tileLevelSizeScale } from './tileLevel'
+import { tileLevelSizeScale, tilesInBox } from './tileLevel'
 import { buildCardStyleEl, isCardStyle } from './cardStyles'
 import { openMediaLightbox, youtubeId, youtubeThumb } from './mediaLightbox'
 import { clampWide, routeZoom, wheelAmount, pinchAmount, WIDE_STEP } from './wideZoom'
@@ -1239,9 +1239,11 @@ function installDynamicResolution(viewer: any, baseRatio: number): () => void {
  * Phones/tablets keep the CSS-pixel check (full-res only once zoomed in): PSV
  * never unloads tiles within a scene, and panning the whole sphere at full-res
  * would hold the entire panorama (~280 MB at 12K) in shared GPU memory.
+ * Except while a guided visit or a spotlight holds the camera
+ * (phoneGuidedScale): a few chosen views, so only their tiles load.
  */
 function useDevicePixelsForTileLevels(viewer: any): void {
-  if (isCoarsePointer()) return
+  const coarse = isCoarsePointer()
   const adapter = viewer.adapter
   // __refresh is a PSV implementation detail (computes visible tiles + level)
   const refresh = adapter?.__refresh
@@ -1250,12 +1252,64 @@ function useDevicePixelsForTileLevels(viewer: any): void {
     const size = viewer.state.size
     // Base ratio: the drag-time resolution drop (installDynamicResolution) must not change the tile level.
     const ratio = viewer.__baseRatio ?? viewer.renderer.renderer.getPixelRatio()
-    const scale = tileLevelSizeScale(ratio, false)
+    const guided = coarse && cameraGuided(viewer)
+    const scale = tileLevelSizeScale(ratio, coarse, guided)
     if (!size || scale <= 1) return refresh.call(this)
     viewer.state.size = { width: size.width * scale, height: size.height * scale }
     try { return refresh.call(this) } finally { viewer.state.size = size }
   }
 }
+
+/** A guided visit (the host sets viewer.__vwGuided) or a spotlight has the camera. */
+function cameraGuided(viewer: any): boolean {
+  try {
+    if (typeof viewer.__vwGuided === 'function' && viewer.__vwGuided()) return true
+    return !!(viewer.container as HTMLElement | undefined)?.classList?.contains('vw-spot-on')
+  } catch { return false }
+}
+
+/** Tile requests in flight for warming a spotlight's view. */
+const VIEW_PREFETCH_CONCURRENCY = 4
+/**
+ * Warm the browser cache with the full-resolution tiles around a spotlight's
+ * object (its outline's box plus a margin) while the line before it is said,
+ * so the close-up is sharp when the camera lands. Only where that level would
+ * be shown: phones only while guided (the spotlight then counts real pixels).
+ */
+export function prefetchViewTiles(
+  handle: PsvViewerHandle | null,
+  polygon: Array<[number, number]>,
+  marginRad = 0.12,
+): void {
+  const viewer = handle?.viewer
+  const pano = viewer?.config?.panorama
+  const full = Array.isArray(pano?.levels) ? pano.levels[pano.levels.length - 1] : null
+  if (!viewer || !full?.cols || !full?.rows || typeof pano.tileUrl !== 'function' || !polygon?.length) return
+  if (!prefetchAllowed()) return
+  // Yaw box around the object, unwrapped about its first point.
+  const y0 = polygon[0]![0]
+  const rel = polygon.map(([y]) => Math.atan2(Math.sin(y - y0), Math.cos(y - y0)))
+  const pitches = polygon.map(([, p]) => p)
+  const box = {
+    yawMin: y0 + Math.min(...rel) - marginRad, yawMax: y0 + Math.max(...rel) + marginRad,
+    pitchMin: Math.max(-Math.PI / 2, Math.min(...pitches) - marginRad), pitchMax: Math.min(Math.PI / 2, Math.max(...pitches) + marginRad),
+  }
+  const level = pano.levels.length - 1
+  const urls = tilesInBox(box, full.cols, full.rows, 24).map(([c, r]) => pano.tileUrl(c, r, level)).filter((u: unknown) => typeof u === 'string' && u)
+  _viewWarm?.abort()
+  const ctl = new AbortController()
+  _viewWarm = ctl
+  let next = 0
+  const worker = async () => {
+    while (next < urls.length && !ctl.signal.aborted) {
+      const url = urls[next++]!
+      try { const r = await fetch(url, { credentials: 'omit', signal: ctl.signal }); await r.blob() } catch { return }
+    }
+  }
+  for (let i = 0; i < VIEW_PREFETCH_CONCURRENCY; i++) void worker()
+}
+/** The spotlight warm-up running now; a walk out of the room stops it. */
+let _viewWarm: AbortController | null = null
 
 /** The "0.5×" camera pull-back past the widest zoom (wideZoom.ts). */
 const WIDE_ZOOM_ON = false
@@ -2713,6 +2767,13 @@ export async function vtWalkToNode(
     step?: boolean
     /** Zoom to arrive at (a door portal's chosen view); default: keep the current zoom. */
     arriveZoom?: number
+    /**
+     * Only passing through on the way somewhere (a guided visit's route): a
+     * quicker turn and crossfade, and the room stays on its preview (no tiles
+     * for a view seen for a second). The hold lasts until a walk that isn't a
+     * pass arrives, or vtEndPassHold.
+     */
+    pass?: boolean
   } = {},
 ): Promise<boolean> {
   if (!handle?.viewer) return false
@@ -2733,8 +2794,15 @@ export async function vtWalkToNode(
   else {
     const sc = _panoSceneByNode.get(nodeId)
     const p = sc ? usablePano(sc) : null
-    if (p) { void preloadPreview(p.preview.url); prefetchPanoTiles(panoTilesOf(sc!)) }
+    if (p) { void preloadPreview(p.preview.url); if (!opts.pass) prefetchPanoTiles(panoTilesOf(sc!)) }
   }
+  // Leaving: the room's tiles that haven't started downloading are dropped
+  // (and the spotlight warm-up stopped), so the next room's picture doesn't
+  // queue behind them. A slow phone line otherwise kept a close-up's sharp
+  // tiles coming for ~10 s after it closed, and the next room waited
+  // (phone test 2026-12-21). Rooms only passed through stay held.
+  _viewWarm?.abort(); _viewWarm = null
+  holdPassTiles(viewer, true)
 
   // The walk owns the camera: stop the opening turn, auto-rotate or any other
   // camera animation, or it would carry on turning the view mid-step.
@@ -2754,7 +2822,7 @@ export async function vtWalkToNode(
       if (panoActive()) {
         // One continuous movement (walkMotion.ts startContinuousWalk): the step
         // starts from rest while the turn is finishing, instead of after a stop.
-        const turnMs = Math.round(250 + 400 * (turn / Math.PI))
+        const turnMs = turnSpeedMs(turn, !!opts.pass)
         let stepTimer: ReturnType<typeof setTimeout> | undefined
         if (turn > 0.02 || Math.abs(pos.pitch) > 0.02) {
           stepTimer = setTimeout(() => { step = startWalkMotion(viewer, heading, depth, { continuous: true }) }, Math.round(turnMs * 0.55))
@@ -2768,7 +2836,7 @@ export async function vtWalkToNode(
       } else {
         if (turn > 0.02 || Math.abs(pos.pitch) > 0.02) {
           await Promise.race([
-            Promise.resolve(viewer.animate({ yaw: heading, pitch: 0, speed: Math.round(250 + 400 * (turn / Math.PI)) })).catch(() => {}),
+            Promise.resolve(viewer.animate({ yaw: heading, pitch: 0, speed: turnSpeedMs(turn, !!opts.pass) })).catch(() => {}),
             new Promise(r => setTimeout(r, 900)),
           ])
         }
@@ -2782,20 +2850,46 @@ export async function vtWalkToNode(
     const arrive = opts.arrive
       ? { yaw: opts.arrive.yaw, pitch: stepping ? 0 : opts.arrive.pitch }
       : null
+    // The room the walk stops in loads its tiles during the crossfade, as any
+    // walk does (its new sphere refreshes itself; the room left needs none).
+    if (!opts.pass) holdPassTiles(viewer, false, false)
     const ok = await vt.setCurrentNode(nodeId, {
       showLoader: false,
       effect: 'fade',
-      speed: reduce ? 300 : 700,
+      speed: reduce ? 300 : opts.pass ? PASS_FADE_MS : 700,
       rotation: false,
       ...(arrive && !motion ? { rotateTo: arrive } : {}),
       zoomTo: typeof opts.arriveZoom === 'number' && Number.isFinite(opts.arriveZoom) ? opts.arriveZoom : zoom,
     })
     step?.stop()
+    // Didn't get there: the room still on screen loads its tiles again.
+    if (!ok && !opts.pass) { try { viewer.adapter?.__refresh?.() } catch { /* viewer gone */ } }
     return !!ok
   } catch {
     step?.stop()
+    if (!opts.pass) holdPassTiles(viewer, false)
     return false
   }
+}
+
+/** Crossfade into a room only passed through (vs 700 ms into one you stop in). */
+const PASS_FADE_MS = 400
+
+/** How long the turn toward the next arrow takes; quicker when only passing through. */
+function turnSpeedMs(turn: number, pass: boolean): number {
+  return Math.round(pass ? 200 + 250 * (turn / Math.PI) : 250 + 400 * (turn / Math.PI))
+}
+
+/** Hold tiles while walking (see vtWalkToNode); `refresh: false` releases without loading the room being left. */
+function holdPassTiles(viewer: any, on: boolean, refresh = true): void {
+  if (!!viewer.__vwPassHold === on) return
+  viewer.__vwPassHold = on
+  try { viewer.adapter?.vwHoldTiles?.(on, refresh) } catch { /* viewer gone */ }
+}
+
+/** A route that was passing through rooms stopped early (visit paused or ended): load tiles again. */
+export function vtEndPassHold(handle: PsvViewerHandle | null): void {
+  if (handle?.viewer) holdPassTiles(handle.viewer, false)
 }
 
 /** Get the currently displayed VirtualTour node id */
