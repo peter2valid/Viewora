@@ -6,7 +6,7 @@
        Artwork: the globe's 12 curves were fitted to public/globe-icon.png
        (within 0.25 px on its 1112 px globe); the wordmark is Inter 800 at
        -0.045em, outlined, as in the marketing nav. -->
-  <span class="vbl" role="status">
+  <span ref="root" class="vbl" role="status">
     <svg class="vbl__globe" viewBox="0 0 100 100" aria-hidden="true" focusable="false">
       <defs>
           <path id="vbl-l0" pathLength="1" d="M2.00 50.00a48.00 48.00 0 1 0 96.00 0a48.00 48.00 0 1 0 -96.00 0" />
@@ -65,7 +65,20 @@
 </template>
 
 <script setup lang="ts">
+import { onMounted, ref } from 'vue'
+
 withDefaults(defineProps<{ label?: string }>(), { label: 'Loading virtual tour' })
+
+// One loading moment can pass through two loaders (the page's, then the
+// viewer's opening screen). The second one picks up where the first left off:
+// the mark is already drawn, only the green points carry on. Set before the
+// browser paints it, so it never flashes the empty start.
+const root = ref<HTMLElement | null>(null)
+onMounted(() => {
+  const w = window as any
+  if (Date.now() - (w.__vblShownAt ?? 0) < 8000) root.value?.classList.add('vbl--instant')
+  w.__vblShownAt = Date.now()
+})
 </script>
 
 <style scoped>
@@ -149,6 +162,11 @@ withDefaults(defineProps<{ label?: string }>(), { label: 'Loading virtual tour' 
   position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0; overflow: hidden;
   clip: rect(0, 0, 0, 0); white-space: nowrap; border: 0;
 }
+
+/* Picking up from an earlier loader: drawn already, the points carry on. */
+.vbl--instant .vbl__line, .vbl--instant .vbl__word svg { animation: none; }
+.vbl--instant .vbl__head, .vbl--instant .vbl__wipe { display: none; }
+.vbl--instant .vbl__comet { animation-delay: calc(var(--c) * 0.9s); }
 
 /* Reduced motion: the finished logo, faded in; nothing moves. */
 @media (prefers-reduced-motion: reduce) {

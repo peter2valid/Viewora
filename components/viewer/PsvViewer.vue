@@ -180,10 +180,10 @@
           <p v-if="introChips.length" class="vt-intro__facts">{{ introChips.join('  ·  ') }}</p>
         </div>
 
-        <!-- Viewora tours: the Viewora mark draws itself in the middle (the
-             Powered by badge appears in its corner once the tour is open).
-             White-label tours: a plain ring, no Viewora branding. -->
-        <ViewerBrandLoader v-if="props.poweredBy && !props.hideOwnChrome" class="vt-intro__brand" />
+        <!-- Viewora tours (also inside the buyer app and embeds): the Viewora
+             mark draws itself in the middle. White-label tours: a plain ring,
+             no Viewora branding. -->
+        <ViewerBrandLoader v-if="!whiteLabel" class="vt-intro__brand" />
         <UiRingLoader v-else class="vt-intro__ring" label="Loading virtual tour" text="" />
       </div>
     </Transition>
@@ -5908,7 +5908,7 @@ watch(vtActiveNodeId, (newId, oldId) => {
   .public-viewer--revealed .floor-switch { animation: none; }
 }
 /* While the opening screen shows, the Viewora mark draws itself at the
-   bottom instead (ViewerBrandLoader); the badge fades in once the tour is
+   middle instead (ViewerBrandLoader); the badge fades in once the tour is
    open. It keeps its place, so nothing around it moves. */
 .public-viewer--intro .vo-powered { opacity: 0; pointer-events: none; }
 /* Short landscape phones: name only. */

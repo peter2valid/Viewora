@@ -1,8 +1,12 @@
 <template>
   <div class="embed-viewer" data-fullscreen-root>
     <Transition name="embed-loading">
-      <div v-if="!firstFrameReady && !fetchError" class="embed-center embed-loading">
-        <UiRingLoader class="embed-loader" label="Loading virtual tour" />
+      <!-- 360 tours bring their own opening screen (the room's photo and the
+           drawing Viewora mark), so this cover is only for the rest: cars,
+           photo-only tours, and the moment before the tour's data is here. -->
+      <div v-if="!firstFrameReady && !fetchError && !ownsOpeningScreen" class="embed-center embed-loading">
+        <ViewerBrandLoader v-if="space && !space.branding_enabled" class="embed-brand" />
+        <UiRingLoader v-else class="embed-loader" label="Loading virtual tour" text="" />
       </div>
     </Transition>
 
@@ -168,6 +172,8 @@ watch(tour, (value) => {
 const space = computed(() => tour.value?.space ?? null)
 // A car with anything to show (a spin, an interior 360 or a detail photo) embeds as the car tour.
 const isCarTour = computed(() => space.value?.space_type === 'automotive' && buildCarTourItems(tour.value).length > 0)
+// A 360 tour shows its own opening screen (PsvViewer), so the page's cover steps aside.
+const ownsOpeningScreen = computed(() => !isCarTour.value && !!tour.value?.scenes?.length)
 // Same test as the full tour page: only real visual branding replaces the watermark.
 // /spin/<slug> is the car alone, but still carries the dealer's brand (logo or business name).
 const spinOnly = route.path.startsWith('/spin/')
@@ -311,6 +317,7 @@ useHead(computed(() => {
   height: 64px;
   color: #fff;
 }
+.embed-loading .embed-brand { --vbl-size: 44px; }
 
 .embed-loading {
   pointer-events: none;

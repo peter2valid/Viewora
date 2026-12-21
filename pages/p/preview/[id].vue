@@ -17,10 +17,7 @@
       />
       <div class="tour-page-loading-scrim" aria-hidden="true" />
       <div class="tour-page-loading-center">
-        <div class="loading-logo-container">
-          <NuxtImg src="/globe-icon-160.png" width="76" height="76" class="loading-logo" alt="" />
-        </div>
-        <p class="loading-label">Loading Preview</p>
+        <ViewerBrandLoader class="tour-page-brand" label="Loading preview" />
       </div>
     </div>
 
@@ -312,52 +309,8 @@ useHead({
   gap: 16px;
 }
 
-.loading-logo-container {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  width: 90px;
-  height: 90px;
-  border-radius: 50%;
-  background: rgba(255, 255, 255, 0.03);
-  border: 1px solid rgba(255, 255, 255, 0.1);
-  box-shadow: 0 0 30px rgba(255, 255, 255, 0.05), inset 0 0 15px rgba(255, 255, 255, 0.05);
-  backdrop-filter: blur(10px);
-  -webkit-backdrop-filter: blur(10px);
-  margin-bottom: 8px;
-  animation: logo-glow 2s ease-in-out infinite alternate;
-}
-
-.loading-logo {
-  width: 76px;
-  height: 76px;
-  object-fit: contain;
-  animation: logo-spin 6s linear infinite;
-}
-
-@keyframes logo-spin {
-  from { transform: rotate(0deg); }
-  to { transform: rotate(360deg); }
-}
-
-@keyframes logo-glow {
-  from {
-    border-color: rgba(255, 255, 255, 0.08);
-    box-shadow: 0 0 20px rgba(255, 255, 255, 0.03), inset 0 0 10px rgba(255, 255, 255, 0.03);
-  }
-  to {
-    border-color: rgba(255, 255, 255, 0.2);
-    box-shadow: 0 0 40px rgba(255, 255, 255, 0.1), inset 0 0 20px rgba(255, 255, 255, 0.1);
-  }
-}
-
-.loading-label {
-  font-size: 10px;
-  font-weight: 700;
-  letter-spacing: 0.2em;
-  text-transform: uppercase;
-  color: rgba(255,255,255,0.4);
-}
+.tour-page-brand { --vbl-size: 52px; }
+@media (max-width: 640px) { .tour-page-brand { --vbl-size: 40px; } }
 
 /* ── Error / Empty states ─────────────────────────────────── */
 .tour-page-center {

@@ -48,7 +48,8 @@
     </div>
     <!-- Only when someone opens the interior before it has finished loading in the background. -->
     <div v-if="active?.kind === 'pano' && !panoReady" class="ct__loading" role="status">
-      <UiSpiralLoader class="ct__loading-spiral" label="Loading the interior" />
+      <ViewerBrandLoader v-if="!props.tour?.space?.branding_enabled" class="ct__loading-brand" label="Loading the interior" />
+      <UiRingLoader v-else class="ct__loading-spiral" label="Loading the interior" text="" />
     </div>
     <VehicleSpinViewer
       v-if="active?.kind === 'photo'"
@@ -427,7 +428,8 @@ defineExpose({ go, items })
   position: absolute; inset: 0; z-index: 4; display: grid; place-items: center;
   background: #090909; color: rgba(255, 255, 255, 0.95); pointer-events: none;
 }
-.ct__loading-spiral { width: 42px; height: 42px; }
+.ct__loading .ct__loading-spiral { width: 56px; height: 56px; }
+.ct__loading .ct__loading-brand { --vbl-size: 44px; }
 /* Wide screens: the spin fills the whole screen edge to edge (no fade, no bars) and the dock floats
    over the ground, like the 360° tour. Cues that sit at the bottom of the car go above the dock. */
 .ct.is-embed.has-dock:not(.is-narrow) { --vsv-overlay-bottom: 212px; }
