@@ -6,7 +6,7 @@
            photo-only tours, and the moment before the tour's data is here. -->
       <div v-if="!firstFrameReady && !fetchError && !ownsOpeningScreen" class="embed-center embed-loading">
         <ViewerBrandLoader v-if="space && !space.branding_enabled" class="embed-brand" />
-        <UiRingLoader v-else class="embed-loader" label="Loading virtual tour" text="" />
+        <UiRingLoader v-else class="embed-loader" label="Loading virtual tour" />
       </div>
     </Transition>
 

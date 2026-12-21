@@ -184,7 +184,7 @@
              mark draws itself in the middle. White-label tours: a plain ring,
              no Viewora branding. -->
         <ViewerBrandLoader v-if="!whiteLabel" class="vt-intro__brand" />
-        <UiRingLoader v-else class="vt-intro__ring" label="Loading virtual tour" text="" />
+        <UiRingLoader v-else class="vt-intro__ring" label="Loading virtual tour" />
       </div>
     </Transition>
 

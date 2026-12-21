@@ -49,7 +49,7 @@
     <!-- Only when someone opens the interior before it has finished loading in the background. -->
     <div v-if="active?.kind === 'pano' && !panoReady" class="ct__loading" role="status">
       <ViewerBrandLoader v-if="!props.tour?.space?.branding_enabled" class="ct__loading-brand" label="Loading the interior" />
-      <UiRingLoader v-else class="ct__loading-spiral" label="Loading the interior" text="" />
+      <UiRingLoader v-else class="ct__loading-spiral" label="Loading the interior" />
     </div>
     <VehicleSpinViewer
       v-if="active?.kind === 'photo'"
