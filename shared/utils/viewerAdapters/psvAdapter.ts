@@ -512,15 +512,17 @@ function installScreenSprites(viewer: any, markers: any): () => void {
 function installArrowDirectionTracker(container: HTMLElement, viewer: any): { disconnect: () => void } {
   let active = true
   let rafId = 0
+  // A live list: no search through the page on every frame.
+  const svgs = container.getElementsByClassName('vhs-nav__floor-arrow') as HTMLCollectionOf<SVGElement>
 
   function tick() {
     try {
-      const pos = viewer.getPosition?.()
+      const pos = svgs.length ? viewer.getPosition?.() : null
       if (pos) {
         const cameraYaw = pos.yaw as number
-        const svgs = container.querySelectorAll<SVGElement>('.vhs-nav__floor-arrow[data-hotspot-yaw]')
         for (let i = 0; i < svgs.length; i++) {
           const svg = svgs[i]
+          if (!svg.dataset.hotspotYaw) continue
           const hotspotYaw = parseFloat((svg as HTMLElement).dataset.hotspotYaw ?? '0')
           let diff = hotspotYaw - cameraYaw
           // Normalise to [-π, π] so the arrow always takes the shortest turn

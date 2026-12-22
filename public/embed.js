@@ -97,7 +97,15 @@
     el.__vwPrepared = state;
     el.addEventListener('load', function () { setTimeout(function () { reveal(f); }, 2500); });
     // Old viewer builds do not send first-frame. Never strand them behind a facade.
-    setTimeout(function () { reveal(f); }, 10000);
+    // Counted from when the tour comes near the screen: until then a lazy frame
+    // hasn't started, and its photo must stay.
+    var strand = function () { setTimeout(function () { reveal(f); }, 10000); };
+    if ('IntersectionObserver' in window) {
+      var near = new IntersectionObserver(function (entries) {
+        for (var i = 0; i < entries.length; i++) if (entries[i].isIntersecting) { near.disconnect(); strand(); return; }
+      }, { rootMargin: '600px' });
+      near.observe(shell);
+    } else strand();
     return state;
   }
 
@@ -349,6 +357,8 @@
     var frames = viewoFrames();
     for (var i = 0; i < frames.length; i++) {
       (function (f) {
+        if (f.el.__vwHello === f.el.src) return; // greeted already
+        f.el.__vwHello = f.el.src;
         prepare(f);
         reply(f.el, f.origin, { type: 'hello', grows: true });
         if (!f.el.__vwHooked) { f.el.__vwHooked = true; f.el.addEventListener('load', function () { reply(f.el, f.origin, { type: 'hello', grows: true }); }); }
@@ -357,7 +367,19 @@
   }
   announce();
   if (document.readyState !== 'complete') window.addEventListener('load', announce);
-  if ('MutationObserver' in window) new MutationObserver(announce).observe(document.documentElement, { childList: true, subtree: true });
+  // Sites change their own page all the time (tickers, counters, menus). Only a
+  // new iframe concerns us, and looking for one must not cost a drag its frames.
+  function bringsFrame(changes) {
+    for (var i = 0; i < changes.length; i++) {
+      if (changes[i].type === 'attributes') { if (changes[i].target.tagName === 'IFRAME') return true; continue; }
+      for (var j = 0, added = changes[i].addedNodes; j < added.length; j++) {
+        var n = added[j];
+        if (n.nodeType === 1 && (n.tagName === 'IFRAME' || (n.firstElementChild && n.getElementsByTagName('iframe').length))) return true;
+      }
+    }
+    return false;
+  }
+  if ('MutationObserver' in window) new MutationObserver(function (changes) { if (bringsFrame(changes)) announce(); }).observe(document.documentElement, { childList: true, subtree: true, attributes: true, attributeFilter: ['src'] });
 
   document.addEventListener('keydown', function (e) { if (e.key === 'Escape') collapse(); });
   window.addEventListener('orientationchange', function () { if (expanded) setTimeout(function () { if (expanded && expanded.settled && !expanded.native) expanded.frame.el.style.height = vh(); }, 120); });

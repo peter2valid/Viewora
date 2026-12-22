@@ -1209,6 +1209,8 @@ onBeforeUnmount(() => {
   transform: translateX(-100%);
   animation: thumb-shimmer 1.5s infinite;
 }
+/* Folded away, its photos never load, so the shimmer would run unseen for the whole visit. */
+.glass-dock-container--collapsed .glass-dock__thumbLoading::after { animation: none; }
 
 .glass-dock__thumbFallback {
   position: absolute;

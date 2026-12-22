@@ -35,7 +35,7 @@ const MIN_HIT = 48
 const CSS = `
 .vo-ground-arrows-active .psv-virtual-tour-arrows,
 .vo-ground-arrows-active .psv-virtual-tour-arrow { display: none !important; }
-.vo-ga { position: absolute; inset: 0; z-index: 30; pointer-events: none; overflow: hidden; }
+.vo-ga { position: absolute; inset: 0; z-index: 30; pointer-events: none; overflow: hidden; contain: strict; }
 .vo-ga--hidden .vo-ga__svg { opacity: 0 !important; }
 .vo-ga--hidden .vo-ga__btn { pointer-events: none; visibility: hidden; }
 .vo-ga__svg { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; transition: opacity 160ms ease; }
@@ -44,7 +44,7 @@ const CSS = `
 .vo-ga__top { fill: #f3f4f6; stroke: #f3f4f6; stroke-width: 1; stroke-linejoin: round; transition: fill 120ms ease; }
 .vo-ga__top--on { fill: #fff; stroke: #fff; }
 .vo-ga__top--focus { stroke: #2563eb; stroke-width: 4; }
-.vo-ga__btn { position: absolute; padding: 0; border: 0; background: transparent; cursor: pointer; pointer-events: auto;
+.vo-ga__btn { position: absolute; left: 0; top: 0; padding: 0; transition: none !important; border: 0; background: transparent; cursor: pointer; pointer-events: auto;
   -webkit-tap-highlight-color: transparent; outline: none; }
 .vo-ga__btn--off { pointer-events: none; visibility: hidden; }
 .vo-ga__label { position: absolute; left: 0; top: 0; transform: translate(-50%, -100%);
@@ -118,6 +118,13 @@ export function attachGroundArrows(
   let highlighted: ArrowLink | null = null
   let frame = 0
   let destroyed = false
+  // Measured off the page only when something may have moved (the poll, a
+  // resize, a new room), never per camera frame: reading the page right after
+  // drawing the arrows makes the browser lay it all out again, several times a
+  // frame. That was most of the cost of dragging a tour on a phone.
+  let layout: { width: number; height: number; clearance: number } | null = null
+  /** What the arrows were last drawn for: the same again draws nothing. */
+  let drawnKey = ''
 
   function showLabel() {
     // Only for the arrow under the mouse or keyboard focus: the floor cursor
@@ -137,6 +144,8 @@ export function attachGroundArrows(
     // Rooms in nearly the same direction: fan their arrows apart.
     const drawn = spreadYaws(links.map(l => l.yaw))
     gap = smallestGap(drawn)
+    layout = null
+    drawnKey = ''
     arrows = links.map((link, i) => {
       const shadow = svgEl('polygon', 'vo-ga__shadow')
       const side = svgEl('path', 'vo-ga__side')
@@ -205,11 +214,20 @@ export function attachGroundArrows(
     const pos = viewer.getPosition?.() ?? { yaw: 0, pitch: 0 }
     const yaw = Number(pos.yaw) || 0
     const opacity = ringOpacity(Number(pos.pitch) || 0)
+    if (!layout) {
+      const w = container!.clientWidth
+      // Things under the ring (dock, badge), across its width.
+      layout = { width: w, height: container!.clientHeight, clearance: measuredClearance(Math.min(w / 2, 180)) }
+    }
+    const { width, height, clearance } = layout
+    // Faded out (looking up): no taps either, and hidden from keyboard and screen readers.
+    const blocked = opts.isBlocked() || arrows.length === 0 || opacity < 0.35
+    root.classList.toggle('vo-ga--hidden', blocked)
+    const key = [yaw.toFixed(4), (Number(pos.pitch) || 0).toFixed(4), width, height, clearance.toFixed(1),
+      arrows.findIndex(a => a.link === hovered), arrows.findIndex(a => a.link === highlighted), arrows.findIndex(a => a.link === focused)].join()
+    if (key === drawnKey) return
+    drawnKey = key
     svg.style.opacity = opacity < 1 ? opacity.toFixed(3) : ''
-    const height = container!.clientHeight
-    const width = container!.clientWidth
-    // Things under the ring (dock, badge), across its width.
-    const clearance = measuredClearance(Math.min(width / 2, 180))
     // Size and spacing for this device and this many arrows.
     const metrics = groundArrowMetrics(width, height, arrows.length, clearance, gap)
     const ring = arrowRing(metrics.icon, metrics.radius, ringViewAngle(Number(pos.pitch) || 0))
@@ -253,16 +271,12 @@ export function attachGroundArrows(
       const hTop = my - Math.max(MIN_HIT, y1 - y0) / 2
       const hBottom = my + Math.max(MIN_HIT, y1 - y0) / 2
       const st = a.btn.style
-      st.left = `${(mx - w / 2).toFixed(1)}px`
-      st.top = `${hTop.toFixed(1)}px`
+      st.transform = `translate(${(mx - w / 2).toFixed(1)}px, ${hTop.toFixed(1)}px)`
       st.width = `${w.toFixed(1)}px`
       st.height = `${Math.max(0, hBottom - hTop).toFixed(1)}px`
       a.anchor = { x: mx, y: y0 }
     }
     showLabel()
-    // Faded out (looking up): no taps either, and hidden from keyboard and screen readers.
-    const blocked = opts.isBlocked() || arrows.length === 0 || opacity < 0.35
-    root.classList.toggle('vo-ga--hidden', blocked)
   }
 
   function schedule() {
@@ -271,14 +285,16 @@ export function attachGroundArrows(
     })
   }
 
+  /** The page around the arrows may have changed: measure it again. */
+  const remeasure = () => { layout = null; schedule() }
   const onNodeChanged = (e: any) => {
     try { build(e?.node?.id ?? vt.getCurrentNode?.()?.id) } catch (err) { console.warn('[Viewora] Ground arrows failed', err) }
   }
   viewer.addEventListener('position-updated', schedule)
-  viewer.addEventListener('size-updated', schedule)
+  viewer.addEventListener('size-updated', remeasure)
   vt.addEventListener('node-changed', onNodeChanged)
   // Transitions, VR, hidden controls… aren't events here: check a few times a second.
-  const poll = window.setInterval(schedule, 250)
+  const poll = window.setInterval(remeasure, 250)
 
   if (!vt.state?.loadingNode) build(vt.getCurrentNode?.()?.id)
 
@@ -301,7 +317,7 @@ export function attachGroundArrows(
       if (frame) cancelAnimationFrame(frame)
       clearInterval(poll)
       viewer.removeEventListener('position-updated', schedule)
-      viewer.removeEventListener('size-updated', schedule)
+      viewer.removeEventListener('size-updated', remeasure)
       vt.removeEventListener('node-changed', onNodeChanged)
       container!.classList.remove('vo-ground-arrows-active')
       root.remove()
