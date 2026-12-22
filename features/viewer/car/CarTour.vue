@@ -198,7 +198,7 @@
 </template>
 
 <script setup lang="ts">
-import { canGrow, enterFullscreenSmoothly, exitFullscreenSmoothly, watchScreenPlace } from '~/shared/utils/smoothFullscreen'
+import { canGrow, enterFullscreenSmoothly, exitFullscreenSmoothly, listenToHost, onHostFullscreen, toggleHostFullscreen, watchScreenPlace } from '~/shared/utils/smoothFullscreen'
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useImage } from '#imports'
 import VehicleSpinViewer from '~/features/viewer/car/VehicleSpinViewer.vue'
@@ -402,14 +402,21 @@ const dockCollapsed = ref(props.dock === 'closed')
 // iPhone Safari has no element full screen: no button there rather than one that does nothing.
 const canFullscreen = ref(false)
 const isFullscreen = ref(false)
+let offHost: (() => void) | undefined
 function onFsChange() { isFullscreen.value = !!document.fullscreenElement }
 onMounted(() => {
   canFullscreen.value = !!document.fullscreenEnabled
   document.addEventListener('fullscreenchange', onFsChange)
-  if (props.embed) watchScreenPlace()
+  if (props.embed) {
+    listenToHost()
+    watchScreenPlace()
+    // iPhone has no full screen of its own, but the page around the embed can give it one.
+    offHost = onHostFullscreen((full) => { isFullscreen.value = full })
+  }
 })
-onBeforeUnmount(() => document.removeEventListener('fullscreenchange', onFsChange))
+onBeforeUnmount(() => { document.removeEventListener('fullscreenchange', onFsChange); offHost?.() })
 function toggleFullscreen() {
+  if (props.embed && toggleHostFullscreen()) return
   const root = rootEl.value?.closest<HTMLElement>('[data-fullscreen-root]')
   if (document.fullscreenElement) {
     if (canGrow(root) && document.fullscreenElement === root) void exitFullscreenSmoothly(root)

@@ -108,13 +108,45 @@ function followZoom(anim: Animation, from: number, to: number): void {
   requestAnimationFrame(step)
 }
 
-/** embed.js grows the iframe itself (iPhone): only the camera has to follow. ms 0: wait at the start. */
-export function followHostGrowth(from: number, to: number, ms: number): void {
-  if (ms === 0 && from > 0.3 && from <= 1 && !reduced()) { setCameraZoom(from); return }
-  if (reduced() || !Number.isFinite(from) || !Number.isFinite(to) || !(ms > 0)) { setCameraZoom(1); return }
-  const anim = document.documentElement.animate([{ outlineOffset: '0px' }, { outlineOffset: '0px' }], { duration: Math.min(ms, 2000), easing: EASE })
-  followZoom(anim, from, to)
-  if (to !== 1) wait(ms + 120).then(() => setCameraZoom(1))
+// ── The site around the embed does the growing (public/embed.js) ───────────
+// Only that page can let the tour spread over the site: when an iframe asks for
+// full screen itself, the browser blacks out everything around it in one frame.
+// Sites without embed.js get the version below, which starts on that black.
+let hostGrows = false
+let hostFull = false
+const hostWatchers = new Set<(full: boolean) => void>()
+let hostListening = false
+
+export function listenToHost(): void {
+  if (hostListening || typeof window === 'undefined' || window.parent === window) return
+  hostListening = true
+  window.addEventListener('message', (e: MessageEvent) => {
+    if (e.source !== window.parent || e.data?.source !== 'viewora-host') return
+    const d = e.data
+    if (d.type === 'hello' && d.grows === true) hostGrows = true
+    if (d.type === 'fullscreen-zoom' && d.zoom > 0.3 && d.zoom <= 1.001) setCameraZoom(Math.min(1, d.zoom))
+    if (d.type === 'fullscreen-state') {
+      const was = hostFull
+      hostFull = !!d.expanded
+      const root = document.querySelector<HTMLElement>('[data-fullscreen-root]')
+      if (root && d.moving === true) root.dataset.fs = 'hold'
+      else if (root && root.dataset.fs) {
+        setCameraZoom(1)
+        fitViewers()
+        root.dataset.fs = 'settle'
+        setTimeout(() => { if (root.dataset.fs === 'settle') delete root.dataset.fs }, 260)
+      }
+      if (was !== hostFull) for (const w of hostWatchers) w(hostFull)
+    }
+  })
+  try { window.parent.postMessage({ source: 'viewora', type: 'hello' }, '*') } catch { /* no host */ }
+}
+export function onHostFullscreen(fn: (full: boolean) => void): () => void { hostWatchers.add(fn); return () => { hostWatchers.delete(fn) } }
+/** True when the surrounding page took the request (call it straight from the click). */
+export function toggleHostFullscreen(): boolean {
+  if (!hostGrows || nativeFs()) return false
+  try { window.parent.postMessage({ source: 'viewora', type: 'fullscreen', action: hostFull ? 'exit' : 'enter' }, '*') } catch { return false }
+  return true
 }
 
 // ── Where this page sits on the screen ─────────────────────────────────────

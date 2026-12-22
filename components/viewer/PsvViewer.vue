@@ -851,7 +851,7 @@
 </template>
 
 <script setup lang="ts">
-import { canGrow, enterFullscreenSmoothly, exitFullscreenSmoothly, fitViewers, followHostGrowth, watchScreenPlace } from '~/shared/utils/smoothFullscreen'
+import { canGrow, enterFullscreenSmoothly, exitFullscreenSmoothly, fitViewers, listenToHost, toggleHostFullscreen, watchScreenPlace } from '~/shared/utils/smoothFullscreen'
 import { ref, shallowRef, computed, onMounted, onUnmounted, watch, nextTick } from 'vue'
 import QRCode from 'qrcode'
 import { useImage, useHead, useRuntimeConfig } from '#imports'
@@ -3593,7 +3593,7 @@ onMounted(() => {
     document.addEventListener('webkitfullscreenchange', onFullscreenChange)
     document.addEventListener('keydown', onKey)
     window.addEventListener('message', onHostMessage)
-    if (props.isEmbed) { watchScreenPlace(); window.addEventListener('resize', fitViewers) }
+    if (props.isEmbed) { listenToHost(); watchScreenPlace(); window.addEventListener('resize', fitViewers) }
     if (inIframe()) postToHost('exit') // cheap ping: embed.js answers with a hello
     onFullscreenChange()
     _removeFullscreenListener = () => {
@@ -3891,7 +3891,6 @@ function onHostMessage(e: MessageEvent) {
   if (d.type === 'hello') hostCanExpand.value = true
   if (d.type === 'fullscreen-state') {
     hostExpanded = !!d.expanded
-    if (typeof d.zoomFrom === 'number') followHostGrowth(d.zoomFrom, d.zoomTo, d.ms)
     isFullscreenActive.value = hostExpanded || !!nativeFsElement()
   }
 }
@@ -3899,6 +3898,8 @@ function onHostMessage(e: MessageEvent) {
 async function toggleFullscreen() {
   if (typeof document === 'undefined' || typeof window === 'undefined') return
   try {
+    // The site's embed.js spreads the tour over the page (smoothFullscreen.ts).
+    if (props.isEmbed && toggleHostFullscreen()) return
     const fsRoot = viewerRootEl.value?.closest?.<HTMLElement>('[data-fullscreen-root]')
     if (nativeFsElement()) {
       // Embeds shrink back to their place on the page (smoothFullscreen.ts).
