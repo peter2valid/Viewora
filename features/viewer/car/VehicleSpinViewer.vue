@@ -243,13 +243,14 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, shallowRef, watch } from 'vue'
 import {
-  sortByAngle, viewLabel, wrapIndex, fitRect, pointToFraction, hotspotKindLabel, isSpinSet,
+  sortByAngle, viewLabel, wrapIndex, fitPartRect, pointToFraction, hotspotKindLabel, isSpinSet,
   resolveFit, clampZoom, zoomAt, zoomForward, zoomInverse, spinLoadOrder, indexNearestAngle,
   timelineMarks, heightLabel, crispBlend,
   ZOOM_MAX, ZOOM_MIN,
   type VehicleView, type VehicleHotspot, type ZoomState, type TimelineMark, type VehicleSpinRow,
 } from '~/shared/utils/vehicleViews'
 import { isClosedLoop, trackFade } from '~/features/vehicle/pinTrack'
+import { onPartInView, type PartInView } from '~/shared/utils/smoothFullscreen'
 import SpinLoader from '~/features/viewer/car/SpinLoader.vue'
 
 const props = withDefaults(defineProps<{
@@ -405,18 +406,34 @@ const popover = computed(() => {
 // ── Box size ──
 const box = ref({ w: 0, h: 0 })
 let ro: ResizeObserver | undefined
+let offPart: (() => void) | undefined
+let nextPart: PartInView | null = null
 let dpr = 1
 function measure() {
   const el = rootEl.value
   const c = canvasEl.value
   if (!el) return
+  const before = rectOf(currentView.value).w
+  part = nextPart
   box.value = { w: el.clientWidth, h: el.clientHeight }
   dpr = Math.min(2, typeof window !== 'undefined' ? window.devicePixelRatio || 1 : 1)
   if (c) {
     c.width = Math.max(1, Math.round(box.value.w * dpr))
     c.height = Math.max(1, Math.round(box.value.h * dpr))
   }
-  zoom.value = clampZoom(zoom.value, box.value, rectOf(currentView.value))
+  const now = rectOf(currentView.value)
+  const k = before > 0 ? now.w / before : 1 // zoomed in: stay on the same part of the photo
+  zoom.value = clampZoom({ z: zoom.value.z, x: zoom.value.x * k, y: zoom.value.y * k }, box.value, now)
+  draw() // now, not next frame: a canvas is empty after a resize
+}
+function onPart(next: PartInView | null) {
+  nextPart = next
+  if (!next) { measure(); return } // the motion is over: the real size
+  const before = rectOf(currentView.value).w
+  part = next
+  const now = rectOf(currentView.value)
+  const k = before > 0 ? now.w / before : 1
+  if (zoom.value.z > 1) zoom.value = { z: zoom.value.z, x: zoom.value.x * k, y: zoom.value.y * k }
   requestDraw()
 }
 
@@ -439,12 +456,14 @@ function natOf(v?: VehicleView) {
   if (!v) return { w: 16, h: 9 }
   return natural.value[v.id] ?? (v.width && v.height ? { w: v.width, h: v.height } : { w: 16, h: 9 })
 }
-const fitNow = computed(() => resolveFit(props.fit, box.value, natOf(sorted.value[startIndex.value] ?? currentView.value)))
+const fitFor = (size: { w: number; h: number }) => resolveFit(props.fit, size, natOf(sorted.value[startIndex.value] ?? currentView.value))
+const fitNow = computed(() => fitFor(box.value))
+/** While an embed grows to fill the window, only the middle of the box is in view. */
+let part: PartInView | null = null
 function rectOf(v?: VehicleView) {
-  const r = fitRect(box.value, natOf(v), fitNow.value)
   // Filling a box whose bottom is covered by the host's controls: crop the sky, not the car.
-  if (props.coverAlign === 'bottom' && fitNow.value === 'cover') return { ...r, y: box.value.h - r.h }
-  return r
+  const fit = part ? fitFor({ w: box.value.w * part.across, h: box.value.h * part.down }) : fitNow.value
+  return fitPartRect(box.value, natOf(v), fit, part, props.coverAlign === 'bottom')
 }
 const showBackdrop = computed(() => !props.editable && !props.studio && fitNow.value === 'contain' && !!backdropUrl.value)
 const backdropUrl = computed(() => sorted.value[startIndex.value]?.image_url ?? '')
@@ -1220,6 +1239,7 @@ onMounted(() => {
   pos = idx.value = startIndex.value
   syncBlend()
   measure()
+  offPart = onPartInView(onPart)
   if (typeof ResizeObserver !== 'undefined' && rootEl.value) {
     ro = new ResizeObserver(measure)
     ro.observe(rootEl.value)
@@ -1272,6 +1292,7 @@ onBeforeUnmount(() => {
   if (zoomAnim) cancelAnimationFrame(zoomAnim)
   if (drawRaf) cancelAnimationFrame(drawRaf)
   ro?.disconnect()
+  offPart?.()
   io?.disconnect()
   if (typeof document !== 'undefined') document.removeEventListener('visibilitychange', onDocVisibility)
   if (releaseTimer) clearTimeout(releaseTimer)
@@ -1328,7 +1349,7 @@ defineExpose({ goTo, index, zoomBy, resetZoom, play, togglePlay })
 }
 .vsv__poster.is-contain { object-fit: contain; }
 .vsv__poster.is-bottom { object-position: center bottom; }
-.vsv__canvas { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
+.vsv__canvas { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; pointer-events: none; }
 .vsv__empty {
   position: absolute; inset: 0; display: grid; place-items: center;
   color: rgba(255,255,255,0.5); font-size: 13px;

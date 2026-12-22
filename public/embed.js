@@ -128,7 +128,12 @@
   //
   // It never asks for the browser's own full screen. That folds the browser's
   // bars away, and the whole site jumps up and down with them, behind the tour,
-  // on phones and computers alike; it also takes half a second to begin.
+  // on phones and computers alike.
+  //
+  // Opening moves first and lays out last. Giving the tour its full size means a
+  // new canvas and new buttons, which can hold the page still for a good part of
+  // a second. So the picture that is already drawn grows, and the tour gets its
+  // real size once it has landed, looking the same before and after.
   //
   // Each frame works out the box from where the tour's place is *now*. Place and
   // clip are written together: animated separately, Firefox runs one of them a
@@ -186,7 +191,8 @@
     return [0, 0, 0, 0];
   }
 
-  // Draw the full-size iframe over a box between its place (e = 0) and the screen (e = 1).
+  // Draw the iframe (laid out at st.w x st.h) over a box between its place (e = 0)
+  // and the whole window (e = 1).
   function place(st, e) {
     var el = st.frame.el, r = st.ph.getBoundingClientRect();
     var vw = window.innerWidth, vh_ = window.innerHeight, W = st.w, H = st.h;
@@ -198,42 +204,77 @@
     el.style.translate = (x + w / 2 - W * s / 2 - st.bx).toFixed(2) + 'px ' + (y + h / 2 - H * s / 2 - st.by).toFixed(2) + 'px';
     el.style.scale = s.toFixed(5);
     el.style.webkitClipPath = c; el.style.clipPath = c;
-    return h / H / s; // how much wider the tour's camera opens, so the picture matches
+    // The part of the tour in view, across and down: it frames its picture for that
+    // part, so nothing shifts when it gets its real size.
+    return { zoom: h / H / s, across: w / W / s };
   }
 
   function run(st, from, to, ms, done) {
-    var t0 = null, my = st.run = {}, buttons = to > from;
+    var t0 = null, my = st.run = {};
     function step(t) {
       if (st.run !== my) return;
       if (t0 === null) t0 = t;
       var p = Math.min(1, (t - t0) / ms), e = from + (to - from) * ease(p);
-      reply(st.frame.el, st.frame.origin, { type: 'fullscreen-zoom', zoom: place(st, st.e = e) });
-      // As good as there: bring the buttons back. Any sooner costs the growth its frames.
-      if (buttons && p >= 0.8) { buttons = false; reply(st.frame.el, st.frame.origin, { type: 'fullscreen-buttons' }); }
+      var seen = place(st, st.e = e);
+      reply(st.frame.el, st.frame.origin, { type: 'fullscreen-zoom', zoom: seen.zoom, across: seen.across });
       if (p < 1) requestAnimationFrame(step); else done();
     }
     requestAnimationFrame(step);
   }
 
-  // Keep the tour on its place while something else is happening. The camera is
-  // told at once, or the picture would sit wrongly until the growth starts.
-  function hold(st) {
-    var my = st.run = {}, sent = 0;
-    (function step() {
-      if (st.run !== my) return;
-      var zoom = place(st, 0);
-      if (Math.abs(zoom - sent) > 0.001) { sent = zoom; reply(st.frame.el, st.frame.origin, { type: 'fullscreen-zoom', zoom: zoom }); }
-      requestAnimationFrame(step);
-    })();
+  // On another company's site the tour runs in a process of its own, and a new size
+  // reaches it a few frames late: its old picture would sit in a corner on black.
+  // So the tour hands over a still of what it shows, laid on top until it is ready.
+  var APART = !/(^|\.)viewora\.software$/.test(location.hostname);
+  function withStill(st, resize) {
+    if (!APART) return resize();
+    var done = false, frame = st.frame, closing = st.leaving;
+    function go(picture) {
+      if (done) return;
+      done = true;
+      if (st.still === go) st.still = null;
+      if (!frame.el.isConnected || expanded !== st || st.leaving !== closing) return; // closed meanwhile
+      var cover = picture && layStill(st, picture);
+      if (cover) {
+        var late, ready = frame.el.__vwReady = function () { clearTimeout(late); if (frame.el.__vwReady === ready) frame.el.__vwReady = null; cover.remove(); };
+        late = setTimeout(ready, 1200);
+      }
+      resize();
+    }
+    st.still = go;
+    setTimeout(go, 200); // no answer: an older tour, or a picture the browser won't share
+    reply(frame.el, frame.origin, { type: 'fullscreen-still' });
+  }
+  function layStill(st, picture) {
+    try {
+      var full = st.e === 1, r = full ? { left: 0, top: 0, width: window.innerWidth, height: window.innerHeight } : st.ph.getBoundingClientRect(), c = document.createElement('canvas');
+      c.width = picture.width; c.height = picture.height;
+      c.getContext('2d').drawImage(picture, 0, 0);
+      if (picture.close) picture.close();
+      c.setAttribute('aria-hidden', 'true');
+      set(c, { position: 'fixed', inset: 'auto', left: r.left + 'px', top: r.top + 'px', width: r.width + 'px', height: r.height + 'px', objectFit: 'cover', margin: '0', padding: '0', border: '0', maxWidth: 'none', maxHeight: 'none', zIndex: '2147483647', pointerEvents: 'none', borderRadius: full ? '0' : st.corners.map(function (v) { return v + 'px'; }).join(' ') });
+      document.body.appendChild(c);
+      if (c.showPopover) { c.setAttribute('popover', 'manual'); c.showPopover(); }
+      return c;
+    } catch (e) { return null; }
   }
 
   function clearPlace(el) { el.style.translate = 'none'; el.style.scale = 'none'; el.style.webkitClipPath = 'none'; el.style.clipPath = 'none'; }
 
   function say(st, expanded, moving) { reply(st.frame.el, st.frame.origin, { type: 'fullscreen-state', expanded: expanded, moving: moving }); }
 
+  // The size the tour's own page has now, to the fraction: a rounded one would
+  // make it lay itself out again before the growth.
+  function inner(cs, side, a, b) {
+    var n = parseFloat(cs[side]) || 0;
+    if (cs.boxSizing === 'border-box') n -= (parseFloat(cs['border' + a + 'Width']) || 0) + (parseFloat(cs['border' + b + 'Width']) || 0) + (parseFloat(cs['padding' + a]) || 0) + (parseFloat(cs['padding' + b]) || 0);
+    return n;
+  }
+
   function expand(f) {
     dropLost();
     if (expanded) return;
+    if (f.el.__vwReady) f.el.__vwReady();
     var el = f.el, r = el.getBoundingClientRect(), cs = getComputedStyle(el);
     var ph = document.createElement('div');
     ph.setAttribute('aria-hidden', 'true');
@@ -241,8 +282,8 @@
     set(ph, { width: r.width + 'px', height: r.height + 'px', margin: cs.margin, display: cs.display === 'inline' ? 'inline-block' : cs.display, verticalAlign: cs.verticalAlign, flex: '0 0 auto', visibility: 'hidden', pointerEvents: 'none' });
     if (out) set(ph, { position: 'absolute', inset: '0', width: 'auto', height: 'auto', margin: '0' });
     var st = expanded = {
-      frame: f, ph: ph, style: el.getAttribute('style') || '', scrollY: window.scrollY, corners: corners(el), bx: 0, by: 0, e: 0,
-      w: window.innerWidth, h: window.innerHeight
+      frame: f, ph: ph, style: el.getAttribute('style') || '', scrollY: window.scrollY, overflow: document.documentElement.style.overflow, corners: corners(el), bx: 0, by: 0, e: 0,
+      w: inner(cs, 'width', 'Left', 'Right') || r.width, h: inner(cs, 'height', 'Top', 'Bottom') || r.height
     };
     el.parentNode.insertBefore(ph, el);
     cssOnce();
@@ -259,25 +300,18 @@
       return;
     }
 
-    // Its final size already, scaled down over its place: the tour lays itself out once, now.
-    set(el, { position: 'fixed', inset: 'auto', top: '0px', left: '0px', width: st.w + 'px', height: st.h + 'px', margin: '0', maxWidth: 'none', maxHeight: 'none', padding: '0', zIndex: '2147483647', border: '0', borderRadius: '0px', opacity: '1', transition: 'none', transformOrigin: '0 0', background: '#000' });
+    set(el, { position: 'fixed', inset: 'auto', top: '0px', left: '0px', width: st.w + 'px', height: st.h + 'px', boxSizing: 'content-box', margin: '0', maxWidth: 'none', maxHeight: 'none', minWidth: '0', minHeight: '0', padding: '0', zIndex: '2147483647', border: '0', borderRadius: '0px', opacity: '1', transition: 'none', transformOrigin: '0 0', background: '#000' });
     var at = el.getBoundingClientRect(); st.bx = at.left; st.by = at.top;
-    hold(st);
-
-    // Off as soon as the tour has drawn itself at its new size; older tours don't say.
-    var going = false;
-    st.go = function () {
-      if (going || expanded !== st || st.leaving) return;
-      going = true;
-      run(st, 0, 1, GROW, function () {
+    place(st, 0);
+    run(st, 0, 1, GROW, function () {
+      withStill(st, function () {
         set(el, { width: '100vw', height: vh() });
         clearPlace(el);
         document.documentElement.style.overflow = 'hidden';
-        st.e = 1; st.settled = true;
+        st.settled = true;
         say(st, true, false);
       });
-    };
-    setTimeout(st.go, 120);
+    });
   }
 
   function restore(st) {
@@ -288,7 +322,7 @@
     el.removeAttribute('data-viewora-full');
     el.setAttribute('style', st.style);
     if (st.ph.parentNode) st.ph.parentNode.removeChild(st.ph);
-    document.documentElement.style.overflow = '';
+    document.documentElement.style.overflow = st.overflow;
     window.scrollTo(0, st.scrollY);
     say(st, false, false);
   }
@@ -298,12 +332,14 @@
     var st = expanded;
     if (!st || st.leaving) return;
     st.leaving = true;
+    var big = st.settled;
     function leave() { if (expanded === st) { expanded = null; restore(st); } }
+    if (st.frame.el.__vwReady) st.frame.el.__vwReady();
     if (reduced() || !st.e) return leave();
     if (st.settled) { st.w = window.innerWidth; st.h = window.innerHeight; }
-    document.documentElement.style.overflow = '';
+    document.documentElement.style.overflow = st.overflow;
     say(st, true, true);
-    run(st, st.e, 0, SHRINK, leave); // from wherever it has got to
+    run(st, st.e, 0, SHRINK, function () { if (big) withStill(st, leave); else leave(); }); // from wherever it has got to
   }
 
   // The site took the tour away while it filled the window: let the page scroll again.
@@ -313,8 +349,9 @@
     expanded = null;
     st.run = null;
     unwatchBack(st);
+    if (st.frame.el.__vwReady) st.frame.el.__vwReady();
     if (st.ph.parentNode) st.ph.parentNode.removeChild(st.ph);
-    document.documentElement.style.overflow = '';
+    document.documentElement.style.overflow = st.overflow;
   }
 
   window.addEventListener('message', function (e) {
@@ -328,8 +365,9 @@
       reply(f.el, f.origin, { type: 'hello', grows: true });
       if (d.type === 'first-frame') reveal(f);
       if (d.type === 'fullscreen' && d.action === 'enter') expand(f);
+      if (d.type === 'fullscreen-still' && expanded && expanded.frame.el === f.el && expanded.still) expanded.still(d.picture);
+      if (d.type === 'fullscreen-ready' && f.el.__vwReady) f.el.__vwReady();
       if (d.type === 'fullscreen' && d.action === 'exit' && expanded && expanded.frame.el === f.el) collapse();
-      if (d.type === 'fullscreen-fitted' && expanded && expanded.frame.el === f.el && expanded.go) expanded.go();
       return;
     }
   });

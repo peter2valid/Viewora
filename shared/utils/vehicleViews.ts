@@ -221,6 +221,20 @@ export function fitRect(
   return { x: (box.w - w) / 2, y: (box.h - h) / 2, w, h }
 }
 
+/** The photo framed for the middle part of the box that is in view (fractions of it), in box coordinates. */
+export function fitPartRect(
+  box: { w: number; h: number },
+  img: { w: number; h: number },
+  fit: 'cover' | 'contain',
+  part: { across: number; down: number } | null,
+  bottom = false,
+): { x: number; y: number; w: number; h: number } {
+  const seen = part ? { w: box.w * part.across, h: box.h * part.down } : box
+  const r = fitRect(seen, img, fit)
+  const y = bottom && fit === 'cover' ? seen.h - r.h : r.y
+  return { ...r, x: r.x + (box.w - seen.w) / 2, y: y + (box.h - seen.h) / 2 }
+}
+
 /** A point in the box -> fractions of the photo, or null when it falls outside the photo. */
 export function pointToFraction(
   px: number, py: number,

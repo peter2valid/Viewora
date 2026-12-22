@@ -302,20 +302,23 @@ useHead(computed(() => {
 .embed-viewer::backdrop { background: #000; }
 /* Growing to full screen and back: only the picture moves. The buttons step
    aside (unseen, their blurred glass costs nothing) and fade back in at their
-   new places. No rule here may match every element ("*"): each change of
-   data-fs would then restyle the whole tour, a stall of 20 to 60 ms. */
+   new places. */
 .embed-viewer[data-fs="settle"] :deep(.public-viewer > *:not(.vt-canvas)),
 .embed-viewer[data-fs="settle"] :deep(.psv-container > *:not(.psv-canvas-container)),
 .embed-viewer[data-fs="settle"] :deep([class*="glass-dock"]),
+.embed-viewer[data-fs="settle"] :deep(.ct > *:not(.ct__layer)),
+.embed-viewer[data-fs="settle"] :deep(.vsv > *:not(.vsv__canvas, .vsv__poster, .vsv__backdrop)),
 .embed-viewer[data-fs="settle"] .brand-card { transition: opacity 0.16s ease !important; }
 .embed-viewer[data-fs]:not([data-fs="settle"]) :deep(.public-viewer > *:not(.vt-canvas)),
 .embed-viewer[data-fs]:not([data-fs="settle"]) :deep(.psv-container > *:not(.psv-canvas-container)),
 .embed-viewer[data-fs]:not([data-fs="settle"]) :deep([class*="glass-dock"]),
+.embed-viewer[data-fs]:not([data-fs="settle"]) :deep(.ct > *:not(.ct__layer)),
+.embed-viewer[data-fs]:not([data-fs="settle"]) :deep(.vsv > *:not(.vsv__canvas, .vsv__poster, .vsv__backdrop)),
 .embed-viewer[data-fs]:not([data-fs="settle"]) .brand-card { opacity: 0 !important; pointer-events: none !important; transition: none !important; }
 /* After pressing full screen, its label waits for the pointer to move. */
 .embed-viewer[data-fs-hush] :deep([data-tooltip]::before) { display: none !important; }
-/* Until the viewer has redrawn at a new size, show its last picture stretched rather than black. */
-.embed-viewer :deep(.psv-canvas) { width: 100% !important; height: 100% !important; }
+/* Until the viewer has redrawn at a new size, keep showing its last picture, filling the frame without distortion. */
+.embed-viewer :deep(.psv-canvas) { width: 100% !important; height: 100% !important; object-fit: cover; }
 
 /* Car tour: on narrow embeds the brand card (top-left) would cover the Exterior/Interior/Details
    switch, so the tour's top controls move below it. The open photo strip stops short of the watermark. */

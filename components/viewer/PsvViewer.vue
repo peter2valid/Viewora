@@ -3895,7 +3895,8 @@ function onHostMessage(e: MessageEvent) {
   const d = e.data
   if (!d || d.source !== 'viewora-host') return
   if (d.type === 'hello') hostCanExpand.value = true
-  if (d.type === 'fullscreen-state') {
+  // Not while it moves: new buttons would cost the motion its frames.
+  if (d.type === 'fullscreen-state' && d.moving !== true) {
     hostExpanded = !!d.expanded
     isFullscreenActive.value = hostExpanded || !!nativeFsElement()
   }
