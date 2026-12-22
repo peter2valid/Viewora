@@ -35,7 +35,10 @@
           <p class="m3e-label">Earlier versions</p>
           <div v-for="v in model.versions.value.filter(x => x.status === 'ready')" :key="v.id" class="m3e-version">
             <span>Version {{ v.version }} · {{ formatBytes(v.total_bytes) }}</span>
-            <button type="button" class="m3e-btn m3e-btn--sm" :disabled="busy" @click="useVersion(v.id)">Use this version</button>
+            <span class="m3e-row">
+              <button type="button" class="m3e-btn m3e-btn--sm" :disabled="busy" @click="useVersion(v.id)">Use this version</button>
+              <button type="button" class="m3e-link m3e-link--danger" :disabled="busy" @click="deleteVersion(v.id, v.version)">Delete</button>
+            </span>
           </div>
         </div>
       </div>
@@ -266,7 +269,9 @@
                 <button v-if="!v.is_active" type="button" class="m3e-link m3e-link--danger" :disabled="busy" @click="deleteVersion(v.id, v.version)">Delete</button>
               </span>
             </div>
-            <button type="button" class="m3e-btn m3e-btn--sm m3e-btn--danger" :disabled="busy" @click="hideMap">Remove 3D map from the tour</button>
+            <button type="button" class="m3e-btn m3e-btn--sm" :disabled="busy" @click="hideMap">Hide 3D map from the tour</button>
+            <button type="button" class="m3e-btn m3e-btn--sm m3e-btn--danger" :disabled="busy" @click="deleteWholeMap">Delete 3D map…</button>
+            <p class="m3e-muted">Hiding keeps everything so you can bring it back. Deleting removes every version, marker and view for good.</p>
           </section>
 
           <!-- Views -->
@@ -785,11 +790,29 @@ async function deleteVersion(id: string, version: number) {
   busy.value = true
   try { await model.removeVersion(id); toast.success(`Version ${version} deleted`) } catch (e: any) { toast.error(errMessage(e, 'Could not delete')) } finally { busy.value = false }
 }
+async function deleteWholeMap() {
+  const n = model.versions.value.length
+  if (!window.confirm(`Delete the 3D map? This removes ${n === 1 ? 'the model' : `all ${n} versions`}, its markers and saved views from this tour. It can't be undone.`)) return
+  busy.value = true
+  // Stop autosave first: nothing should be written to a map that is going away.
+  doc.discardDraft()
+  doc.close()
+  const ids = model.versions.value.map(v => v.id)
+  const failed: string[] = []
+  for (const id of ids) {
+    try { await apiFetch(`/map-models/${id}`, { method: 'DELETE' }) } catch { failed.push(id) }
+  }
+  await model.load().catch(() => {})
+  busy.value = false
+  if (failed.length) toast.error(`Could not delete ${failed.length === ids.length ? 'the 3D map' : `${failed.length} of ${ids.length} versions`}. Check your connection and try again.`)
+  else toast.success('3D map deleted')
+}
+
 async function hideMap() {
-  if (!window.confirm('Remove the 3D map from the tour? The model stays saved here, so you can bring it back.')) return
+  if (!window.confirm('Hide the 3D map from the tour? The model stays saved here, so you can bring it back.')) return
   if (doc.state.value !== 'saved') await doc.save()
   busy.value = true
-  try { await model.deactivate(); toast.success('3D map removed from the tour') } catch (e: any) { toast.error(errMessage(e, 'Could not remove it')) } finally { busy.value = false }
+  try { await model.deactivate(); toast.success('3D map hidden from the tour') } catch (e: any) { toast.error(errMessage(e, 'Could not remove it')) } finally { busy.value = false }
 }
 
 const previewModel = computed<PublicMapModel | null>(() => {
