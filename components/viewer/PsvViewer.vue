@@ -851,6 +851,7 @@
 </template>
 
 <script setup lang="ts">
+import { canGrow, enterFullscreenSmoothly, exitFullscreenSmoothly, fitViewers, followHostGrowth, watchScreenPlace } from '~/shared/utils/smoothFullscreen'
 import { ref, shallowRef, computed, onMounted, onUnmounted, watch, nextTick } from 'vue'
 import QRCode from 'qrcode'
 import { useImage, useHead, useRuntimeConfig } from '#imports'
@@ -2610,7 +2611,7 @@ useHead(() => introLo.value && !props.hideIntro ? { link: [{ rel: 'preload', as:
 const panoRoute = useRoute() // here, not inside the computed: the head is resolved on the server after setup
 const panoFirstPreview = computed(() => {
   const q = panoRoute.query.pano
-  if (q !== '1' && q !== 'force') return ''
+  if (q !== '1' && q !== 'force' && !(props.isEmbed && q !== '0')) return ''
   const p = (introScene.value as any)?.pano
   return p?.v === 1 && typeof p?.preview?.url === 'string' && p.tiles === (introScene.value as any)?.tile_manifest_url ? p.preview.url as string : ''
 })
@@ -3592,6 +3593,7 @@ onMounted(() => {
     document.addEventListener('webkitfullscreenchange', onFullscreenChange)
     document.addEventListener('keydown', onKey)
     window.addEventListener('message', onHostMessage)
+    if (props.isEmbed) { watchScreenPlace(); window.addEventListener('resize', fitViewers) }
     if (inIframe()) postToHost('exit') // cheap ping: embed.js answers with a hello
     onFullscreenChange()
     _removeFullscreenListener = () => {
@@ -3599,6 +3601,7 @@ onMounted(() => {
       document.removeEventListener('webkitfullscreenchange', onFullscreenChange)
       document.removeEventListener('keydown', onKey)
       window.removeEventListener('message', onHostMessage)
+      window.removeEventListener('resize', fitViewers)
       document.documentElement.style.overflow = ''
     }
   }
@@ -3888,6 +3891,7 @@ function onHostMessage(e: MessageEvent) {
   if (d.type === 'hello') hostCanExpand.value = true
   if (d.type === 'fullscreen-state') {
     hostExpanded = !!d.expanded
+    if (typeof d.zoomFrom === 'number') followHostGrowth(d.zoomFrom, d.zoomTo, d.ms)
     isFullscreenActive.value = hostExpanded || !!nativeFsElement()
   }
 }
@@ -3895,7 +3899,10 @@ function onHostMessage(e: MessageEvent) {
 async function toggleFullscreen() {
   if (typeof document === 'undefined' || typeof window === 'undefined') return
   try {
+    const fsRoot = viewerRootEl.value?.closest?.<HTMLElement>('[data-fullscreen-root]')
     if (nativeFsElement()) {
+      // Embeds shrink back to their place on the page (smoothFullscreen.ts).
+      if (canGrow(fsRoot) && nativeFsElement() === fsRoot) { await exitFullscreenSmoothly(fsRoot); return }
       const d = document as any
       await (document.exitFullscreen?.() ?? d.webkitExitFullscreen?.())
       return
@@ -3908,7 +3915,8 @@ async function toggleFullscreen() {
     const target: any = viewerRootEl.value?.closest?.("[data-fullscreen-root]") || viewerRootEl.value?.parentElement || viewerRootEl.value
     const request = target?.requestFullscreen || target?.webkitRequestFullscreen
     if (request) {
-      await request.call(target)
+      if (canGrow(fsRoot)) await enterFullscreenSmoothly(fsRoot)
+      else await request.call(target)
       return
     }
     if (!inIframe()) { setPseudoFullscreen(true); return }

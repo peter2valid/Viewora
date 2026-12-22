@@ -1,4 +1,7 @@
-// TEST SWITCH `?pano=1` (Phase 2 of the single-image viewer, see Notes/Sol reply.txt).
+// The single-image viewer (Phase 2, see Notes/Sol reply.txt). On by default in
+// embeds (/embed, /spin), where it matters most: the tour shares the page and the
+// graphics chip with the site around it. `?pano=0` there = the tiled viewer.
+// Elsewhere it is still a test switch, `?pano=1`.
 //
 // Draws each scene as one image on one sphere (2 draws a frame instead of ~514,
 // which the drag tests showed is what makes the tiled viewer stutter), using the
@@ -12,7 +15,7 @@
 // texture keep the normal tiled viewer: see panoEligibility().
 //
 // No sharp full-resolution tiles yet (Phase 3): zoomed in, this is softer than
-// the tiled viewer. Not for production as it is.
+// the tiled viewer.
 
 import { DataTexture, LinearFilter, LinearMipmapLinearFilter, Mesh, MeshBasicMaterial, RGBAFormat, Scene, SphereGeometry, Texture, UnsignedByteType, Vector2 } from 'three'
 import { decodeBlobInWorker, decodeTileInWorker } from './SceneSafeTilesAdapter'
@@ -21,10 +24,14 @@ import { SingleImageAdapter } from './singleImageAdapter'
 export interface PanoAsset { url: string; width: number; height: number; bytes?: number; format?: string }
 export interface ScenePano { v: number; tiles: string; preview: PanoAsset; base: PanoAsset }
 
+export function isEmbedPath(path: string): boolean { return /^\/(embed|spin)\//.test(path) }
+
 export function panoMode(): 'off' | 'on' | 'force' {
   try {
     const v = new URLSearchParams(location.search).get('pano')
-    return v === 'force' ? 'force' : v === '1' ? 'on' : 'off'
+    if (v === 'force') return 'force'
+    if (v === '1') return 'on'
+    return v !== '0' && isEmbedPath(location.pathname) ? 'on' : 'off'
   } catch { return 'off' }
 }
 
@@ -49,8 +56,12 @@ export function panoEligibility(): { ok: boolean; reason: string } {
   try {
     const c: any = (navigator as any).connection
     if (c?.saveData) return { ok: false, reason: 'save-data' }
-    if (c && /(^|-)2g$|^3g$/.test(String(c.effectiveType || ''))) return { ok: false, reason: `slow (${c.effectiveType})` }
-    if (c && typeof c.downlink === 'number' && c.downlink > 0 && c.downlink < 2) return { ok: false, reason: `slow (${c.downlink} Mbit/s)` }
+    // A phone reports 3g often, and an embed there needs the light drawing most:
+    // its whole sharp picture is ~0.7 MB, no more than the tiled viewer loads.
+    if (/(^|-)2g$/.test(String(c?.effectiveType || ''))) return { ok: false, reason: `slow (${c.effectiveType})` }
+    const embed = isEmbedPath(location.pathname)
+    if (!embed && c && /^3g$/.test(String(c.effectiveType || ''))) return { ok: false, reason: `slow (${c.effectiveType})` }
+    if (c && typeof c.downlink === 'number' && c.downlink > 0 && c.downlink < (embed ? 0.7 : 2)) return { ok: false, reason: `slow (${c.downlink} Mbit/s)` }
   } catch { /* no hints: treat as unknown */ }
   try {
     const gl = document.createElement('canvas').getContext('webgl2') || document.createElement('canvas').getContext('webgl')

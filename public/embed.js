@@ -25,10 +25,8 @@
     try { frame.contentWindow.postMessage(Object.assign({ source: 'viewora-host' }, msg), origin); } catch (e) { /* ignore */ }
   }
 
-  var MS = 240;
   function reduced() { try { return window.matchMedia('(prefers-reduced-motion: reduce)').matches; } catch (e) { return false; } }
   function vh() { return window.innerHeight + 'px'; }
-  function px(r) { return { top: r.top + 'px', left: r.left + 'px', width: r.width + 'px', height: r.height + 'px' }; }
   function set(el, o) { for (var k in o) el.style[k] = o[k]; }
 
   function size(value, fallback) {
@@ -114,41 +112,74 @@
     }, reduced() ? 0 : 180);
   }
 
-  // Grow the iframe from where it sits to the full screen. A placeholder keeps
-  // the host page from jumping, and the black backdrop means no white flash
-  // while the tour re-lays out.
+  // Grow the iframe from where it sits to the full screen, as one fluid motion.
+  // It takes its final size once, scaled down over the same spot, and then only
+  // transform and clip-path move: the tour never re-lays out on the way.
+  // (Animating width/height made it redraw at every step: a visible stutter.)
+  var GROW = 680, SHRINK = 420, EASE = 'cubic-bezier(.4,.05,.1,1)'; // as in shared/utils/smoothFullscreen.ts
+
+  // The full-size frame (W x H) scaled to cover box r and clipped to it.
+  // zoom: how much wider the tour's camera opens so the picture matches.
+  function over(r, W, H, radius) {
+    var s = Math.max(r.width / W, r.height / H);
+    var cx = Math.max(0, (W - r.width / s) / 2), cy = Math.max(0, (H - r.height / s) / 2);
+    return {
+      transform: 'translate(' + (r.left + r.width / 2 - W * s / 2) + 'px,' + (r.top + r.height / 2 - H * s / 2) + 'px) scale(' + s + ')',
+      clip: 'inset(' + cy + 'px ' + cx + 'px round ' + ((parseFloat(radius) || 0) / s) + 'px)',
+      zoom: r.height / H / s
+    };
+  }
+  function clip(el, v) { el.style.webkitClipPath = v; el.style.clipPath = v; }
+  function glide(el, ms) { var t = ms ? ms + 'ms ' + EASE : ''; el.style.transition = ms ? 'transform ' + t + ',-webkit-clip-path ' + t + ',clip-path ' + t : 'none'; }
+
   function expand(f) {
     if (expanded) return;
     var el = f.el, r = el.getBoundingClientRect(), cs = getComputedStyle(el);
+    var shell = el.__vwPrepared && el.__vwPrepared.shell;
+    var radius = parseFloat(cs.borderRadius) ? cs.borderRadius : shell ? getComputedStyle(shell).borderRadius : '0px';
     var ph = document.createElement('div');
     ph.setAttribute('aria-hidden', 'true');
     set(ph, { width: r.width + 'px', height: r.height + 'px', margin: cs.margin, display: cs.display === 'inline' ? 'inline-block' : cs.display, verticalAlign: cs.verticalAlign, flex: '0 0 auto' });
     el.parentNode.insertBefore(ph, el);
-    expanded = { frame: f, style: el.getAttribute('style') || '', scrollY: window.scrollY, ph: ph, radius: cs.borderRadius };
-    set(el, px(r));
-    set(el, { position: 'fixed', margin: '0', maxWidth: 'none', zIndex: '2147483647', border: '0', background: '#000', borderRadius: expanded.radius, transition: 'none', willChange: 'top,left,width,height' });
+    var me = expanded = { frame: f, style: el.getAttribute('style') || '', scrollY: window.scrollY, ph: ph, radius: radius };
+    var W = window.innerWidth, H = window.innerHeight, from = over(r, W, H, radius), smooth = !reduced();
+    set(el, { position: 'fixed', inset: 'auto', top: '0px', left: '0px', width: '100vw', height: vh(), margin: '0', maxWidth: 'none', zIndex: '2147483647', border: '0', background: '#000', borderRadius: '0px', opacity: '1', transformOrigin: '0 0', willChange: 'transform, clip-path' });
+    glide(el, 0);
     document.documentElement.style.overflow = 'hidden';
-    void el.offsetWidth; // commit the starting box before animating
-    if (!reduced()) el.style.transition = 'top ' + MS + 'ms ease, left ' + MS + 'ms ease, width ' + MS + 'ms ease, height ' + MS + 'ms ease, border-radius ' + MS + 'ms ease';
-    set(el, { top: '0px', left: '0px', width: '100vw', height: vh(), borderRadius: '0px' });
-    reply(el, f.origin, { type: 'fullscreen-state', expanded: true });
+    if (!smooth) { reply(el, f.origin, { type: 'fullscreen-state', expanded: true }); return; }
+    el.style.transform = from.transform; clip(el, from.clip);
+    void el.offsetWidth; // commit the starting place before animating
+    // The tour changes its buttons and draws itself at the new size now, before anything moves.
+    reply(el, f.origin, { type: 'fullscreen-state', expanded: true, zoomFrom: from.zoom, zoomTo: 1, ms: 0 });
+    setTimeout(function () { requestAnimationFrame(function () {
+      if (expanded !== me) return;
+      reply(el, f.origin, { type: 'fullscreen-state', expanded: true, zoomFrom: from.zoom, zoomTo: 1, ms: GROW });
+      glide(el, GROW);
+      el.style.transform = 'translate(0px,0px) scale(1)'; clip(el, 'inset(0px 0px round 0px)');
+      me.timer = setTimeout(function () { if (expanded === me) { glide(el, 0); el.style.transform = 'none'; clip(el, 'none'); } }, GROW + 60);
+    }); }, 120);
   }
 
   function collapse() {
     if (!expanded) return;
     var st = expanded, el = st.frame.el;
     expanded = null;
+    clearTimeout(st.timer);
     function finish() {
       el.setAttribute('style', st.style);
       if (st.ph.parentNode) st.ph.parentNode.removeChild(st.ph);
       document.documentElement.style.overflow = '';
       window.scrollTo(0, st.scrollY);
     }
-    reply(el, st.frame.origin, { type: 'fullscreen-state', expanded: false });
-    if (reduced()) return finish();
-    set(el, px(st.ph.getBoundingClientRect()));
-    el.style.borderRadius = st.radius;
-    setTimeout(finish, MS + 40);
+    if (reduced()) { reply(el, st.frame.origin, { type: 'fullscreen-state', expanded: false }); return finish(); }
+    var to = over(st.ph.getBoundingClientRect(), window.innerWidth, window.innerHeight, st.radius);
+    reply(el, st.frame.origin, { type: 'fullscreen-state', expanded: false, zoomFrom: 1, zoomTo: to.zoom, ms: SHRINK });
+    glide(el, 0);
+    el.style.transform = 'translate(0px,0px) scale(1)'; clip(el, 'inset(0px 0px round 0px)');
+    void el.offsetWidth;
+    glide(el, SHRINK);
+    el.style.transform = to.transform; clip(el, to.clip);
+    setTimeout(finish, SHRINK + 40);
   }
 
   window.addEventListener('message', function (e) {

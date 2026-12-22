@@ -20,6 +20,7 @@ import { VirtualTourPlugin } from '@photo-sphere-viewer/virtual-tour-plugin'
 import { SceneSafeTilesAdapter } from './SceneSafeTilesAdapter'
 import { installDragFeel } from './dragFeel'
 import { SingleImageAdapter, singleImageMode } from './singleImageAdapter'
+import { installSteadyResize } from '../smoothFullscreen'
 import { PanoAdapter, panoEligibility, prefetchPanoTiles, usablePano, type PanoTiles } from './panoAdapter'
 import { tileLevelSizeScale, tilesInBox } from './tileLevel'
 import { buildCardStyleEl, isCardStyle } from './cardStyles'
@@ -1639,6 +1640,7 @@ export async function initViewer(
   const baseRatio = Math.min(window.devicePixelRatio, 2)
   viewer.renderer.renderer.setPixelRatio(baseRatio)
   installDynamicResolution(viewer, baseRatio)
+  installSteadyResize(viewer)
   installDragFeel(viewer)
   installPerfRecorder(viewer)
   useDevicePixelsForTileLevels(viewer)
@@ -2499,6 +2501,7 @@ export async function initVirtualTourViewer(
   const baseRatio = Math.min(window.devicePixelRatio, 2)
   viewer.renderer.renderer.setPixelRatio(baseRatio)
   installDynamicResolution(viewer, baseRatio)
+  installSteadyResize(viewer)
   installDragFeel(viewer)
   installPerfRecorder(viewer)
   useDevicePixelsForTileLevels(viewer)

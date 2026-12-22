@@ -1,5 +1,7 @@
 <template>
   <div class="embed-viewer" data-fullscreen-root>
+    <!-- Everything the tour shows, so full screen can grow it in one piece (shared/utils/smoothFullscreen.ts). -->
+    <div class="embed-stage" data-fullscreen-stage>
     <Transition name="embed-loading">
       <!-- 360 tours bring their own opening screen (the room's photo and the
            drawing Viewora mark), so this cover is only for the rest: cars,
@@ -88,6 +90,7 @@
         Viewora
       </a>
     </template>
+    </div>
   </div>
 </template>
 
@@ -294,6 +297,21 @@ useHead(computed(() => {
   position: relative;
   font-family: sans-serif;
 }
+
+.embed-stage { position: absolute; inset: 0; overflow: hidden; background: #000; }
+.embed-viewer::backdrop { background: #000; }
+/* Growing to full screen and back: only the picture moves. The buttons step
+   aside and fade back in at their new places; blurred glass would be worked
+   out again on every frame. */
+.embed-viewer[data-fs] :deep(.public-viewer > *:not(.vt-canvas)),
+.embed-viewer[data-fs] :deep(.psv-virtual-tour-arrows),
+.embed-viewer[data-fs] .brand-card { transition: opacity 0.2s ease !important; }
+.embed-viewer[data-fs]:not([data-fs="settle"]) :deep(.public-viewer > *:not(.vt-canvas)),
+.embed-viewer[data-fs]:not([data-fs="settle"]) :deep(.psv-virtual-tour-arrows),
+.embed-viewer[data-fs]:not([data-fs="settle"]) .brand-card { opacity: 0 !important; pointer-events: none !important; }
+.embed-viewer[data-fs] :deep(*) { backdrop-filter: none !important; -webkit-backdrop-filter: none !important; }
+/* Until the viewer has redrawn at a new size, show its last picture stretched rather than black. */
+.embed-viewer :deep(.psv-canvas) { width: 100% !important; height: 100% !important; }
 
 /* Car tour: on narrow embeds the brand card (top-left) would cover the Exterior/Interior/Details
    switch, so the tour's top controls move below it. The open photo strip stops short of the watermark. */

@@ -198,6 +198,7 @@
 </template>
 
 <script setup lang="ts">
+import { canGrow, enterFullscreenSmoothly, exitFullscreenSmoothly, watchScreenPlace } from '~/shared/utils/smoothFullscreen'
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useImage } from '#imports'
 import VehicleSpinViewer from '~/features/viewer/car/VehicleSpinViewer.vue'
@@ -405,11 +406,19 @@ function onFsChange() { isFullscreen.value = !!document.fullscreenElement }
 onMounted(() => {
   canFullscreen.value = !!document.fullscreenEnabled
   document.addEventListener('fullscreenchange', onFsChange)
+  if (props.embed) watchScreenPlace()
 })
 onBeforeUnmount(() => document.removeEventListener('fullscreenchange', onFsChange))
 function toggleFullscreen() {
-  if (document.fullscreenElement) { document.exitFullscreen().catch(() => {}); return }
-  const el = (rootEl.value?.closest('[data-fullscreen-root]') as HTMLElement | null) ?? rootEl.value
+  const root = rootEl.value?.closest<HTMLElement>('[data-fullscreen-root]')
+  if (document.fullscreenElement) {
+    if (canGrow(root) && document.fullscreenElement === root) void exitFullscreenSmoothly(root)
+    else document.exitFullscreen().catch(() => {})
+    return
+  }
+  // Embeds grow from their place on the page (smoothFullscreen.ts).
+  if (canGrow(root)) { enterFullscreenSmoothly(root).catch(() => {}); return }
+  const el = root ?? rootEl.value
   el?.requestFullscreen?.().catch(() => {})
 }
 
