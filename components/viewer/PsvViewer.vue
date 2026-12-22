@@ -354,8 +354,14 @@
       <!-- Fullscreen — always visible on desktop, in compact embed mode and in
            any embed (phones: third, under Share and ⋯); a phone on the tour
            page has it in the ⋯ menu -->
-      <button v-if="fullscreenInRail" class="viewer-rail__btn" type="button" aria-label="Fullscreen" data-tooltip="Fullscreen" @click.stop="toggleFullscreen">
-        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+      <button v-if="fullscreenInRail" class="viewer-rail__btn" type="button" :aria-label="isFullscreenActive ? 'Exit fullscreen' : 'Fullscreen'" :data-tooltip="isFullscreenActive ? 'Exit fullscreen' : 'Fullscreen'" @click.stop="toggleFullscreen">
+        <svg v-if="isFullscreenActive" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <path d="M3 8h5V3" />
+          <path d="M21 8h-5V3" />
+          <path d="M16 21v-5h5" />
+          <path d="M8 21v-5H3" />
+        </svg>
+        <svg v-else viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
           <path d="M8 3H3v5" />
           <path d="M16 3h5v5" />
           <path d="M21 16v5h-5" />
@@ -1831,7 +1837,7 @@ function closeContactSoon() { setTimeout(() => { contactOpen.value = false }, 0)
 const onContactOutside = (e: Event) => {
   if (contactOpen.value && !contactEl.value?.contains(e.target as Node)) contactOpen.value = false
 }
-const onContactKey = (e: KeyboardEvent) => { if (e.key === 'Escape') contactOpen.value = false }
+const onContactKey = (e: KeyboardEvent) => { if (e.key === 'Escape' && contactOpen.value) { contactOpen.value = false; e.preventDefault() } }
 onMounted(() => {
   if (typeof document === 'undefined') return
   document.addEventListener('pointerdown', onContactOutside, true)
@@ -3587,7 +3593,7 @@ onMounted(() => {
     const onKey = (e: KeyboardEvent) => {
       if (e.key !== 'Escape') return
       if (pseudoFullscreen.value) setPseudoFullscreen(false)
-      else if (hostExpanded) postToHost('exit') // focus is in the iframe, so the host never sees this key
+      // Filling the page around an embed: smoothFullscreen.ts listens for Esc.
     }
     document.addEventListener('fullscreenchange', onFullscreenChange)
     document.addEventListener('webkitfullscreenchange', onFullscreenChange)
@@ -3792,7 +3798,7 @@ const onPhoneMq = () => { isPhone.value = !!phoneMq?.matches; if (!isPhone.value
 const onMoreOutside = (e: Event) => {
   if (moreOpen.value && !controlStackEl.value?.contains(e.target as Node)) moreOpen.value = false
 }
-const onMoreKey = (e: KeyboardEvent) => { if (e.key === 'Escape' && moreOpen.value) moreOpen.value = false }
+const onMoreKey = (e: KeyboardEvent) => { if (e.key === 'Escape' && moreOpen.value) { moreOpen.value = false; e.preventDefault() } }
 /** Any choice in the menu closes it, after the button's own handler has run. */
 function onMoreChoice() { if (isPhone.value) setTimeout(() => { moreOpen.value = false }, 0) }
 function hideControlsFromMenu() { moreOpen.value = false; if (!chromeHidden.value) toggleChrome() }

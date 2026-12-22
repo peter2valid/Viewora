@@ -301,17 +301,19 @@ useHead(computed(() => {
 .embed-stage { position: absolute; inset: 0; overflow: hidden; background: #000; }
 .embed-viewer::backdrop { background: #000; }
 /* Growing to full screen and back: only the picture moves. The buttons step
-   aside and fade back in at their new places; blurred glass would be worked
-   out again on every frame. */
+   aside (unseen, their blurred glass costs nothing) and fade back in at their
+   new places. No rule here may match every element ("*"): each change of
+   data-fs would then restyle the whole tour, a stall of 20 to 60 ms. */
 .embed-viewer[data-fs="settle"] :deep(.public-viewer > *:not(.vt-canvas)),
 .embed-viewer[data-fs="settle"] :deep(.psv-container > *:not(.psv-canvas-container)),
 .embed-viewer[data-fs="settle"] :deep([class*="glass-dock"]),
-.embed-viewer[data-fs="settle"] .brand-card { transition: opacity 0.24s ease !important; }
+.embed-viewer[data-fs="settle"] .brand-card { transition: opacity 0.16s ease !important; }
 .embed-viewer[data-fs]:not([data-fs="settle"]) :deep(.public-viewer > *:not(.vt-canvas)),
 .embed-viewer[data-fs]:not([data-fs="settle"]) :deep(.psv-container > *:not(.psv-canvas-container)),
 .embed-viewer[data-fs]:not([data-fs="settle"]) :deep([class*="glass-dock"]),
 .embed-viewer[data-fs]:not([data-fs="settle"]) .brand-card { opacity: 0 !important; pointer-events: none !important; transition: none !important; }
-.embed-viewer[data-fs] :deep(*) { backdrop-filter: none !important; -webkit-backdrop-filter: none !important; }
+/* After pressing full screen, its label waits for the pointer to move. */
+.embed-viewer[data-fs-hush] :deep([data-tooltip]::before) { display: none !important; }
 /* Until the viewer has redrawn at a new size, show its last picture stretched rather than black. */
 .embed-viewer :deep(.psv-canvas) { width: 100% !important; height: 100% !important; }
 

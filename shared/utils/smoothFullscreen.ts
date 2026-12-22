@@ -88,8 +88,10 @@ function setCameraZoom(zoom: number): void {
 
 // Leaves gently, glides, lands softly. embed.js uses the same numbers.
 const EASE = 'cubic-bezier(.4,.05,.1,1)'
-export const GROW_MS = 680
-export const SHRINK_MS = 420
+export const GROW_MS = 400
+export const SHRINK_MS = 300
+/** How long the buttons take to fade back in (CSS: pages/embed/[slug].vue). */
+const BUTTONS_MS = 160
 
 const reduced = () => { try { return window.matchMedia('(prefers-reduced-motion: reduce)').matches } catch { return false } }
 const frame = () => new Promise<void>(r => requestAnimationFrame(() => r()))
@@ -109,13 +111,19 @@ function followZoom(anim: Animation, from: number, to: number): void {
 }
 
 // ── The site around the embed does the growing (public/embed.js) ───────────
-// Only that page can let the tour spread over the site: when an iframe asks for
-// full screen itself, the browser blacks out everything around it in one frame.
+// Only that page can let the tour spread over the site and fill the window with
+// no browser bar moving. An iframe can only ask for the browser's full screen,
+// which blacks out everything around it in one frame.
 // Sites without embed.js get the version below, which starts on that black.
 let hostGrows = false
 let hostFull = false
 const hostWatchers = new Set<(full: boolean) => void>()
 let hostListening = false
+let asked = false // waiting for the page to answer a press
+let fitting = false // the page is about to give this tour the whole window
+
+const fsRoot = () => document.querySelector<HTMLElement>('[data-fullscreen-root]')
+const toHost = (msg: Record<string, unknown>) => { try { window.parent.postMessage({ source: 'viewora', ...msg }, '*') } catch { /* no host */ } }
 
 export function listenToHost(): void {
   if (hostListening || typeof window === 'undefined' || window.parent === window) return
@@ -125,28 +133,69 @@ export function listenToHost(): void {
     const d = e.data
     if (d.type === 'hello' && d.grows === true) hostGrows = true
     if (d.type === 'fullscreen-zoom' && d.zoom > 0.3 && d.zoom <= 1.001) setCameraZoom(Math.min(1, d.zoom))
+    if (d.type === 'fullscreen-buttons') { const root = fsRoot(); if (root?.dataset.fs === 'hold') root.dataset.fs = 'settle' }
     if (d.type === 'fullscreen-state') {
+      asked = false
       const was = hostFull
       hostFull = !!d.expanded
-      const root = document.querySelector<HTMLElement>('[data-fullscreen-root]')
-      if (root && d.moving === true) root.dataset.fs = 'hold'
+      const root = fsRoot()
+      if (root && d.moving === true) { root.dataset.fs = 'hold'; fitting = hostFull && !was }
       else if (root && root.dataset.fs) {
         setCameraZoom(1)
         fitViewers()
         root.dataset.fs = 'settle'
-        setTimeout(() => { if (root.dataset.fs === 'settle') delete root.dataset.fs }, 260)
+        setTimeout(() => { if (root.dataset.fs === 'settle') delete root.dataset.fs }, BUTTONS_MS + 20)
       }
       if (was !== hostFull) for (const w of hostWatchers) w(hostFull)
     }
   })
-  try { window.parent.postMessage({ source: 'viewora', type: 'hello' }, '*') } catch { /* no host */ }
+  // The page made room: draw at the new size at once, and say when that is on screen.
+  window.addEventListener('resize', () => {
+    if (!fitting) return
+    fitting = false
+    fitViewers()
+    requestAnimationFrame(() => requestAnimationFrame(() => toHost({ type: 'fullscreen-fitted' })))
+  })
+  // Esc pressed inside the tour never reaches the page around it. Something open
+  // in the tour takes the key first (it calls preventDefault).
+  window.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape' && hostFull) setTimeout(() => { if (!e.defaultPrevented && hostFull) toggleHostFullscreen() })
+  })
+  toHost({ type: 'hello' })
 }
 export function onHostFullscreen(fn: (full: boolean) => void): () => void { hostWatchers.add(fn); return () => { hostWatchers.delete(fn) } }
 /** True when the surrounding page took the request (call it straight from the click). */
 export function toggleHostFullscreen(): boolean {
   if (!hostGrows || nativeFs()) return false
-  try { window.parent.postMessage({ source: 'viewora', type: 'fullscreen', action: hostFull ? 'exit' : 'enter' }, '*') } catch { return false }
+  if (asked) return true
+  asked = true
+  const action = hostFull ? 'exit' : 'enter'
+  // The buttons go first, and are off the screen before anything changes size:
+  // otherwise a tiny copy of them flashes inside the embed.
+  const root = fsRoot()
+  if (root) { root.dataset.fs = 'hold'; hushTooltips(root) }
+  requestAnimationFrame(() => requestAnimationFrame(() => toHost({ type: 'fullscreen', action })))
+  setTimeout(() => {
+    if (!asked) return
+    asked = false // no answer: put the buttons back
+    if (root?.dataset.fs === 'hold') delete root.dataset.fs
+  }, 800)
   return true
+}
+
+/** The button's label stays away after a press until the pointer really moves, or presses again. */
+function hushTooltips(root: HTMLElement): void {
+  root.dataset.fsHush = ''
+  let from: { x: number; y: number } | null = null
+  const on = (e: PointerEvent) => {
+    from ??= { x: e.screenX, y: e.screenY }
+    if (e.type === 'pointermove' && Math.hypot(e.screenX - from.x, e.screenY - from.y) < 6) return
+    delete root.dataset.fsHush
+    window.removeEventListener('pointermove', on, true)
+    window.removeEventListener('pointerdown', on, true)
+  }
+  window.addEventListener('pointermove', on, true)
+  window.addEventListener('pointerdown', on, true)
 }
 
 // ── Where this page sits on the screen ─────────────────────────────────────
@@ -259,6 +308,7 @@ export async function enterFullscreenSmoothly(root: HTMLElement): Promise<void> 
       { duration: GROW_MS, easing: EASE, fill: 'forwards' },
     )
     followZoom(anim, start.zoom, 1)
+    setTimeout(() => { if (root.dataset.fs === 'hold') root.dataset.fs = 'settle' }, GROW_MS * 0.8) // as good as there: the buttons come back
     await Promise.race([anim.finished.catch(() => {}), wait(GROW_MS + 400)])
     clearStage(stage)
     anim.cancel()
@@ -314,5 +364,5 @@ function finish(root: HTMLElement, stage: HTMLElement): void {
   fitViewers()
   // The buttons fade back in at their new places.
   root.dataset.fs = 'settle'
-  setTimeout(() => { if (!busy) delete root.dataset.fs }, 260)
+  setTimeout(() => { if (!busy) delete root.dataset.fs }, BUTTONS_MS + 20)
 }

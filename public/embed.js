@@ -1,5 +1,5 @@
 /*! Viewora embed helper. Paints a real tour poster while the iframe starts and
- *  lets it go full screen on iPhone and browsers without iframe fullscreen.
+ *  lets it fill the whole browser window, on every phone and computer.
  *  It only touches iframes whose src is a Viewora /embed/ URL. No tracking. */
 (function () {
   'use strict';
@@ -123,22 +123,17 @@
     }, reduced() ? 0 : 180);
   }
 
-  // Full screen as one motion: the tour spreads from its place on the page, over
-  // the page, until it fills the screen. This page makes the full-screen request
-  // for the iframe (a press inside an iframe counts for the pages around it), so
-  // the site stays in view behind the growing tour. When the tour asks by itself,
-  // the browser paints everything around it black in a single frame.
+  // Full screen as one motion: the tour spreads from its place, over the page,
+  // until it fills the browser window, and shrinks back the same way.
   //
-  // Each frame works out the box from where the tour's place is *now*, so the
-  // browser hiding its bars moves the tour along with the page, never against it.
-  // Place and clip are written together: animated separately, Firefox runs one
-  // of them a frame behind and the edges shake.
-  var GROW = 560, SHRINK = 420;
-
-  // Android: asking for real full screen folds the system bars away, and the whole
-  // site hops up and down (about 30px) while they go. So there the tour fills the
-  // page instead, and no bar moves.
-  var IN_PAGE = /Android/i.test(navigator.userAgent);
+  // It never asks for the browser's own full screen. That folds the browser's
+  // bars away, and the whole site jumps up and down with them, behind the tour,
+  // on phones and computers alike; it also takes half a second to begin.
+  //
+  // Each frame works out the box from where the tour's place is *now*. Place and
+  // clip are written together: animated separately, Firefox runs one of them a
+  // frame behind and the edges shake.
+  var GROW = 400, SHRINK = 300;
 
   // Above everything on the site, whatever its z-index or the boxes around the tour.
   function lift(st) {
@@ -179,8 +174,6 @@
     return 3 * (1 - t) * (1 - t) * t * 0.05 + 3 * (1 - t) * t * t + t * t * t;
   }
 
-  function fsElement() { return document.fullscreenElement || document.webkitFullscreenElement || null; }
-
   // Corner sizes [tl, tr, br, bl] of whatever rounds the tour off on this page.
   function corners(el) {
     var r = el.getBoundingClientRect(), n = el;
@@ -196,27 +189,27 @@
   // Draw the full-size iframe over a box between its place (e = 0) and the screen (e = 1).
   function place(st, e) {
     var el = st.frame.el, r = st.ph.getBoundingClientRect();
-    var full = fsElement() === el, vw = window.innerWidth, vh_ = window.innerHeight;
-    var W = full ? vw : st.w, H = full ? vh_ : st.h;
-    var bx = full ? 0 : st.bx, by = full ? 0 : st.by; // fixed inside a transformed parent isn't at 0,0
+    var vw = window.innerWidth, vh_ = window.innerHeight, W = st.w, H = st.h;
     var x = r.left * (1 - e), y = r.top * (1 - e), w = r.width + (vw - r.width) * e, h = r.height + (vh_ - r.height) * e;
     var s = Math.max(w / W, h / H), cx = Math.max(0, (W - w / s) / 2), cy = Math.max(0, (H - h / s) / 2);
     var rad = st.corners.map(function (c) { return (c * (1 - e) / s).toFixed(2) + 'px'; }).join(' ');
     var c = 'inset(' + cy.toFixed(2) + 'px ' + cx.toFixed(2) + 'px round ' + rad + ')';
-    // translate / scale, not transform: browsers force transform off on a full-screen element.
-    el.style.translate = (x + w / 2 - W * s / 2 - bx).toFixed(2) + 'px ' + (y + h / 2 - H * s / 2 - by).toFixed(2) + 'px';
+    // st.bx, st.by: fixed inside a transformed parent isn't at 0,0.
+    el.style.translate = (x + w / 2 - W * s / 2 - st.bx).toFixed(2) + 'px ' + (y + h / 2 - H * s / 2 - st.by).toFixed(2) + 'px';
     el.style.scale = s.toFixed(5);
     el.style.webkitClipPath = c; el.style.clipPath = c;
     return h / H / s; // how much wider the tour's camera opens, so the picture matches
   }
 
   function run(st, from, to, ms, done) {
-    var t0 = null, my = st.run = {};
+    var t0 = null, my = st.run = {}, buttons = to > from;
     function step(t) {
       if (st.run !== my) return;
       if (t0 === null) t0 = t;
       var p = Math.min(1, (t - t0) / ms), e = from + (to - from) * ease(p);
-      reply(st.frame.el, st.frame.origin, { type: 'fullscreen-zoom', zoom: place(st, e) });
+      reply(st.frame.el, st.frame.origin, { type: 'fullscreen-zoom', zoom: place(st, st.e = e) });
+      // As good as there: bring the buttons back. Any sooner costs the growth its frames.
+      if (buttons && p >= 0.8) { buttons = false; reply(st.frame.el, st.frame.origin, { type: 'fullscreen-buttons' }); }
       if (p < 1) requestAnimationFrame(step); else done();
     }
     requestAnimationFrame(step);
@@ -239,30 +232,29 @@
   function say(st, expanded, moving) { reply(st.frame.el, st.frame.origin, { type: 'fullscreen-state', expanded: expanded, moving: moving }); }
 
   function expand(f) {
+    dropLost();
     if (expanded) return;
     var el = f.el, r = el.getBoundingClientRect(), cs = getComputedStyle(el);
-    var request = IN_PAGE ? null : el.requestFullscreen || el.webkitRequestFullscreen;
     var ph = document.createElement('div');
     ph.setAttribute('aria-hidden', 'true');
     var out = cs.position === 'absolute' || cs.position === 'fixed';
     set(ph, { width: r.width + 'px', height: r.height + 'px', margin: cs.margin, display: cs.display === 'inline' ? 'inline-block' : cs.display, verticalAlign: cs.verticalAlign, flex: '0 0 auto', visibility: 'hidden', pointerEvents: 'none' });
     if (out) set(ph, { position: 'absolute', inset: '0', width: 'auto', height: 'auto', margin: '0' });
     var st = expanded = {
-      frame: f, ph: ph, style: el.getAttribute('style') || '', scrollY: window.scrollY, corners: corners(el), native: false, bx: 0, by: 0,
-      w: request ? Math.max(screen.width, window.innerWidth) : window.innerWidth,
-      h: request ? Math.max(screen.height, window.innerHeight) : window.innerHeight
+      frame: f, ph: ph, style: el.getAttribute('style') || '', scrollY: window.scrollY, corners: corners(el), bx: 0, by: 0, e: 0,
+      w: window.innerWidth, h: window.innerHeight
     };
-    // A phone held sideways: some browsers keep reporting the upright screen.
-    if (request && (st.w > st.h) !== (window.innerWidth > window.innerHeight) && window.matchMedia('(pointer: coarse)').matches) { var q = st.w; st.w = st.h; st.h = q; }
     el.parentNode.insertBefore(ph, el);
     cssOnce();
     el.setAttribute('data-viewora-full', '');
     say(st, true, true); // the tour puts its buttons away
-    if (!request) { lift(st); watchBack(st); }
+    lift(st);
+    watchBack(st);
 
     if (reduced()) {
       set(el, { position: 'fixed', inset: '0', width: '100vw', height: vh(), margin: '0', maxWidth: 'none', maxHeight: 'none', padding: '0', border: '0', zIndex: '2147483647', transition: 'none' });
-      if (request) { var q0 = request.call(el); if (q0 && q0.then) q0.then(function () { st.native = true; }, function () {}); }
+      document.documentElement.style.overflow = 'hidden';
+      st.settled = true;
       say(st, true, false);
       return;
     }
@@ -272,25 +264,20 @@
     var at = el.getBoundingClientRect(); st.bx = at.left; st.by = at.top;
     hold(st);
 
+    // Off as soon as the tour has drawn itself at its new size; older tours don't say.
     var going = false;
-    function go() {
-      if (going || expanded !== st) return;
+    st.go = function () {
+      if (going || expanded !== st || st.leaving) return;
       going = true;
       run(st, 0, 1, GROW, function () {
-        if (!st.native) set(el, { width: '100vw', height: vh() });
+        set(el, { width: '100vw', height: vh() });
         clearPlace(el);
-        if (!st.native) document.documentElement.style.overflow = 'hidden';
-        st.settled = true;
+        document.documentElement.style.overflow = 'hidden';
+        st.e = 1; st.settled = true;
         say(st, true, false);
       });
-    }
-    if (request) {
-      try {
-        var pr = request.call(el);
-        if (pr && pr.then) pr.then(function () { st.native = true; go(); }, function () { st.w = window.innerWidth; st.h = window.innerHeight; set(el, { width: st.w + 'px', height: st.h + 'px' }); go(); });
-      } catch (e) { /* the timer below carries on without it */ }
-      setTimeout(function () { if (fsElement() === el) st.native = true; go(); }, 500);
-    } else setTimeout(go, 90);
+    };
+    setTimeout(st.go, 120);
   }
 
   function restore(st) {
@@ -302,39 +289,33 @@
     el.setAttribute('style', st.style);
     if (st.ph.parentNode) st.ph.parentNode.removeChild(st.ph);
     document.documentElement.style.overflow = '';
-    if (!st.native) window.scrollTo(0, st.scrollY);
+    window.scrollTo(0, st.scrollY);
     say(st, false, false);
   }
 
   function collapse() {
+    dropLost();
     var st = expanded;
     if (!st || st.leaving) return;
-    var el = st.frame.el;
     st.leaving = true;
-    function leave() {
-      if (fsElement() === el) {
-        hold(st); // the browser's bars come back: stay with the page
-        var x = document.exitFullscreen || document.webkitExitFullscreen, back = function () { if (expanded === st) { expanded = null; restore(st); } };
-        var pr = x.call(document);
-        if (pr && pr.then) pr.then(back, back);
-        setTimeout(back, 700);
-      } else { expanded = null; restore(st); }
-    }
-    if (reduced()) return leave();
-    if (!st.native) { st.w = window.innerWidth; st.h = window.innerHeight; document.documentElement.style.overflow = ''; }
+    function leave() { if (expanded === st) { expanded = null; restore(st); } }
+    if (reduced() || !st.e) return leave();
+    if (st.settled) { st.w = window.innerWidth; st.h = window.innerHeight; }
+    document.documentElement.style.overflow = '';
     say(st, true, true);
-    run(st, 1, 0, SHRINK, leave);
+    run(st, st.e, 0, SHRINK, leave); // from wherever it has got to
   }
 
-  // Esc or the phone's back button: the browser has already left.
-  function onFsChange() {
+  // The site took the tour away while it filled the window: let the page scroll again.
+  function dropLost() {
     var st = expanded;
-    if (!st) return;
-    if (fsElement() === st.frame.el) { st.native = true; if (!st.settled && !st.leaving) place(st, 0); return; }
-    if (st.native && !st.leaving) { expanded = null; restore(st); }
+    if (!st || st.frame.el.isConnected) return;
+    expanded = null;
+    st.run = null;
+    unwatchBack(st);
+    if (st.ph.parentNode) st.ph.parentNode.removeChild(st.ph);
+    document.documentElement.style.overflow = '';
   }
-  document.addEventListener('fullscreenchange', onFsChange);
-  document.addEventListener('webkitfullscreenchange', onFsChange);
 
   window.addEventListener('message', function (e) {
     var d = e.data;
@@ -347,7 +328,8 @@
       reply(f.el, f.origin, { type: 'hello', grows: true });
       if (d.type === 'first-frame') reveal(f);
       if (d.type === 'fullscreen' && d.action === 'enter') expand(f);
-      if (d.type === 'fullscreen' && d.action === 'exit') collapse();
+      if (d.type === 'fullscreen' && d.action === 'exit' && expanded && expanded.frame.el === f.el) collapse();
+      if (d.type === 'fullscreen-fitted' && expanded && expanded.frame.el === f.el && expanded.go) expanded.go();
       return;
     }
   });
@@ -379,9 +361,10 @@
     }
     return false;
   }
-  if ('MutationObserver' in window) new MutationObserver(function (changes) { if (bringsFrame(changes)) announce(); }).observe(document.documentElement, { childList: true, subtree: true, attributes: true, attributeFilter: ['src'] });
+  if ('MutationObserver' in window) new MutationObserver(function (changes) { if (expanded) dropLost(); if (bringsFrame(changes)) announce(); }).observe(document.documentElement, { childList: true, subtree: true, attributes: true, attributeFilter: ['src'] });
 
-  document.addEventListener('keydown', function (e) { if (e.key === 'Escape') collapse(); });
-  window.addEventListener('orientationchange', function () { if (expanded) setTimeout(function () { if (expanded && expanded.settled && !expanded.native) expanded.frame.el.style.height = vh(); }, 120); });
-  window.addEventListener('resize', function () { if (expanded && expanded.settled && !expanded.native) expanded.frame.el.style.height = vh(); });
+  // First in line, so one press closes the tour and not also a popup it sits in.
+  window.addEventListener('keydown', function (e) { if (e.key === 'Escape' && expanded) { e.stopImmediatePropagation(); collapse(); } }, true);
+  window.addEventListener('orientationchange', function () { if (expanded) setTimeout(function () { if (expanded && expanded.settled && !expanded.leaving) expanded.frame.el.style.height = vh(); }, 120); });
+  window.addEventListener('resize', function () { if (expanded && expanded.settled && !expanded.leaving) expanded.frame.el.style.height = vh(); });
 })();

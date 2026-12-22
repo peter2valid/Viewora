@@ -331,7 +331,7 @@ const stepTarget = computed(() => {
 function onKey(e: KeyboardEvent) {
   const t = e.target as HTMLElement | null
   if (t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.isContentEditable)) return
-  if (e.key === 'Escape' && ribbonOpen.value) ribbonOpen.value = false
+  if (e.key === 'Escape' && ribbonOpen.value) { ribbonOpen.value = false; e.preventDefault() }
   else if (active.value?.kind === 'photo' && (e.key === 'ArrowLeft' || e.key === 'ArrowRight') && !rootEl.value?.querySelector('.vsv:focus')) {
     stepPhoto(e.key === 'ArrowLeft' ? -1 : 1)
   }
