@@ -4,20 +4,19 @@ import { dockStartsOpen, hasOwnStartView, startSceneId } from '../shared/utils/v
 
 const tour = (dock?: string) => ({ space: { property_360_settings: [{ viewer_options: dock ? { dock } : null }] } })
 
-test('the owner\'s dock choice wins over the page default', () => {
-  assert.equal(dockStartsOpen(tour('closed'), true), false)
-  assert.equal(dockStartsOpen(tour('open'), false), true)
+test('the owner\'s dock choice wins', () => {
+  assert.equal(dockStartsOpen(tour('closed')), false)
+  assert.equal(dockStartsOpen(tour('open')), true)
 })
 
-test('no choice (or an old tour) keeps the page default', () => {
-  assert.equal(dockStartsOpen(tour(), true), true)
-  assert.equal(dockStartsOpen(tour(), false), false)
-  assert.equal(dockStartsOpen({ space: {} }, true), true)
-  assert.equal(dockStartsOpen(null, true), true)
+test('no choice (or an old tour) starts folded', () => {
+  assert.equal(dockStartsOpen(tour()), false)
+  assert.equal(dockStartsOpen({ space: {} }), false)
+  assert.equal(dockStartsOpen(null), false)
 })
 
 test('works on a space as well as a tour', () => {
-  assert.equal(dockStartsOpen({ property_360_settings: [{ viewer_options: { dock: 'closed' } }] }, true), false)
+  assert.equal(dockStartsOpen({ property_360_settings: [{ viewer_options: { dock: 'open' } }] }), true)
 })
 
 const withStart = (id?: string | null) => ({ space: { property_360_settings: [{ viewer_options: { start_scene_id: id } }] } })

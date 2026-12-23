@@ -4,7 +4,7 @@
 export type DockStart = 'open' | 'closed'
 
 export interface ViewerOptions {
-  /** The scene dock when a visitor opens the tour. Absent: the page's own default. */
+  /** The scene dock when a visitor opens the tour. Absent: folded. */
   dock?: DockStart
   /** Opening animation (shared/utils/viewerAdapters/introAnimation.ts). Absent: no camera move on load. */
   intro?: 'planet'
@@ -29,10 +29,9 @@ export function introStyle(tourOrSpace: any): 'planet' | null {
   return viewerOptionsOf(tourOrSpace).intro === 'planet' ? 'planet' : null
 }
 
-/** Does the dock start open? The owner's choice, else `fallback` (the page's default). */
-export function dockStartsOpen(tourOrSpace: any, fallback: boolean): boolean {
-  const dock = viewerOptionsOf(tourOrSpace).dock
-  return dock === 'open' ? true : dock === 'closed' ? false : fallback
+/** Does the dock start open? Only when the owner chose to show it: every other tour starts folded. */
+export function dockStartsOpen(tourOrSpace: any): boolean {
+  return viewerOptionsOf(tourOrSpace).dock === 'open'
 }
 
 /**

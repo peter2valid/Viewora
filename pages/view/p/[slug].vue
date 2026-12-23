@@ -423,7 +423,7 @@ const activeDockId = computed(() => heroItems.value[activeIndex.value]?.id ?? ''
 // popping open over an in-panorama nav arrow the instant fullscreen opens.
 const dockCollapsed = ref(true)
 // The owner's choice in Tour Settings (viewer_options.dock), once the tour has loaded.
-watch(() => tourData.value?.space?.id, (id) => { if (id) dockCollapsed.value = !dockStartsOpen(tourData.value, false) })
+watch(() => tourData.value?.space?.id, (id) => { if (id) dockCollapsed.value = !dockStartsOpen(tourData.value) })
 function onDockSelect(id: string) {
   const idx = heroItems.value.findIndex((item) => item.id === id)
   if (idx !== -1) setActiveRoom(idx)

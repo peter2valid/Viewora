@@ -1327,8 +1327,8 @@ function saveNadirCover() {
 
 // ── Scene dock on arrival (viewer_options.dock) ──────────────────────────────
 // Own request too: on a database without migration-viewer-options.sql only this fails.
-const savedDock = computed<DockStart>(() => dockStartsOpen(space.value, true) ? 'open' : 'closed')
-const dockDraft = ref<DockStart>('open')
+const savedDock = computed<DockStart>(() => dockStartsOpen(space.value) ? 'open' : 'closed')
+const dockDraft = ref<DockStart>('closed')
 // Opening animation (viewer_options.intro): off unless the owner turns it on.
 const savedIntro = computed(() => introStyle(space.value) === 'planet')
 const introDraft = ref(false)

@@ -24,6 +24,10 @@ export { GROUND_ARROW_CHEVRON } from './groundArrowLayout'
 export interface GroundArrowsController {
   /** Brighten the arrow pointing this way (the mouse cursor's target), or none. */
   highlightYaw: (yaw: number | null) => void
+  /** Where the arrows start, px from the top of the view; null while there are none to see or tap. */
+  top: () => number | null
+  /** Walk by the arrow nearest to straight ahead, as if it had been tapped. */
+  walkAhead: () => void
   destroy: () => void
 }
 
@@ -299,6 +303,18 @@ export function attachGroundArrows(
   if (!vt.state?.loadingNode) build(vt.getCurrentNode?.()?.id)
 
   return {
+    top() {
+      if (destroyed || root.classList.contains('vo-ga--hidden')) return null
+      const ys = arrows.flatMap(a => (a.anchor ? [a.anchor.y] : []))
+      return ys.length ? Math.min(...ys) : null
+    },
+    walkAhead() {
+      if (destroyed || opts.isBlocked() || !arrows.length) return
+      const yaw = Number(viewer.getPosition?.()?.yaw) || 0
+      const off = (a: Drawn) => Math.abs(angleDiff(a.link.yaw, yaw))
+      const { link } = arrows.reduce((best, a) => (off(a) < off(best) ? a : best))
+      opts.onWalk(link.targetSceneId, link.yaw)
+    },
     highlightYaw(yaw) {
       let best: ArrowLink | null = null
       if (yaw !== null) {

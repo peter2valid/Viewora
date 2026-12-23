@@ -216,6 +216,7 @@
 
     <!-- Interaction hint (shared with the car spin) — pointer-events:none so the first touch/click ALSO rotates the panorama -->
     <ViewerDragHint :show="showInteractionHint && !(journeys.length && journeyOn) && !props.journeyPreview" :touch="isTouchInput" />
+    <ViewerWalkHint :show="walkHintVisible" :above="walkHintAbove" :touch="isTouchInput" />
 
     <!-- Control stack: toggle always visible, rail hides with chrome.
          Hidden entirely when hideOwnChrome is set — the host page (e.g. the
@@ -906,6 +907,7 @@ import {
   type FloorPlanMapController,
 } from '~/shared/utils/viewerAdapters/floorPlanMap'
 import { attachFloorCursor, type FloorCursorController } from '~/shared/utils/viewerAdapters/floorCursor'
+import { createWalkHint, type WalkHint } from '~/shared/utils/walkHint'
 import { attachGroundArrows, type GroundArrowsController } from '~/shared/utils/viewerAdapters/groundArrows'
 import { attachSceneLimit, sceneLimitOf } from '~/shared/focus/sceneLimits'
 import { viewerOptionsOf, introStyle, dockStartsOpen, exploreOnlySceneIds, guidedOnlySceneIds, hasOwnStartView, startSceneId, withoutLinksInto } from '~/shared/utils/viewerOptions'
@@ -1134,12 +1136,12 @@ function applySceneLimit() {
 onUnmounted(() => { detachLimit?.(); detachLimit = null })
 const vtActiveNodeId = ref('')
 watch([vtActiveNodeId, vtTransitioning, vtHandle, () => props.tour], applySceneLimit, { flush: 'post' })
-// The dock starts open so visitors see every scene straight away, unless the
-// owner chose "folded" in Tour Settings (viewer_options.dock). With
+// The dock starts folded so the photo fills the screen, unless the owner chose
+// to show the scene list in Tour Settings (viewer_options.dock). With
 // hideOwnChrome the host page has its own dock and this one never renders,
 // so keep it collapsed there — otherwise hide-nav-arrows would hide the
 // walk-through arrows for good.
-const dockCollapsed = ref(!!props.hideOwnChrome || !dockStartsOpen(props.tour, true))
+const dockCollapsed = ref(!!props.hideOwnChrome || !dockStartsOpen(props.tour))
 // The tour can arrive after this component is set up: apply the owner's choice
 // once, when it does — unless the visitor has already opened or folded the dock.
 let dockTouched = false
@@ -1148,7 +1150,7 @@ watch(dockCollapsed, () => { if (!applyingDockChoice) dockTouched = true }, { fl
 watch(() => props.tour?.space?.id, (id, prev) => {
   if (!id || id === prev || dockTouched || props.hideOwnChrome) return
   applyingDockChoice = true
-  dockCollapsed.value = !dockStartsOpen(props.tour, true)
+  dockCollapsed.value = !dockStartsOpen(props.tour)
   applyingDockChoice = false
 }, { flush: 'sync' })
 
@@ -1340,6 +1342,62 @@ function teardownHintDismissListener() {
     hintDismissHandler = null
   }
 }
+
+// "Tap the arrows to move around": once, after the visitor has swiped and then
+// paused (shared/utils/walkHint.ts). Walking by any arrow, pin or key first
+// means they don't need it.
+const WALK_HINT_KEY = 'viewora-walk-hint-done'
+const walkHintVisible = ref(false)
+/** The top of the arrows as the hint comes up: it sits just above them. */
+const walkHintAbove = ref(0)
+let walkHint: WalkHint | null = null
+const walkHintHeld = new Set<number>()
+/** Where a finger went down on the hint's own arrow: a tap there walks too, or it would teach that arrows do nothing. */
+let walkHintTap: { x: number; y: number } | null = null
+/** Something else has the visitor's attention, or the arrows aren't there to tap. */
+const walkHintBlocked = computed(() => showInteractionHint.value || (journeys.value.length > 0 && journeyOn.value)
+  || autoplaying.value || showShareModal.value || showLeadForm.value || showPostTourModal.value || !!vtError.value
+  || vtTransitioning.value || vtFocusing.value || stereoActive.value || chromeHidden.value || !!routeGuide.value
+  || showVenue.value || showPhotos.value || showAerial.value || floorMapView.value === 'maximized')
+function onWalkHintDown(e: PointerEvent) {
+  if (!(e.target as HTMLElement | null)?.closest?.('.vt-canvas')) return
+  walkHintHeld.add(e.pointerId)
+  const icon = walkHintVisible.value ? viewerRootEl.value?.querySelector('.walk-hint__icon')?.getBoundingClientRect() : null
+  walkHintTap = icon && walkHintHeld.size === 1 && e.clientX >= icon.left - 10 && e.clientX <= icon.right + 10 && e.clientY >= icon.top - 10 && e.clientY <= icon.bottom + 10
+    ? { x: e.clientX, y: e.clientY } : null
+  walkHint?.down()
+}
+function onWalkHintUp(e: PointerEvent) {
+  if (!walkHintHeld.delete(e.pointerId) || walkHintHeld.size) return
+  walkHint?.up()
+  const tap = walkHintTap
+  walkHintTap = null
+  if (tap && e.type === 'pointerup' && Math.hypot(e.clientX - tap.x, e.clientY - tap.y) < 10) groundArrowsCtl?.walkAhead()
+}
+onMounted(() => {
+  if (props.journeyPreview) return
+  try { if (window.localStorage.getItem(WALK_HINT_KEY)) return } catch { /* private mode */ }
+  walkHint = createWalkHint({
+    canShow: () => {
+      const top = groundArrowsCtl?.top() ?? null
+      if (!vtReady.value || walkHintBlocked.value || top === null) return false
+      walkHintAbove.value = top
+      return true
+    },
+    setVisible: (on) => { walkHintVisible.value = on },
+    onDone: () => { try { window.localStorage.setItem(WALK_HINT_KEY, 'true') } catch { /* private mode */ } },
+  })
+  window.addEventListener('pointerdown', onWalkHintDown, { capture: true, passive: true })
+  window.addEventListener('pointerup', onWalkHintUp, { capture: true, passive: true })
+  window.addEventListener('pointercancel', onWalkHintUp, { capture: true, passive: true })
+})
+watch(() => walkHintVisible.value && walkHintBlocked.value, (covered) => { if (covered) walkHint?.interrupt() })
+onUnmounted(() => {
+  walkHint?.destroy()
+  window.removeEventListener('pointerdown', onWalkHintDown, { capture: true })
+  window.removeEventListener('pointerup', onWalkHintUp, { capture: true })
+  window.removeEventListener('pointercancel', onWalkHintUp, { capture: true })
+})
 
 // A self-hosted copy has no Viewora embed address to hand out, so it hides that tab.
 const shareTabs = ([
@@ -3467,6 +3525,7 @@ async function walkThroughFloorCursor(handle: PsvViewerHandle, targetSceneId: st
   navVia = isDoor ? 'door' : via
   pendingEntry = null
   walkedInto = targetSceneId
+  if (via !== 'venue-guide') walkHint?.walked()
   try {
     const plan = walkTo(targetSceneId, yaw, afterId, face, reverse)
     const walk = isDoor ? doorWalk(plan, { corners: door!.corners!, view: door!.view }) : plan
