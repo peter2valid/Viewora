@@ -317,7 +317,11 @@ useHead(computed(() => {
 .embed-viewer[data-fs]:not([data-fs="settle"]) .brand-card { opacity: 0 !important; pointer-events: none !important; transition: none !important; }
 /* After pressing full screen, its label waits for the pointer to move. */
 .embed-viewer[data-fs-hush] :deep([data-tooltip]::before) { display: none !important; }
-/* Until the viewer has redrawn at a new size, keep showing its last picture, filling the frame without distortion. */
+/* Until the viewer has redrawn at a new size, keep showing its last picture, filling the frame without distortion.
+   The canvas's own box needs a size too: without one, 100% of it means nothing and the canvas falls back to its
+   size in pixels, a small picture in the corner of the library's white background. */
+.embed-viewer :deep(.psv-container) { background: #000; }
+.embed-viewer :deep(.psv-canvas-container) { width: 100%; height: 100%; }
 .embed-viewer :deep(.psv-canvas) { width: 100% !important; height: 100% !important; object-fit: cover; }
 
 /* Car tour: on narrow embeds the brand card (top-left) would cover the Exterior/Interior/Details

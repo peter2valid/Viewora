@@ -22,3 +22,19 @@ test('a car photo looks the same just before and just after the tour gets its fu
     }
   assert.deepEqual(fitPartRect({ w: 500, h: 300 }, img, 'cover', null), fitRect({ w: 500, h: 300 }, img, 'cover'))
 })
+
+// Until it is redrawn at a new size, the 360 canvas is stretched over the tour. Its own
+// box (from the library, sized by nothing) must fill the tour, or the canvas shows at its
+// size in pixels: a small picture in the corner of a white page.
+test('the 360 canvas and the box around it both fill the tour', () => {
+  const page = readFileSync(new URL('../pages/embed/[slug].vue', import.meta.url), 'utf8')
+  assert.match(page, /:deep\(\.psv-canvas-container\) \{ width: 100%; height: 100%; \}/)
+  assert.match(page, /:deep\(\.psv-canvas\) \{ width: 100% !important; height: 100% !important; object-fit: cover; \}/)
+})
+
+// The tour answers every hello with its first frame, so a hello back never ends.
+test('embed.js does not greet a first frame', () => {
+  const js = readFileSync(new URL('../public/embed.js', import.meta.url), 'utf8')
+  const stop = js.indexOf("if (d.type === 'first-frame') { reveal(f); return; }")
+  assert.ok(stop > 0 && stop < js.indexOf("type: 'hello'", js.indexOf("window.addEventListener('message'")))
+})

@@ -362,8 +362,9 @@
       var f = frames[i];
       // Only trust the real iframe window, from the real Viewora origin.
       if (e.source !== f.el.contentWindow || e.origin !== f.origin) continue;
+      // The tour answers a hello with its first frame: greeting that back would never end.
+      if (d.type === 'first-frame') { reveal(f); return; }
       reply(f.el, f.origin, { type: 'hello', grows: true });
-      if (d.type === 'first-frame') reveal(f);
       if (d.type === 'fullscreen' && d.action === 'enter') expand(f);
       if (d.type === 'fullscreen-still' && expanded && expanded.frame.el === f.el && expanded.still) expanded.still(d.picture);
       if (d.type === 'fullscreen-ready' && f.el.__vwReady) f.el.__vwReady();
