@@ -216,7 +216,7 @@
 
     <!-- Interaction hint (shared with the car spin) — pointer-events:none so the first touch/click ALSO rotates the panorama -->
     <ViewerDragHint :show="showInteractionHint && !(journeys.length && journeyOn) && !props.journeyPreview" :touch="isTouchInput" />
-    <ViewerWalkHint :show="walkHintVisible" :above="walkHintAbove" :touch="isTouchInput" />
+    <ViewerWalkHint :show="walkHintVisible" :words-above="walkHintWordsAbove" :touch="isTouchInput" />
 
     <!-- Control stack: toggle always visible, rail hides with chrome.
          Hidden entirely when hideOwnChrome is set — the host page (e.g. the
@@ -1343,13 +1343,15 @@ function teardownHintDismissListener() {
   }
 }
 
-// "Tap the arrows to move around": once, after the visitor has swiped and then
-// paused (shared/utils/walkHint.ts). Walking by any arrow, pin or key first
+// "Tap the arrows to move around": once, 2 s after the visitor's first swipe
+// (shared/utils/walkHint.ts). Walking by any arrow, pin or key first
 // means they don't need it.
 const WALK_HINT_KEY = 'viewora-walk-hint-done'
 const walkHintVisible = ref(false)
-/** The top of the arrows as the hint comes up: it sits just above them. */
-const walkHintAbove = ref(0)
+/** Its words go over its arrow, not under, where they'd cover the real arrows. */
+const walkHintWordsAbove = ref(false)
+/** How far below the middle of the view the words reach when they're under (WalkHint.vue), plus a gap. */
+const WALK_HINT_REACH_PX = 112
 let walkHint: WalkHint | null = null
 const walkHintHeld = new Set<number>()
 /** Where a finger went down on the hint's own arrow: a tap there walks too, or it would teach that arrows do nothing. */
@@ -1381,7 +1383,7 @@ onMounted(() => {
     canShow: () => {
       const top = groundArrowsCtl?.top() ?? null
       if (!vtReady.value || walkHintBlocked.value || top === null) return false
-      walkHintAbove.value = top
+      walkHintWordsAbove.value = top < (vtContainerEl.value?.clientHeight ?? 0) / 2 + WALK_HINT_REACH_PX
       return true
     },
     setVisible: (on) => { walkHintVisible.value = on },

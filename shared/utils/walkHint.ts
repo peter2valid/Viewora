@@ -1,25 +1,18 @@
 // "Tap the arrows to move around": when a first-time visitor sees it.
-// It comes after they have looked around (the "Swipe to explore" hint's job),
-// once their finger has been off the picture for a moment, never mid-swipe.
+// It follows "Swipe to explore": 2 s after they've done that first swipe,
+// whether or not they go on swiping (waiting for a pause made it come ~15 s
+// late for people who kept looking around).
 
-/** Finger off the picture this long: they have stopped to look. */
-export const WALK_HINT_QUIET_MS = 2500
-/** Someone who keeps swiping never stops that long: after this much looking around… */
-export const WALK_HINT_LATE_MS = 8000
-/** …a shorter pause will do. */
-export const WALK_HINT_LATE_QUIET_MS = 1000
+/** After the first swipe ends. */
+export const WALK_HINT_DELAY_MS = 2000
+/** One long first drag: don't wait for the finger to lift any longer than this. */
+export const WALK_HINT_LONG_DRAG_MS = 4000
 /** On screen: two turns of its 2.4 s animation, then it leaves by itself. */
 export const WALK_HINT_SHOW_MS = 4800
-/** Touched away sooner than this, it wasn't read: it may come back at the next pause. */
-export const WALK_HINT_READ_MS = 1200
-export const WALK_HINT_MAX_SHOWS = 3
+/** Long enough to have read it: from here a touch sends it away. Sooner, it stays through the swipe. */
+export const WALK_HINT_READ_MS = 2000
 /** Something is over the arrows (a card, a map, a guided visit): look again this often. */
-const RETRY_MS = 500
-
-/** How long to wait from the last lift of the finger. `sinceFirst`: from the first touch to that lift. */
-export function walkHintDelay(sinceFirst: number): number {
-  return sinceFirst >= WALK_HINT_LATE_MS ? WALK_HINT_LATE_QUIET_MS : WALK_HINT_QUIET_MS
-}
+const RETRY_MS = 250
 
 export interface WalkHintDeps {
   /** Are the arrows on screen, with nothing else asking for attention? */
@@ -33,9 +26,10 @@ export interface WalkHintDeps {
 /** Tell it about touches on the picture and about walks; it decides when to show. */
 export function createWalkHint({ canShow, setVisible, onDone, now = () => performance.now() }: WalkHintDeps) {
   let timer: ReturnType<typeof setTimeout> | null = null
-  let firstTouch: number | null = null
+  /** When it is due: set by the first touch, brought forward by its end, then fixed. */
+  let due: number | null = null
+  let swiped = false
   let shownAt: number | null = null
-  let shows = 0
   let done = false
 
   const clear = () => { if (timer) clearTimeout(timer); timer = null }
@@ -54,7 +48,6 @@ export function createWalkHint({ canShow, setVisible, onDone, now = () => perfor
   }
   function tryShow() {
     if (!canShow()) { after(RETRY_MS, tryShow); return }
-    shows++
     shownAt = now()
     setVisible(true)
     after(WALK_HINT_SHOW_MS, finish)
@@ -64,23 +57,23 @@ export function createWalkHint({ canShow, setVisible, onDone, now = () => perfor
     /** A finger or the mouse button went down on the picture. */
     down() {
       if (done) return
-      firstTouch ??= now()
-      const read = shownAt !== null && now() - shownAt >= WALK_HINT_READ_MS
-      if (read || (shownAt !== null && shows >= WALK_HINT_MAX_SHOWS)) { finish(); return }
-      clear()
-      hide()
+      if (due === null) {
+        due = now() + WALK_HINT_LONG_DRAG_MS
+        after(WALK_HINT_LONG_DRAG_MS, tryShow)
+      } else if (shownAt !== null && now() - shownAt >= WALK_HINT_READ_MS) finish()
     },
-    /** …and came off again. */
+    /** ...and came off again. Only the first time counts. */
     up() {
-      if (done || firstTouch === null) return
-      after(walkHintDelay(now() - firstTouch), tryShow)
+      if (done || due === null || swiped) return
+      swiped = true
+      const wait = Math.min(due, now() + WALK_HINT_DELAY_MS) - now()
+      if (wait > 0) after(wait, tryShow)
     },
     /** Something took over the picture (a card, a visit, VR): step aside, and come back after it. */
     interrupt() {
       if (done || shownAt === null) return
       hide()
-      if (shows >= WALK_HINT_MAX_SHOWS) finish()
-      else after(WALK_HINT_QUIET_MS, tryShow)
+      after(WALK_HINT_DELAY_MS, tryShow)
     },
     /** They walked by an arrow, a pin or the floor: they know. */
     walked: finish,
