@@ -3758,7 +3758,11 @@ onMounted(() => {
       const nextScenes = tourScenes.value.slice(1, 3)
       const conn = (navigator as any).connection
       if (conn?.saveData || /(^|-)2g$/.test(conn?.effectiveType || '')) return
+      const light = panoModeFor(panoRoute.path, panoRoute.query.pano) !== 'off'
       for (const s of nextScenes) {
+        // The light viewer never shows this picture for a room with light files,
+        // and warms the rooms behind the arrows itself.
+        if (light && s.pano) continue
         // Warm the same resized preview the viewer will request (was the raw
         // 600 KB thumbnail.jpg, a different URL that never got reused).
         const preview = sceneImageUrl(s)

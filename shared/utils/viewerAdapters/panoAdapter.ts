@@ -413,6 +413,13 @@ export class PanoAdapter extends SingleImageAdapter {
     return textureData
   }
 
+  /** The room on screen is still sharpening: rooms ahead wait their turn on the line. */
+  vwBusy(): boolean {
+    // @ts-ignore PSV internals
+    const td: any = this.viewer?.state?.textureData
+    return !!td && this.pending.has(td)
+  }
+
   /** Rooms whose first view is sharp (what the opening screen waits for). */
   private viewSharp = new WeakSet<object>()
   /** The part of the room on screen is sharp, or won't get sharper. */

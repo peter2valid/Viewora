@@ -381,9 +381,18 @@ function panoActive(): boolean {
  */
 function prefetchPanoPreview(scene: TourScene): boolean {
   if (!panoActive()) return false
-  void preloadPreview(usablePano(scene)?.preview.url ?? scene.imageUrl)
-  if (fastLink()) prefetchPanoTiles(panoTilesOf(scene))
+  preloadPanoRoom(scene, fastLink())
   return true
+}
+
+/**
+ * A room's first picture, then (if asked) its 32 tiles. In that order: together
+ * they shared a slow line, and the visitor waited ~2 s longer to arrive for a
+ * 30 KB preview stuck behind 700 KB of tiles (measured at 1.6 Mbit/s).
+ */
+function preloadPanoRoom(scene: TourScene, tiles: boolean): void {
+  void preloadPreview(usablePano(scene)?.preview.url ?? scene.imageUrl)
+    .then(() => { if (tiles) prefetchPanoTiles(panoTilesOf(scene)) })
 }
 
 function fastLink(): boolean {
@@ -2632,9 +2641,12 @@ export async function initVirtualTourViewer(
       )].slice(0, PREFETCH_LATER_ROOMS)
       for (const id of linkedIds) {
         const target = scenes.find(s => s.id === id)
-        if (target && !panoActive()) {
+        if (target && panoActive()) {
+          // Light viewer: only the first picture (≤50 KiB with the light files),
+          // so an arrow answers at once on a slow line. Its tiles wait for the click.
+          if (prefetchAllowed()) preloadPanoRoom(target, false)
+        } else if (target) {
           // Preview into the browser cache, so PSV has it the moment we walk there.
-          // (Not with ?pano=1: no speculative downloads; see prefetchPanoPreview.)
           void preloadPreview(target.imageUrl)
           prefetchSceneTiles(target, resolvedPerformanceMode, 'later')
         }
@@ -2799,7 +2811,7 @@ export async function vtWalkToNode(
   // and its tiles (for the sharp picture), all downloading during the walk.
   else {
     const sc = _panoSceneByNode.get(nodeId)
-    if (sc) { void preloadPreview(usablePano(sc)?.preview.url ?? sc.imageUrl); if (!opts.pass) prefetchPanoTiles(panoTilesOf(sc)) }
+    if (sc) preloadPanoRoom(sc, !opts.pass)
   }
   // Leaving: the room's tiles that haven't started downloading are dropped
   // (and the spotlight warm-up stopped), so the next room's picture doesn't
