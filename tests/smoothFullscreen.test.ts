@@ -1,7 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { boxOnScreen, growStart } from '../shared/utils/smoothFullscreen'
-import { isEmbedPath } from '../shared/utils/viewerAdapters/panoAdapter'
 
 /** Where the visible part of the stage lands on the screen at the start. */
 function visible(box: { x: number; y: number; w: number; h: number }, W: number, H: number) {
@@ -27,8 +26,4 @@ test('an unknown or impossible place on the screen: grow from the middle', () =>
   assert.deepEqual(boxOnScreen(null, 400, 300, 1400, 900), { x: 500, y: 300, w: 400, h: 300 })
   assert.deepEqual(boxOnScreen({ x: 5000, y: 20 }, 400, 300, 1400, 900), { x: 500, y: 300, w: 400, h: 300 })
   assert.deepEqual(boxOnScreen({ x: 60, y: 90 }, 400, 300, 1400, 900), { x: 60, y: 90, w: 400, h: 300 })
-})
-test('only embed pages draw the light way by default', () => {
-  assert.ok(isEmbedPath('/embed/onyx')); assert.ok(isEmbedPath('/spin/audi'))
-  assert.ok(!isEmbedPath('/p/onyx')); assert.ok(!isEmbedPath('/app/embed/x'))
 })

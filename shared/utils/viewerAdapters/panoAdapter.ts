@@ -1,7 +1,6 @@
-// The single-image viewer (Phase 2, see Notes/Sol reply.txt). On by default in
-// embeds (/embed, /spin), where it matters most: the tour shares the page and the
-// graphics chip with the site around it. `?pano=0` there = the tiled viewer.
-// Elsewhere it is still a test switch, `?pano=1`.
+// The single-image viewer (Phase 2, see Notes/Sol reply.txt). The normal viewer
+// on every tour page (tourPath.ts); `?pano=0` = the tiled viewer. The editor
+// keeps the tiled one unless `?pano=1`.
 //
 // Draws each scene as one image on one sphere (2 draws a frame instead of ~514,
 // which the drag tests showed is what makes the tiled viewer stutter), using the
@@ -10,7 +9,8 @@
 //   2. the 4096 image is fetched and decoded off the main thread meanwhile, and
 //      swapped in once the room is on screen and the view is still, so its one
 //      big GPU upload never lands in the middle of a drag or a room change.
-// A scene without those files is stitched from its medium tiles (as ?single=1).
+// A scene without those files opens on its resized thumbnail and is sharpened
+// from its medium tiles the same way.
 // Devices that ask to save data, report a slow connection, or can't hold a 4096
 // texture keep the normal tiled viewer: see panoEligibility().
 //
@@ -19,20 +19,16 @@
 
 import { DataTexture, LinearFilter, LinearMipmapLinearFilter, Mesh, MeshBasicMaterial, RGBAFormat, Scene, SphereGeometry, Texture, UnsignedByteType, Vector2 } from 'three'
 import { decodeBlobInWorker, decodeTileInWorker } from './SceneSafeTilesAdapter'
-import { SingleImageAdapter } from './singleImageAdapter'
+import { SingleImageAdapter, stitch } from './singleImageAdapter'
+import { panoModeFor } from './tourPath'
+
+export { isEmbedPath } from './tourPath'
 
 export interface PanoAsset { url: string; width: number; height: number; bytes?: number; format?: string }
 export interface ScenePano { v: number; tiles: string; preview: PanoAsset; base: PanoAsset }
 
-export function isEmbedPath(path: string): boolean { return /^\/(embed|spin)\//.test(path) }
-
 export function panoMode(): 'off' | 'on' | 'force' {
-  try {
-    const v = new URLSearchParams(location.search).get('pano')
-    if (v === 'force') return 'force'
-    if (v === '1') return 'on'
-    return v !== '0' && isEmbedPath(location.pathname) ? 'on' : 'off'
-  } catch { return 'off' }
+  try { return panoModeFor(location.pathname, new URLSearchParams(location.search).get('pano')) } catch { return 'off' }
 }
 
 /** The scene's single-image files, only when they belong to the tiles it names. */
@@ -56,12 +52,9 @@ export function panoEligibility(): { ok: boolean; reason: string } {
   try {
     const c: any = (navigator as any).connection
     if (c?.saveData) return { ok: false, reason: 'save-data' }
-    // A phone reports 3g often, and an embed there needs the light drawing most:
-    // its whole sharp picture is ~0.7 MB, no more than the tiled viewer loads.
+    // A phone reports 3g often, and needs the light drawing most: its whole sharp picture is ~0.7 MB, no more than the tiled viewer loads.
     if (/(^|-)2g$/.test(String(c?.effectiveType || ''))) return { ok: false, reason: `slow (${c.effectiveType})` }
-    const embed = isEmbedPath(location.pathname)
-    if (!embed && c && /^3g$/.test(String(c.effectiveType || ''))) return { ok: false, reason: `slow (${c.effectiveType})` }
-    if (c && typeof c.downlink === 'number' && c.downlink > 0 && c.downlink < (embed ? 0.7 : 2)) return { ok: false, reason: `slow (${c.downlink} Mbit/s)` }
+    if (c && typeof c.downlink === 'number' && c.downlink > 0 && c.downlink < 0.7) return { ok: false, reason: `slow (${c.downlink} Mbit/s)` }
   } catch { /* no hints: treat as unknown */ }
   try {
     const gl = document.createElement('canvas').getContext('webgl2') || document.createElement('canvas').getContext('webgl')
@@ -162,10 +155,18 @@ function bitmapTexture(bitmap: ImageBitmap): Texture {
 const IDLE_MS = 250        // the view counts as still after this long without moving
 const USER_IDLE_MS = 200   // the visitor counts as done after this long without touching (drag glide is ~160 ms)
 const IN_FLIGHT = 4        // tiles decoding at once (in the worker pool)
+const VIEW_TILES = 12       // nearest tiles that fill a normal view (of 32)
 const MAX_DEFER_MS = 4000  // never hold the sharp image back longer than this
 const GIVE_UP_MS = 30000   // a room that never comes on screen: drop its sharp image
 
-interface Upgrade { base: PanoAsset; started?: Promise<Texture | null> }
+interface Upgrade {
+  base: PanoAsset
+  /** The whole sharp picture, if it can't be built from the tiles; null = there is none. */
+  whole: () => Promise<Texture | null>
+  /** No single file behind the tiles: a tile that won't load is left soft, the rest still sharpen. */
+  skipMissing?: boolean
+  started?: Promise<Texture | null>
+}
 
 export class PanoAdapter extends SingleImageAdapter {
   static override readonly id: string = 'pano-single'
@@ -330,7 +331,7 @@ export class PanoAdapter extends SingleImageAdapter {
 
   override async loadTexture(panorama: any, loader = true, newPanoData?: any, useXmp?: boolean): Promise<any> {
     const pano: ScenePano | null = panorama?.vwPano ?? null
-    if (!pano) return super.loadTexture(panorama, loader, newPanoData, useXmp) // stitch from tiles
+    if (!pano) return this.loadFromThumbnail(panorama, loader, newPanoData, useXmp)
     const kept = this.sharpKept.get(pano.base.url)
     if (kept) {
       // Been here recently: the sharp picture is still on the GPU.
@@ -356,8 +357,69 @@ export class PanoAdapter extends SingleImageAdapter {
       panoData: { isEquirectangular: true, fullWidth: w, fullHeight: h, croppedWidth: w, croppedHeight: h, croppedX: 0, croppedY: 0, poseHeading: 0, posePitch: 0, poseRoll: 0 },
       cacheKey: pano.preview.url,
     }
-    this.pending.set(textureData, { base: pano.base })
+    this.pending.set(textureData, { base: pano.base, whole: async () => { const bm = await loadBitmap(pano.base.url).catch(() => null); return bm ? bitmapTexture(bm) : null } })
     return textureData
+  }
+
+  /**
+   * A room without the light files: its resized thumbnail is the first picture,
+   * then the medium tiles sharpen it in place. (It used to wait for all 32
+   * tiles before the visitor could arrive: 5 s median, up to 20 s.) A room with
+   * no tiles yet stays on the thumbnail.
+   */
+  private async loadFromThumbnail(panorama: any, loader: boolean, newPanoData: any, useXmp?: boolean): Promise<any> {
+    const src: string = panorama?.baseUrl ?? ''
+    const tiles: PanoTiles | null = panorama?.vwTiles ?? null
+    const firstTile: string | null = panorama?.tileUrl?.(0, 0, 0) ?? null
+    const key = tiles ? tiles.url(0, 0) : firstTile || src
+    const w = 4096, h = 2048
+    const panoData = { isEquirectangular: true, fullWidth: w, fullHeight: h, croppedWidth: w, croppedHeight: h, croppedX: 0, croppedY: 0, poseHeading: 0, posePitch: 0, poseRoll: 0 }
+    const kept = this.sharpKept.get(key)
+    if (kept) {
+      this.sharpKept.delete(key); this.sharpKept.set(key, kept)
+      return { panorama, texture: kept, cacheKey: key, panoData }
+    }
+    let bitmap: ImageBitmap
+    try {
+      if (!src) throw new Error('no thumbnail')
+      // The page's own fetch: it falls back to the original if the resize fails,
+      // and finds what the click already downloaded.
+      const res = await fetch(src, { mode: 'cors', credentials: 'omit' })
+      if (!res.ok) throw new Error(`HTTP ${res.status}: ${src}`)
+      const blob = await res.blob()
+      bitmap = await decodeBlobInWorker(blob) ?? await createImageBitmap(blob, BITMAP_OPTS)
+    } catch (err) {
+      if (!firstTile) throw err
+      console.warn('[Viewora] room thumbnail failed, joining its tiles instead:', err)
+      return super.loadTexture(panorama, loader, newPanoData, useXmp)
+    }
+    const textureData = { panorama, texture: bitmapTexture(bitmap), panoData, cacheKey: src }
+    if (firstTile) {
+      this.pending.set(textureData, {
+        base: { url: key, width: w, height: h },
+        skipMissing: true,
+        whole: async () => {
+          const canvas = await stitch(panorama).catch(() => null)
+          if (!canvas) return null
+          const t = new Texture(canvas)
+          t.generateMipmaps = true
+          t.minFilter = LinearMipmapLinearFilter
+          t.anisotropy = 4
+          t.needsUpdate = true
+          return t
+        },
+      })
+    }
+    return textureData
+  }
+
+  /** Rooms whose first view is sharp (what the opening screen waits for). */
+  private viewSharp = new WeakSet<object>()
+  /** The part of the room on screen is sharp, or won't get sharper. */
+  vwViewCovered(): boolean {
+    // @ts-ignore PSV internals
+    const td: any = this.viewer?.state?.textureData
+    return !!td && (!this.pending.has(td) || this.viewSharp.has(td))
   }
 
   /**
@@ -375,7 +437,7 @@ export class PanoAdapter extends SingleImageAdapter {
    * Returns the picture ('shown' when it is already on the sphere);
    * 'fallback': it couldn't (the base file is used instead); 'gone': the room was left.
    */
-  private async buildFromTiles(td: any, tiles: PanoTiles, base: PanoAsset): Promise<{ tex: Texture; shown: boolean } | 'fallback' | 'gone'> {
+  private async buildFromTiles(td: any, tiles: PanoTiles, base: PanoAsset, skipMissing = false): Promise<{ tex: Texture; shown: boolean; skipped?: number } | 'fallback' | 'gone'> {
     // @ts-ignore PSV internals
     const viewer: any = this.viewer
     const gl = viewer?.renderer?.renderer
@@ -424,13 +486,17 @@ export class PanoAdapter extends SingleImageAdapter {
       viewer.needsUpdate()
     }
     const at = new Vector2()
-    let next = 0, failed = false
+    let next = 0, failed = false, skipped = 0
     let lastFrame = 0
     while (next < order.length) {
       const [c0, r0] = order[next]!
       want(order[next]); want(order[next + IN_FLIGHT - 1])
       const first = await decoded.get(key(c0, r0))
-      if (!first) { failed = true; break }
+      if (!first) {
+        if (!skipMissing || !shown) { failed = true; break }
+        skipped++; next++
+        continue
+      }
       // Pause while the visitor drags or a walk is under way; then on a fresh frame.
       while (!gone() && (this.userBusy() || viewer.state?.transitionAnimation)) await new Promise(r => setTimeout(r, 100))
       const t = await nextFrame()
@@ -445,7 +511,7 @@ export class PanoAdapter extends SingleImageAdapter {
         const [c, r] = order[next]!
         const k = key(c, r)
         const bm = done.get(k)
-        if (!bm) { if (bm === null) failed = true; break }
+        if (!bm) { if (bm === null && !skipMissing) failed = true; break }
         copies++
         const src = new Texture(bm as any)
         at.set(c * tileW, H - r * tileH - bm.height)
@@ -457,6 +523,7 @@ export class PanoAdapter extends SingleImageAdapter {
         if (failed) break
       }
       if (copies && shown) viewer.needsUpdate()
+      if (shown && next >= VIEW_TILES) this.viewSharp.add(td)
       if (failed) break
     }
     if (failed || next < order.length) {
@@ -466,7 +533,17 @@ export class PanoAdapter extends SingleImageAdapter {
       if (gone()) return 'gone'
       return shown ? { tex: target, shown, partial: true } as any : 'fallback'
     }
-    return { tex: target, shown }
+    // Incomplete: on screen, but not kept for later, so coming back tries again.
+    if (skipped) {
+      try {
+        const ctx: WebGL2RenderingContext = gl.getContext()
+        gl.state.bindTexture(ctx.TEXTURE_2D, gl.properties.get(target).__webglTexture)
+        ctx.generateMipmap(ctx.TEXTURE_2D)
+        gl.state.bindTexture(ctx.TEXTURE_2D, null)
+      } catch { /* zoomed out: stays soft */ }
+      viewer.needsUpdate()
+    }
+    return { tex: target, shown, skipped }
   }
 
   /**
@@ -587,7 +664,7 @@ export class PanoAdapter extends SingleImageAdapter {
     job.started = (async () => {
       const tiles: PanoTiles | null = td.panorama?.vwTiles ?? null
       if (tiles) {
-        const built: any = await this.buildFromTiles(td, tiles, job.base).catch(() => 'fallback' as const)
+        const built: any = await this.buildFromTiles(td, tiles, job.base, job.skipMissing).catch(() => 'fallback' as const)
         if (built === 'gone') return null
         if (built !== 'fallback') {
           if (!built.shown) return built.tex
@@ -595,14 +672,13 @@ export class PanoAdapter extends SingleImageAdapter {
           // A tile failed (partial): the whole base file finishes it, swapped in below.
           if (!built.partial) {
             this.pending.delete(td)
-            this.keepSharp(job.base.url, built.tex)
+            if (!built.skipped) this.keepSharp(job.base.url, built.tex)
             return null
           }
         }
       }
       if (!(await this.whenStill(td))) return null
-      const bm = await loadBitmap(job.base.url).catch(() => null)
-      return bm ? bitmapTexture(bm) : null
+      return job.whole()
     })()
     const sharp = await job.started
     if (!sharp) { this.pending.delete(td); return } // keep what is on screen; nothing breaks

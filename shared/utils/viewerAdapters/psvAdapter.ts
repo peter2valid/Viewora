@@ -21,7 +21,8 @@ import { SceneSafeTilesAdapter } from './SceneSafeTilesAdapter'
 import { installDragFeel } from './dragFeel'
 import { SingleImageAdapter, singleImageMode } from './singleImageAdapter'
 import { installSteadyResize } from '../smoothFullscreen'
-import { PanoAdapter, panoEligibility, prefetchPanoTiles, usablePano, type PanoTiles } from './panoAdapter'
+import { isEmbedPath } from './tourPath'
+import { PanoAdapter, panoEligibility, panoMode, prefetchPanoTiles, usablePano, type PanoTiles } from './panoAdapter'
 import { tileLevelSizeScale, tilesInBox } from './tileLevel'
 import { buildCardStyleEl, isCardStyle } from './cardStyles'
 import { openMediaLightbox, youtubeId, youtubeThumb } from './mediaLightbox'
@@ -360,14 +361,16 @@ export function prefetchSceneTiles(scene: TourScene, performanceMode: 'lite' | '
   restartPrefetch()
 }
 
-// ?pano=1 (panoAdapter.ts): one decision per page, logged once.
-let _panoActive: boolean | null = null
+// The light viewer (panoAdapter.ts): the device is checked once, logged once.
+// The page is asked each time: an owner goes from a tour to the editor (tiled)
+// without a page load.
+let _panoDevice: boolean | null = null
 function panoActive(): boolean {
-  if (_panoActive !== null) return _panoActive
-  if (typeof window === 'undefined' || singleImageMode()) return (_panoActive = false)
+  if (typeof window === 'undefined' || singleImageMode() || panoMode() === 'off') return false
+  if (_panoDevice !== null) return _panoDevice
   const e = panoEligibility()
-  if (e.reason !== 'off') console.info(`[Viewora] ?pano: ${e.ok ? 'single-image viewer' : `tiled viewer (${e.reason})`}`)
-  return (_panoActive = e.ok)
+  console.info(`[Viewora] ?pano: ${e.ok ? 'single-image viewer' : `tiled viewer (${e.reason})`}`)
+  return (_panoDevice = e.ok)
 }
 
 /**
@@ -378,11 +381,8 @@ function panoActive(): boolean {
  */
 function prefetchPanoPreview(scene: TourScene): boolean {
   if (!panoActive()) return false
-  const p = usablePano(scene)
-  if (p) {
-    void preloadPreview(p.preview.url)
-    if (fastLink()) prefetchPanoTiles(panoTilesOf(scene))
-  }
+  void preloadPreview(usablePano(scene)?.preview.url ?? scene.imageUrl)
+  if (fastLink()) prefetchPanoTiles(panoTilesOf(scene))
   return true
 }
 
@@ -1442,11 +1442,11 @@ function canUseFullResLevel(scene: TourScene, performanceMode: 'lite' | 'full'):
  */
 function buildPanorama(scene: TourScene, performanceMode: 'lite' | 'full' = 'full', useKtx2 = false) {
   const tiles: any = buildTilePanorama(scene, performanceMode, useKtx2)
-  // The single-image viewer reads the scene's files from here; without them it stitches the tiles.
+  // The single-image viewer reads the scene's files from here; without them it starts from the thumbnail.
   if (panoActive() && tiles && typeof tiles === 'object') {
     const pano = usablePano(scene)
     // The medium tiles are the same 4096 image in 32 pieces: the sharp image is built from them (panoAdapter.ts).
-    if (pano) return { ...tiles, vwPano: pano, vwTiles: panoTilesOf(scene) }
+    return { ...tiles, vwPano: pano, vwTiles: panoTilesOf(scene) }
   }
   return tiles
 }
@@ -2165,8 +2165,9 @@ export interface OpeningInfo {
 function waitForOpeningView(viewer: any, isCancelled: () => boolean): Promise<OpeningInfo> {
   const adapter = viewer.adapter
   const t0 = performance.now()
-  // Adapters without staged tiles (single image, ?pano): the preview is the room.
-  if (typeof adapter?.vwViewCovered !== 'function') return Promise.resolve({ sharp: true, waitedMs: 0 })
+  // Adapters without staged tiles (?single): the preview is the room. Embeds open
+  // on the preview too: their page already shows the poster until the tour is up.
+  if (typeof adapter?.vwViewCovered !== 'function' || (panoActive() && isEmbedPath(location.pathname))) return Promise.resolve({ sharp: true, waitedMs: 0 })
   const conn = (navigator as any).connection
   const slow = !!conn?.saveData || /(^|-)2g$/.test(String(conn?.effectiveType ?? ''))
   const cap = slow ? OPENING_SHARP_WAIT_SLOW_MS : OPENING_SHARP_WAIT_MS
@@ -2798,8 +2799,7 @@ export async function vtWalkToNode(
   // and its tiles (for the sharp picture), all downloading during the walk.
   else {
     const sc = _panoSceneByNode.get(nodeId)
-    const p = sc ? usablePano(sc) : null
-    if (p) { void preloadPreview(p.preview.url); if (!opts.pass) prefetchPanoTiles(panoTilesOf(sc!)) }
+    if (sc) { void preloadPreview(usablePano(sc)?.preview.url ?? sc.imageUrl); if (!opts.pass) prefetchPanoTiles(panoTilesOf(sc)) }
   }
   // Leaving: the room's tiles that haven't started downloading are dropped
   // (and the spotlight warm-up stopped), so the next room's picture doesn't

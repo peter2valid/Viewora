@@ -33,7 +33,7 @@ async function loadBitmap(url: string): Promise<ImageBitmap> {
   return createImageBitmap(await res.blob())
 }
 
-async function stitch(p: TileConfig): Promise<HTMLCanvasElement> {
+export async function stitch(p: TileConfig): Promise<HTMLCanvasElement> {
   const lvl = p.levels?.[0] ?? { width: p.width ?? MAX_WIDTH, cols: p.cols ?? 1, rows: p.rows ?? 1 }
   const fullW = Math.min(MAX_WIDTH, lvl.width)
   const canvas = document.createElement('canvas')

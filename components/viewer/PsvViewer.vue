@@ -863,6 +863,7 @@ import { ref, shallowRef, computed, onMounted, onUnmounted, watch, nextTick } fr
 import QRCode from 'qrcode'
 import { useImage, useHead, useRuntimeConfig } from '#imports'
 import { factsLine, formatPrice } from '~/utils/listingDisplay'
+import { panoModeFor } from '~/shared/utils/viewerAdapters/tourPath'
 import type { Hotspot } from '~/domain/hotspot'
 import { resolveStartView, type TourScene } from '~/domain/scene'
 import { planWalk } from '~/shared/utils/walkHeading'
@@ -2672,12 +2673,12 @@ const introChips = computed(() => {
   return chips
 })
 useHead(() => introLo.value && !props.hideIntro ? { link: [{ rel: 'preload', as: 'image', href: introLo.value, fetchpriority: 'high' } as any] } : {})
-// ?pano=1: the first room's small preview (≤50 KiB) downloads with the page's
+// Light viewer: the first room's small preview (≤50 KiB) downloads with the page's
 // scripts instead of after them (the viewer then finds it in the browser cache).
 const panoRoute = useRoute() // here, not inside the computed: the head is resolved on the server after setup
 const panoFirstPreview = computed(() => {
   const q = panoRoute.query.pano
-  if (q !== '1' && q !== 'force' && !(props.isEmbed && q !== '0')) return ''
+  if (panoModeFor(panoRoute.path, q) === 'off') return ''
   const p = (introScene.value as any)?.pano
   return p?.v === 1 && typeof p?.preview?.url === 'string' && p.tiles === (introScene.value as any)?.tile_manifest_url ? p.preview.url as string : ''
 })

@@ -19,8 +19,13 @@
 // and after it. So the image floats ~10 frames behind the hand and keeps
 // gliding ~10 frames' worth after release. Also per frame, not per second.
 //
-// This module keeps PSV's input (it already scales drag by the field of view)
-// and replaces the output:
+// This module replaces both ends. Input:
+//  - speed: PSV turns pixels into degrees as fov / size, which is not how far
+//    the picture moves: on a wide laptop view the middle of the photo went
+//    0.8× the hand sideways and 1.2× up and down, zoomed in 1.4×. Here it is
+//    `follow`× the hand in both directions, on every screen and zoom;
+//  - start: the 4 px that tell a drag from a click are given back, not lost.
+// Output:
 //  - dragging: the camera chases the hand with time constant tauDrag (seconds),
 //    the same at any frame rate and on uneven frames;
 //  - release: velocity is a least-squares slope over the last `window`
@@ -33,6 +38,8 @@
 export interface DragFeelConfig {
   /** Chase time constant while dragging, s. 0 = glued to the hand. */
   tauDrag: number
+  /** How far the picture moves at the screen centre per pixel of hand travel. */
+  follow: number
   /** Glide decay time constant after release, s. 0 = no glide. */
   tauGlide: number
   /** Release speed cap, rad/s. */
@@ -46,7 +53,8 @@ export interface DragFeelConfig {
 }
 
 export const DRAG_FEEL_DEFAULTS: DragFeelConfig = {
-  tauDrag: 0.06,
+  tauDrag: 0.035,
+  follow: 1.3,
   tauGlide: 0.16,
   maxSpeed: 3.2,
   window: 0.1,
@@ -228,18 +236,34 @@ export class DragFeel {
   }
 }
 
-/** `?drag=50,220` → tauDrag 50 ms, tauGlide 220 ms; `?drag=psv` → PSV's own. */
+/** `?drag=50,220,1.5` → tauDrag 50 ms, tauGlide 220 ms, follow 1.5×; `?drag=psv` → PSV's own. */
 function urlConfig(): Partial<DragFeelConfig> | 'psv' | null {
   try {
     const v = new URLSearchParams(location.search).get('drag')
     if (!v) return null
     if (v === 'psv' || v === 'off' || v === '0') return 'psv'
-    const [d, g] = v.split(',').map(Number)
+    const [d, g, f] = v.split(',').map(Number)
     const out: Partial<DragFeelConfig> = {}
     if (Number.isFinite(d)) out.tauDrag = d! / 1000
     if (Number.isFinite(g)) out.tauGlide = g! / 1000
+    if (Number.isFinite(f) && f! > 0) out.follow = f!
     return out
   } catch { return null }
+}
+
+/**
+ * Factors that turn PSV's drag angles (moveSpeed × fov × pixels / size) into
+ * `follow` pixels of picture per pixel of hand at the screen centre.
+ */
+export function followScale(
+  st: { size: { width: number; height: number }; hFov: number; vFov: number },
+  moveSpeed: number, follow: number, out: { yaw: number; pitch: number },
+): void {
+  const RAD = Math.PI / 180
+  // Radians per pixel at the centre of a flat view.
+  const perPx = follow * 2 * Math.tan(Math.min(st.vFov, 120) * RAD / 2) / st.size.height
+  out.yaw = perPx * st.size.width / (moveSpeed * st.hFov * RAD)
+  out.pitch = perPx * st.size.height / (moveSpeed * st.vFov * RAD)
 }
 
 /**
@@ -282,19 +306,36 @@ export function installDragFeel(viewer: any, cfg: Partial<DragFeelConfig> = {}):
     return origHandle(evt)
   }
 
+  // PSV's pixels→degrees, rescaled to `follow`.
+  const k = { yaw: 1, pitch: 1 }
+  const scale = () => { followScale(viewer.state, viewer.config.moveSpeed, feel.cfg.follow, k); return k }
+
   const origDoMove = h.__doMove.bind(h)
   h.__doMove = (x: number, y: number) => {
     const wasMoving = h.step.is(2 /* MOVING */)
     const y0 = md.yaw, p0 = md.pitch
+    const sx = h.data.startMouseX, sy = h.data.startMouseY // PSV clears these when the drag starts
     origDoMove(x, y)
     // When motion control steers, keep PSV's own instant mapping.
     if (viewer.config.moveInertia === 0) return
     const t = evtT || performance.now()
     if (!wasMoving) {
-      if (h.step.is(2)) feel.start(t)
+      if (!h.step.is(2)) return
+      feel.start(t)
+      // Give back the travel it took to tell a drag from a click. Shown, but
+      // not counted as hand speed: it arrives all in one event.
+      h.data.mouseX = sx
+      h.data.mouseY = sy
+      md.yaw = md.pitch = 0
+      origDoMove(x, y)
+      const s = scale()
+      feel.pendingYaw += md.yaw * s.yaw
+      feel.pendingPitch += md.pitch * s.pitch
+      md.yaw = md.pitch = 0
       return
     }
-    feel.input(md.yaw - y0, md.pitch - p0, t)
+    const s = scale()
+    feel.input((md.yaw - y0) * s.yaw, (md.pitch - p0) * s.pitch, t)
     md.yaw = y0
     md.pitch = p0
   }
