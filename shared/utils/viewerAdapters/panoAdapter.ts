@@ -84,10 +84,10 @@ const nextFrame = () => new Promise<number>(r => requestAnimationFrame(t => r(t)
 // (bounded, oldest dropped first).
 const tileBlobs = new Map<string, Promise<Blob | null>>()
 const TILE_BLOBS_MAX = 160
-function tileBlob(url: string): Promise<Blob | null> {
+function tileBlob(url: string, priority?: 'high' | 'low'): Promise<Blob | null> {
   let p = tileBlobs.get(url)
   if (!p) {
-    p = fetch(url, { mode: 'cors', credentials: 'omit' }).then(r => (r.ok ? r.blob() : null), () => null)
+    p = fetch(url, { mode: 'cors', credentials: 'omit', ...(priority ? { priority } : {}) } as RequestInit).then(r => (r.ok ? r.blob() : null), () => null)
     tileBlobs.set(url, p)
     while (tileBlobs.size > TILE_BLOBS_MAX) tileBlobs.delete(tileBlobs.keys().next().value!)
   }
@@ -129,6 +129,18 @@ function tileOrderFrom(tiles: PanoTiles, W: number, H: number, tx: number, ty: n
 export function prefetchPanoTiles(tiles: PanoTiles | null | undefined): void {
   if (!tiles) return
   for (const [c, r] of tileOrder(tiles)) void tileBlob(tiles.url(c, r))
+}
+
+/**
+ * The first room: the tiles of the view it opens on, ahead of the rest of the
+ * room. The opening screen waits for these (vwViewCovered); with all 32 sharing
+ * the line equally they finished last. `yaw`, `pitch` in radians.
+ */
+export function prefetchOpeningTiles(tiles: PanoTiles | null | undefined, yaw: number, pitch: number): void {
+  if (!tiles || !Number.isFinite(yaw) || !Number.isFinite(pitch)) return
+  // The picture's middle is yaw 0; 2:1, so any size does.
+  const x = (((yaw / (2 * Math.PI) + 0.5) % 1) + 1) % 1, y = 0.5 - pitch / Math.PI
+  for (const [c, r] of tileOrderFrom(tiles, 2, 1, x * 2, y).slice(0, VIEW_TILES)) void tileBlob(tiles.url(c, r), 'high')
 }
 
 async function decodeTile(url: string): Promise<ImageBitmap | null> {
@@ -349,6 +361,7 @@ export class PanoAdapter extends SingleImageAdapter {
       console.warn('[Viewora] ?pano preview failed, stitching tiles instead:', err)
       return super.loadTexture(panorama, loader, newPanoData, useXmp) // preview missing: tiles
     }
+    this.openingTiles(panorama)
     const texture = bitmapTexture(bitmap)
     // Geometry follows the full image's size; the preview is the same 2:1 picture.
     const w = pano.base.width, h = pano.base.height
@@ -359,6 +372,16 @@ export class PanoAdapter extends SingleImageAdapter {
     }
     this.pending.set(textureData, { base: pano.base, whole: async () => { const bm = await loadBitmap(pano.base.url).catch(() => null); return bm ? bitmapTexture(bm) : null } })
     return textureData
+  }
+
+  /** The first room, once its preview is in (never before: they share the line). */
+  private opened = false
+  private openingTiles(panorama: any): void {
+    if (this.opened) return
+    this.opened = true
+    // @ts-ignore PSV internals
+    const cfg: any = this.viewer?.config
+    prefetchOpeningTiles(panorama?.vwTiles, Number(cfg?.defaultYaw ?? 0), Number(cfg?.defaultPitch ?? 0))
   }
 
   /**
@@ -393,6 +416,7 @@ export class PanoAdapter extends SingleImageAdapter {
       console.warn('[Viewora] room thumbnail failed, joining its tiles instead:', err)
       return super.loadTexture(panorama, loader, newPanoData, useXmp)
     }
+    this.openingTiles(panorama)
     const textureData = { panorama, texture: bitmapTexture(bitmap), panoData, cacheKey: src }
     if (firstTile) {
       this.pending.set(textureData, {
@@ -452,7 +476,7 @@ export class PanoAdapter extends SingleImageAdapter {
     const W = base.width, H = base.height
     const tileW = Math.ceil(W / tiles.cols), tileH = Math.ceil(H / tiles.rows)
     // All downloads at once (shared with the click-time prefetch).
-    for (const [c, r] of tileOrder(tiles)) void tileBlob(tiles.url(c, r))
+    for (const [c, r] of tileOrder(tiles)) void tileBlob(tiles.url(c, r), 'low') // the opening view's are already on their way
 
     const gone = () => this.destroyed || !(viewer.state?.textureData === td || viewer.config?.panorama === td.panorama)
     const key = (c: number, r: number) => c + ',' + r

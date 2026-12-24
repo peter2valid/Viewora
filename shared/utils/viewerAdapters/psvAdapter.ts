@@ -161,6 +161,12 @@ function installTileFetchThrottle(): void {
   window.fetch = ((input: RequestInfo | URL, init?: RequestInit) => {
     const url = typeof input === 'string' ? input : input instanceof URL ? input.href : (input as Request).url
     if (CDN_IMAGE_OPS.test(url)) {
+      // The first room's photo: the page's head already asked for it (PsvViewer.vue).
+      const early = (window as any).__vwFirst as { u: string; p: Promise<Response> } | undefined
+      if (early?.u === url) {
+        delete (window as any).__vwFirst
+        return early.p.then(r => (r.ok ? r : window.fetch(input, init)), () => window.fetch(input, init))
+      }
       // Resized scene preview (providers/mediaCdn.ts). onerror=redirect already
       // falls back server-side; if the transform still errors, load the original
       // so the scene opens instead of staying black.
@@ -2158,11 +2164,13 @@ function waitForRoomSharp(viewer: any, isCancelled: () => boolean): Promise<void
  * - not the other rooms (prefetched after the first room is in),
  * - not the dock pictures, floor map or spotlights (they arrive with the controls).
  * Capped, so a slow or stuck download never keeps a client waiting: past the
- * cap the room opens soft and keeps sharpening. Shorter on Save-Data / 2G,
- * where every second of a cover costs more than the sharpness gains.
+ * cap the room opens soft and keeps sharpening. The cap was 2.5 s; most of the
+ * loader's time went there with the room already up behind it (2026-12-24), so
+ * now it is a short grace. Shorter still on Save-Data / 2G, where the tiles
+ * won't make it anyway.
  */
-export const OPENING_SHARP_WAIT_MS = 2500
-export const OPENING_SHARP_WAIT_SLOW_MS = 1200
+export const OPENING_SHARP_WAIT_MS = 600
+export const OPENING_SHARP_WAIT_SLOW_MS = 200
 
 export interface OpeningInfo {
   /** The view's medium tiles were in when the screen lifted. */

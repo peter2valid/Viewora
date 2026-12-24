@@ -2644,7 +2644,11 @@ onUnmounted(endSpotPlacing)
 // First room's photo, tiny (≈4 KB, instant) and medium (≈15–40 KB) — both
 // rendered blurred, so the low resolution never shows. Server-rendered with
 // the page; a preload hint starts the tiny one before any JS runs.
-const introScene = computed(() => exploreScenes.value[0] ?? tourScenes.value[0] ?? null)
+// The room the tour opens in: the owner's choice in Tour Settings, else the first.
+const introScene = computed(() => {
+  const id = startSceneId(props.tour, exploreScenes.value.map((s: any) => s.id))
+  return exploreScenes.value.find((s: any) => s.id === id) ?? exploreScenes.value[0] ?? tourScenes.value[0] ?? null
+})
 const introSrc = computed(() => introScene.value?.thumbnail_url || props.tour?.space?.cover_image_url || '')
 const introLo = computed(() => {
   if (!introSrc.value) return ''
@@ -2683,6 +2687,22 @@ const panoFirstPreview = computed(() => {
   return p?.v === 1 && typeof p?.preview?.url === 'string' && p.tiles === (introScene.value as any)?.tile_manifest_url ? p.preview.url as string : ''
 })
 useHead(() => panoFirstPreview.value ? { link: [{ rel: 'preload', as: 'fetch', href: panoFirstPreview.value, crossorigin: 'anonymous', fetchpriority: 'high' } as any] } : {})
+
+// Same for a first room without light files: it opens on its resized thumbnail, which
+// used to be asked for last, after all the scripts and the dock's pictures (0.9 s on
+// the website's embed). The head asks for it the way the viewer will, screen size and
+// all (sceneImageUrl), and the viewer takes over that download (psvAdapter.ts).
+const firstPhotoScript = computed(() => {
+  if (panoFirstPreview.value || panoModeFor(panoRoute.path, panoRoute.query.pano) === 'off') return ''
+  const raw = introScene.value?.thumbnail_url
+  if (!raw) return ''
+  let urls: string[]
+  try { urls = [scenePreviewUrl(raw, false), scenePreviewUrl(raw, true)] } catch { return '' }
+  if (!urls.every(u => u.includes('/cdn-cgi/image/'))) return ''
+  const list = JSON.stringify(urls).replace(/</g, '\\u003c')
+  return `if(!/#scene=/.test(location.hash)){let u=${list}[+(matchMedia('(pointer: coarse)').matches||innerWidth<900)],p=fetch(u,{mode:'cors',credentials:'omit',priority:'high',headers:{Accept:'image/webp,*/*'}});p.catch(()=>{});window.__vwFirst={u,p}}`
+})
+if (import.meta.server) useHead(() => firstPhotoScript.value ? { script: [{ innerHTML: firstPhotoScript.value, tagPriority: 'high' } as any] } : {})
 
 // Counts plots on the scene being viewed, e.g. "4 available · 1 reserved · 3 sold".
 const plotLegend = computed(() => {
@@ -2828,10 +2848,13 @@ function sceneImageUrl(scene: any): string {
     window.matchMedia?.('(pointer: coarse)').matches || window.innerWidth < 900
   )
   try {
-    return img(rawUrl, { width: small ? 1024 : 1536, format: 'webp', quality: small ? 70 : 75 })
+    return scenePreviewUrl(rawUrl, small)
   } catch {
     return rawUrl
   }
+}
+function scenePreviewUrl(rawUrl: string, small: boolean): string {
+  return img(rawUrl, { width: small ? 1024 : 1536, format: 'webp', quality: small ? 70 : 75 })
 }
 
 async function copyPublicUrl() {
@@ -5490,13 +5513,11 @@ watch(vtActiveNodeId, (newId, oldId) => {
 .vt-intro__bg {
   position: absolute; inset: -2%; width: 104%; height: 104%; object-fit: cover;
   filter: blur(14px) brightness(0.7);
-  transform: scale(1.02);
-  animation: vt-intro-drift 22s ease-out both;
+  transform: scale(1.02); /* still: moving a blurred photo made the graphics chip blur the whole screen again every frame */
   transition: filter 0.6s ease, opacity 0.6s ease;
 }
 .vt-intro__bg--hi { opacity: 0; filter: blur(1.5px) brightness(0.7); }
 .vt-intro__bg--shown { opacity: 1; }
-@keyframes vt-intro-drift { from { transform: scale(1.02); } to { transform: scale(1.07); } }
 .vt-intro__shade {
   position: absolute; inset: 0;
   background: linear-gradient(180deg, rgba(0,0,0,0.32) 0%, rgba(0,0,0,0) 38%, rgba(0,0,0,0) 70%, rgba(0,0,0,0.3) 100%);

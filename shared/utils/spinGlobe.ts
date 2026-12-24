@@ -7,8 +7,10 @@ export const LINE_COLOR = '#ffffff'
 export const TILT_DEG = 30
 /** How far the north (upper-right) pole leans toward the viewer, as drawn (fitted: 35.6°). */
 export const POLE_LEAN_DEG = 35.6
-/** prefers-reduced-motion: 0 pauses on the static logo; e.g. 0.1 = 10× slower. */
-export const REDUCED_MOTION_SPEED = 0
+/** The meridians are 30° apart, so the picture repeats after a twelfth of a turn: that is one loop of the strip. */
+export const LOOP_DEG = 30
+/** Pictures in one loop (2 s): each moves the lines under a quarter of a pixel at the loader's size. */
+export const STRIP_FRAMES = 60
 
 /*
  * Viewora's globe as a real 3D sphere, spinning like the Earth.
@@ -23,8 +25,13 @@ export const REDUCED_MOTION_SPEED = 0
  *
  * The sphere turns about that fixed axis, counterclockwise seen from above the
  * north (upper-right) pole, so the near face sweeps toward the lower right.
- * Plain white, like the logo. Canvas 2D: no second WebGL context next to the tour's viewer, and
- * ~20 stroke calls a frame.
+ * Plain white, like the logo.
+ *
+ * Nothing here runs on a tour page. scripts/build-globe-strip.ts draws one loop
+ * into public/globe-spin-v1.svg, and BrandLoader.vue slides that strip with a CSS
+ * animation, which the browser runs apart from the page's scripts. Drawn live on
+ * a canvas, the globe froze every time the tour starting up kept the page busy
+ * (0.1-0.3 s at a time on a laptop, up to 1 s on a slow phone).
  */
 
 type V3 = [number, number, number]
@@ -34,12 +41,8 @@ const TAU = Math.PI * 2
 const MERIDIAN_OFFSET = 15.9 * DEG
 const LATITUDES = [-60, -30, 0, 30, 60]
 const SEGMENTS = 96
-/** Depth bands for the far-side fade (one path per band). */
-const BANDS = 8
 /** Line brightness on the far side of the sphere (front = 1). */
 const BACK_ALPHA = 0.16
-/** Canvas size relative to the globe, room for the orbit ring and particles. */
-export const CANVAS_SCALE = 1.7
 
 const cross = (a: V3, b: V3): V3 => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]]
 const dot = (a: V3, b: V3) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2]
@@ -88,153 +91,70 @@ export function globeRings(spin: number, N: V3 = poleAxis()): V3[][] {
   return rings
 }
 
-/** Small deterministic random, so every load draws the same particles. */
-function rng(seed: number) {
-  return () => { seed = (seed * 1664525 + 1013904223) >>> 0; return seed / 4294967296 }
+/** Line brightness by depth: far side to near side, with a soft change at the edge of the sphere. */
+const DEPTHS = [
+  { below: -0.3, alpha: BACK_ALPHA },
+  { below: -0.1, alpha: 0.27 },
+  { below: 0.1, alpha: 0.58 },
+  { below: 0.3, alpha: 0.89 },
+  { below: Infinity, alpha: 1 },
+]
+const depthBand = (z: number) => DEPTHS.findIndex(d => z < d.below)
+
+/** One ring as SVG path pieces, by depth band. The globe's box is 1000 wide; `top` moves it down. */
+function ringPaths(ring: V3[], top: number, out: string[]): void {
+  const n = ring.length - 1
+  const at = (i: number): [number, number] => {
+    const p = ring[i % n]!
+    return [Math.round((50 + p[0] * 48) * 10), Math.round((50 - p[1] * 48) * 10 + top)]
+  }
+  const bandAt = (i: number) => depthBand((ring[i % n]![2] + ring[(i + 1) % n]![2]) / 2)
+  // Start where the brightness changes, so no piece is cut in two.
+  let start = 0
+  while (start < n && bandAt(start) === bandAt(start + n - 1)) start++
+  for (let i = 0; i < n;) {
+    const band = bandAt(start + i)
+    let j = i
+    while (j < n && bandAt(start + j) === band) j++
+    let from = at(start + i)
+    let d = `M${from}l`
+    for (let k = i; k < j;) {
+      k = Math.min(k + STEP, j)
+      const to = at(start + k)
+      const dx = to[0] - from[0], dy = to[1] - from[1]
+      d += `${d.endsWith('l') || dx < 0 ? '' : ' '}${dx}${dy < 0 ? '' : ' '}${dy}`
+      from = to
+    }
+    out[band] += d
+    i = j
+  }
+}
+const STEP = 3
+
+const drawn = (bands: string[]) => bands.map((d, i) => (d ? `<path${DEPTHS[i]!.alpha < 1 ? ` opacity="${DEPTHS[i]!.alpha}"` : ''} d="${d}"/>` : '')).join('')
+const noBands = () => DEPTHS.map(() => '')
+/** What stays put while the globe turns: the outline and the latitudes. */
+function stillLines(): string {
+  const bands = noBands()
+  for (const ring of globeRings(0).slice(6)) ringPaths(ring, 0, bands)
+  return `<circle cx="500" cy="500" r="480"/>${drawn(bands)}`
 }
 
-interface Particle { a: V3; b: V3; r: number; speed: number; phase: number; size: number; twinkle: number }
-
-function makeParticles(f: ReturnType<typeof frame>, count: number): Particle[] {
-  const rand = rng(7)
-  const out: Particle[] = []
-  for (let i = 0; i < count; i++) {
-    // Orbits near the orbital plane (±25°), drifting the same way the globe turns.
-    const tiltAxis = norm(add(f.front, f.side, rand() * 2 - 1))
-    const tip = (rand() * 2 - 1) * 25 * DEG
-    const n = norm(add(f.N, cross(tiltAxis, f.N), Math.tan(tip)))
-    const a = norm(cross(n, tiltAxis))
-    const b = cross(n, a)
-    out.push({ a, b, r: 1.14 + rand() * 0.34, speed: (0.35 + rand() * 0.6) * (TAU / SPIN_SECONDS), phase: rand() * TAU, size: 0.55 + rand() * 0.6, twinkle: rand() * TAU })
-  }
-  return out
+/** The lines of the first picture (the logo's pose), for the copy drawn into BrandLoader.vue. */
+export function globeLogo(): string {
+  const bands = noBands()
+  for (const ring of globeRings(0).slice(0, 6)) ringPaths(ring, 0, bands)
+  return stillLines() + drawn(bands)
 }
 
-export interface SpinGlobe {
-  /** Draw the frame for `seconds` since the loader first appeared. */
-  draw(seconds: number): void
-  /** Canvas pixel size changed (CSS px × device pixel ratio). */
-  resize(): void
-}
-
-export function createSpinGlobe(canvas: HTMLCanvasElement, opts: { motion: number } = { motion: 1 }): SpinGlobe | null {
-  const ctx = canvas.getContext('2d')
-  if (!ctx) return null
-  const N = poleAxis()
-  const f = frame(N)
-  const particles = makeParticles(f, 10)
-  // The orbital plane: a faint ring around the equator, further out.
-  const orbit: V3[] = []
-  for (let i = 0; i <= SEGMENTS; i++) orbit.push(onSphere(f, 0, (i / SEGMENTS) * TAU).map(v => v * 1.42) as V3)
-  // Light trails: which ring, how fast along it (turns per second), start.
-  const trails = [
-    { ring: 8, speed: 0.11, phase: 0.0 },  // equator
-    { ring: 2, speed: 0.08, phase: 0.45 }, // a meridian
-    { ring: 9, speed: -0.13, phase: 0.7 }, // 30° north
-  ]
-
-  let W = 0, H = 0, cx = 0, cy = 0, R = 0, px = 1
-  const resize = () => {
-    const rect = canvas.getBoundingClientRect()
-    const dpr = Math.min(window.devicePixelRatio || 1, 3)
-    W = Math.max(1, Math.round(rect.width * dpr))
-    H = Math.max(1, Math.round(rect.height * dpr))
-    if (canvas.width !== W) canvas.width = W
-    if (canvas.height !== H) canvas.height = H
-    cx = W / 2; cy = H / 2
-    // The logo's outline is 48 of its 100-unit box; the canvas is CANVAS_SCALE boxes wide.
-    R = (Math.min(W, H) / CANVAS_SCALE) * 0.48
-    px = dpr
+/** One loop, STRIP_FRAMES pictures one under the other, as an SVG file. */
+export function globeStrip(): string {
+  const bands = noBands()
+  let still = ''
+  for (let i = 0; i < STRIP_FRAMES; i++) {
+    for (const ring of globeRings((i / STRIP_FRAMES) * LOOP_DEG * DEG).slice(0, 6)) ringPaths(ring, i * 1000, bands)
+    still += `<use href="#s" y="${i * 1000}"/>`
   }
-  resize()
-
-  const depthAlpha = (z: number) => {
-    const t = Math.min(1, Math.max(0, (z + 0.35) / 0.7))
-    return BACK_ALPHA + (1 - BACK_ALPHA) * t * t * (3 - 2 * t)
-  }
-  const X = (p: V3) => cx + p[0] * R
-  const Y = (p: V3) => cy - p[1] * R
-
-  /** Strokes polylines with the far side faded. */
-  const strokeFaded = (lines: V3[][], width: number, gain: number) => {
-    const paths: Path2D[] = Array.from({ length: BANDS }, () => new Path2D())
-    for (const line of lines) {
-      for (let i = 1; i < line.length; i++) {
-        const p = line[i - 1], q = line[i]
-        const z = (p[2] + q[2]) / 2
-        const band = Math.min(BANDS - 1, Math.max(0, Math.floor(((z + 1) / 2) * BANDS)))
-        paths[band].moveTo(X(p), Y(p))
-        paths[band].lineTo(X(q), Y(q))
-      }
-    }
-    for (let b = 0; b < BANDS; b++) {
-      const a = depthAlpha(((b + 0.5) / BANDS) * 2 - 1) * gain
-      ctx.strokeStyle = LINE_COLOR
-      ctx.globalAlpha = a
-      ctx.lineWidth = width
-      ctx.stroke(paths[b])
-    }
-  }
-
-  const draw = (seconds: number) => {
-    const t = seconds * opts.motion
-    const spin = ((t / SPIN_SECONDS) % 1) * TAU
-    ctx.setTransform(1, 0, 0, 1, 0, 0)
-    ctx.globalCompositeOperation = 'source-over'
-    ctx.clearRect(0, 0, W, H)
-    ctx.lineCap = 'round'
-    ctx.lineJoin = 'round'
-    // The logo's own stroke: 2.6 of its 100-unit box (outline radius 48).
-    const lw = Math.max(px, R * (2.6 / 48))
-
-    // Orbital plane, very faint.
-    strokeFaded([orbit], lw * 0.5, 0.18)
-
-    // The globe.
-    const rings = globeRings(spin, N)
-    strokeFaded(rings, lw, 1)
-
-    // The outline is the sphere's silhouette: it never moves.
-    ctx.strokeStyle = LINE_COLOR
-    ctx.globalAlpha = 1
-    ctx.lineWidth = lw
-    ctx.beginPath(); ctx.arc(cx, cy, R, 0, TAU); ctx.stroke()
-
-    // A brighter streak travelling along a few rings (in the turning globe's frame).
-    for (const tr of trails) {
-      const ring = rings[tr.ring]
-      const n = ring.length - 1
-      const head = ((((t * tr.speed + tr.phase) % 1) + 1) % 1) * n
-      const len = Math.round(n * 0.16)
-      const dir = tr.speed < 0 ? -1 : 1
-      for (let k = 0; k < len; k++) {
-        const i0 = Math.floor(head - dir * k + n * 2) % n
-        const i1 = (i0 + dir + n) % n
-        const p = ring[i0], q = ring[i1]
-        const fade = 1 - k / len
-        // Only where the ring is dimmed (far side); the near side is already full white.
-        const a = (1 - depthAlpha((p[2] + q[2]) / 2)) * fade * fade
-        if (a < 0.02) continue
-        ctx.strokeStyle = LINE_COLOR
-        ctx.globalAlpha = a
-        ctx.lineWidth = lw
-        ctx.beginPath(); ctx.moveTo(X(p), Y(p)); ctx.lineTo(X(q), Y(q)); ctx.stroke()
-      }
-    }
-
-    // Data-dots drifting near the sphere.
-    ctx.fillStyle = LINE_COLOR
-    for (const d of particles) {
-      const ang = d.phase + t * d.speed
-      const p: V3 = add(d.a.map(v => v * Math.cos(ang) * d.r) as V3, d.b, Math.sin(ang) * d.r)
-      // Behind the globe: dimmed, as if seen through it.
-      const hidden = p[2] < 0 && Math.hypot(p[0], p[1]) < 1
-      const tw = 0.55 + 0.45 * Math.sin(t * 1.7 + d.twinkle)
-      ctx.globalAlpha = (hidden ? 0.18 : 0.75) * tw * depthAlpha(p[2] / d.r)
-      ctx.beginPath(); ctx.arc(X(p), Y(p), d.size * px, 0, TAU); ctx.fill()
-    }
-    ctx.globalAlpha = 1
-  }
-
-  return { draw, resize }
+  const h = STRIP_FRAMES * 1000
+  return `<svg xmlns="http://www.w3.org/2000/svg" width="100" height="${h / 10}" viewBox="0 0 1000 ${h}" fill="none" stroke="${LINE_COLOR}" stroke-width="26" stroke-linecap="round" stroke-linejoin="round"><defs><g id="s">${stillLines()}</g></defs>${still}${drawn(bands)}</svg>\n`
 }

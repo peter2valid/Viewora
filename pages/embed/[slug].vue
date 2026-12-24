@@ -32,7 +32,7 @@
 
       <!-- PSV Viewer — Photo Sphere Viewer integration via ViewerPsvViewer -->
       <div v-else-if="tour.scenes?.length" class="relative h-full w-full">
-        <LazyViewerPsvViewer
+        <EmbedTour
           :tour="tour"
           :share-url="shareUrl"
           :is-embed="true"
@@ -108,6 +108,7 @@ const { apiFetch } = useApiFetch()
 const runtimeConfig = useRuntimeConfig()
 const route = useRoute()
 const slug = route.params.slug as string
+const EmbedTour = defineAsyncComponent(() => import('~/components/viewer/EmbedTour.vue'))
 const CarTour = defineAsyncComponent(() => import('~/features/viewer/car/CarTour.vue'))
 
 if (import.meta.client) performance.mark('viewora:embed-boot')

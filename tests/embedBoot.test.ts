@@ -20,7 +20,8 @@ test('embed marks what goes full screen and what grows', () => {
 })
 
 test('embed viewers are split from the lightweight route shell', () => {
-  assert.match(source, /<LazyViewerPsvViewer/)
+  assert.match(source, /<EmbedTour\b/)
+  assert.match(source, /defineAsyncComponent\(\(\) => import\('~\/components\/viewer\/EmbedTour\.vue'\)\)/)
   assert.match(source, /defineAsyncComponent\(\(\) => import\('~\/features\/viewer\/car\/CarTour\.vue'\)\)/)
   assert.doesNotMatch(source, /import CarTour from/)
 })
