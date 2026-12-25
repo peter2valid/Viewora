@@ -73,7 +73,7 @@
           <!-- Dense (phones): how many scenes there are, and a fold button. -->
           <div v-if="dense && items.length > 1" class="glass-dock__summary">
             <span class="glass-dock__summaryText">
-              {{ activeIndex >= 0 ? `${activeIndex + 1} of ${items.length}` : `${items.length}` }} scenes<template v-if="canRight"> · swipe for more</template>
+              {{ sceneIndex >= 0 ? `${sceneIndex + 1} of ${sceneItems.length}` : `${sceneItems.length}` }} scenes<template v-if="canRight"> · swipe for more</template>
             </span>
             <button
               v-if="collapsible"
@@ -89,8 +89,26 @@
           <div v-if="$slots.header" class="glass-dock__header" :style="{ maxWidth: `min(${maxStripVw}vw, ${maxStripPx}px)` }">
             <slot name="header" />
           </div>
-          <!-- Strip scrolls; "Add scene" sits outside it so it stays put. -->
+          <!-- Strip scrolls; the way back ("All rooms") and "Add scene" sit
+               outside it, so they stay put. -->
           <div v-if="items.length" class="glass-dock__row">
+            <button
+              v-if="backItem"
+              ref="backEl"
+              type="button"
+              class="glass-dock__item glass-dock__item--back"
+              :class="{ 'glass-dock__item--backLow': sections.some(s => s.label !== null) }"
+              :aria-label="backItem.ariaLabel || backItem.label"
+              @click="emit('select', backItem.id)"
+              @wheel="onStripWheel"
+            >
+              <span class="glass-dock__thumb">
+                <span class="glass-dock__thumbFallback glass-dock__thumbBack" aria-hidden="true">
+                  <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M15 18l-6-6 6-6"/></svg>
+                </span>
+              </span>
+              <span class="glass-dock__label" :title="backItem.label">{{ backItem.label }}</span>
+            </button>
           <div ref="stripEl" class="glass-dock__strip" :class="{ 'glass-dock__strip--fadeL': dense && canLeft, 'glass-dock__strip--fadeR': dense && canRight }" :style="{ maxWidth: stripMaxWidth }" @scroll.passive="updateEdges">
             <!-- One section per category when `branches` is on: the category
                  name is the branch, a line runs over its scenes, and a stem
@@ -128,7 +146,6 @@
                 item.id === activeId ? 'glass-dock__item--active' : '',
                 item.badge === 'warn' ? 'glass-dock__item--warn' : '',
                 item.kind === 'group' ? 'glass-dock__item--group' : '',
-                item.kind === 'back' ? 'glass-dock__item--back' : '',
                 dropTarget?.kind === 'item' && dropTarget.key === item.id ? 'glass-dock__item--drop' : '',
               ]"
               :aria-current="item.id === activeId ? 'true' : 'false'"
@@ -163,9 +180,6 @@
                   class="glass-dock__thumbLoading"
                   aria-hidden="true"
                 />
-                <span v-if="item.kind === 'back'" class="glass-dock__thumbFallback glass-dock__thumbBack" aria-hidden="true">
-                  <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M15 18l-6-6 6-6"/></svg>
-                </span>
                 <!-- A short tag on the photo (e.g. "Guided": a guided-visit-only scene). -->
                 <span v-if="item.tag" class="glass-dock__tag" aria-hidden="true">
                   <svg width="7" height="7" viewBox="0 0 24 24" fill="currentColor"><path d="M8 5v14l11-7z"/></svg>
@@ -176,7 +190,7 @@
                   {{ item.count }}
                 </span>
                 <span
-                  v-if="item.kind !== 'back' && (!item.imageUrl || failedThumbUrls.has(item.imageUrl))"
+                  v-if="!item.imageUrl || failedThumbUrls.has(item.imageUrl)"
                   class="glass-dock__thumbFallback"
                   aria-hidden="true"
                 >
@@ -462,17 +476,22 @@ function updateEdges() {
 }
 watch(itemSetKey, () => nextTick(updateEdges))
 
+/** The way out of an open folder: fixed at the left, never scrolls away. */
+const backItem = computed(() => props.items.find(i => i.kind === 'back') ?? null)
+/** The cards inside the scrolling strip. */
+const sceneItems = computed(() => props.items.filter(i => i.kind !== 'back'))
+
 type DockSection = { key: string; label: string | null; items: DockItem[] }
 
 // Categories in order of their first scene; each keeps its scenes in tour
 // order. Scenes without a category get their own "No category" branch, but
 // only when some other scene has one — otherwise the strip stays flat.
 const sections = computed<DockSection[]>(() => {
-  if (!props.branches || !props.items.some(i => i.group)) {
-    return [{ key: '__all', label: null, items: props.items }]
+  if (!props.branches || !sceneItems.value.some(i => i.group)) {
+    return [{ key: '__all', label: null, items: sceneItems.value }]
   }
   const byKey = new Map<string, DockSection>()
-  for (const item of props.items) {
+  for (const item of sceneItems.value) {
     const key = item.group || '__none'
     let sec = byKey.get(key)
     if (!sec) {
@@ -485,12 +504,15 @@ const sections = computed<DockSection[]>(() => {
 })
 
 /** Items in on-screen order, so prev/next walk the strip left to right. */
-const orderedItems = computed(() => sections.value.flatMap(s => s.items))
+const orderedItems = computed(() => [...(backItem.value ? [backItem.value] : []), ...sections.value.flatMap(s => s.items)])
 
 const activeIndex = computed(() => {
   if (!props.activeId) return -1
   return orderedItems.value.findIndex(item => item.id === props.activeId)
 })
+
+/** Position among the scenes alone, without the back card. */
+const sceneIndex = computed(() => backItem.value && activeIndex.value >= 0 ? activeIndex.value - 1 : activeIndex.value)
 
 function navigateLeft() {
   const items = orderedItems.value
@@ -759,9 +781,10 @@ const isSoloAdd = computed(() => props.showAdd && props.items.length === 0)
 
 // The strip is as wide as a whole number of cards, so the last visible card
 // is never cut off. maxStripPx caps the strip; maxStripVw caps the strip plus
-// the fixed "Add scene" card, so the dock stays on screen. Before the first
+// the fixed "All rooms" and "Add scene" cards, so the dock stays on screen. Before the first
 // measurement (and with no cards) the plain CSS cap is used.
 const addEl = ref<HTMLElement | null>(null)
+const backEl = ref<HTMLElement | null>(null)
 const fittedStripPx = ref<number | null>(null)
 const stripMaxWidth = computed(() => fittedStripPx.value != null
   ? `${fittedStripPx.value}px`
@@ -775,8 +798,8 @@ function fitStrip() {
   const gap = parseFloat(getComputedStyle(card.parentElement!).columnGap) || 0
   const row = strip.parentElement
   const rowGap = row ? parseFloat(getComputedStyle(row).columnGap) || 0 : 0
-  const addW = addEl.value ? addEl.value.offsetWidth + rowGap : 0
-  const budget = Math.min(window.innerWidth * props.maxStripVw / 100 - addW, props.maxStripPx)
+  const fixedW = [backEl.value, addEl.value].reduce((w, el) => w + (el ? el.offsetWidth + rowGap : 0), 0)
+  const budget = Math.min(window.innerWidth * props.maxStripVw / 100 - fixedW, props.maxStripPx - (backEl.value ? backEl.value.offsetWidth + rowGap : 0))
   const n = Math.max(1, Math.floor((budget + gap) / (cardW + gap)))
   fittedStripPx.value = n * cardW + (n - 1) * gap
 }
@@ -786,7 +809,7 @@ function scheduleFit() {
   cancelAnimationFrame(fitRaf)
   fitRaf = requestAnimationFrame(fitStrip)
 }
-watch([stripEl, addEl, () => props.items.length, () => props.showAdd, () => props.maxStripVw, () => props.maxStripPx], () => nextTick(scheduleFit))
+watch([stripEl, addEl, backEl, () => props.items.length, () => props.showAdd, () => props.maxStripVw, () => props.maxStripPx], () => nextTick(scheduleFit))
 onMounted(() => window.addEventListener('resize', scheduleFit, { passive: true }))
 onMounted(() => { window.addEventListener('resize', updateEdges, { passive: true }); setTimeout(updateEdges, 400) })
 onBeforeUnmount(() => window.removeEventListener('resize', updateEdges))
@@ -1434,6 +1457,8 @@ onBeforeUnmount(() => {
 }
 .glass-dock__thumbBack { background: rgba(255, 255, 255, 0.1); color: #fff; }
 .glass-dock__item--back .glass-dock__label { font-weight: 800; }
+/* Beside a named category: line up with the cards, not with the name. */
+.glass-dock__item--backLow { align-self: flex-end; }
 
 /* ── Magnet scenes (opt-in: glass-class "dock-magnet", the public viewer) ──
    The active scene lifts out of a recessed slot. */
