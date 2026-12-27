@@ -1736,11 +1736,18 @@ export async function initViewer(
   }
 }
 
-export async function loadScene(handle: PsvViewerHandle | null, scene: TourScene, hotspots?: Hotspot[]): Promise<void> {
+/** `keepView`: the same scene with a new version of its photo. Swapped in place: the camera and markers stay. */
+export async function loadScene(handle: PsvViewerHandle | null, scene: TourScene, hotspots?: Hotspot[], keepView = false): Promise<void> {
   if (!handle?.viewer) throw new Error('Viewer handle is invalid')
   if (!scene?.imageUrl) throw new Error('Scene image URL is required')
 
   try {
+    if (keepView) {
+      await handle.viewer.setPanorama(buildPanorama(scene, handle.performanceMode), { showLoader: false, transition: false })
+      handle.nadir?.show(scene.nadirCover ?? null)
+      syncHotspots(handle, hotspots ?? [])
+      return
+    }
     handle.markers.clearMarkers()
     handle.markerSignatures.clear()
 

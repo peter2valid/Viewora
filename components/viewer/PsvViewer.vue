@@ -179,7 +179,7 @@
 
     <!-- Scene name toast -->
     <Transition name="scene-toast">
-      <div v-if="sceneToastVisible" ref="sceneToastEl" class="scene-toast" :class="{ 'scene-toast--below': showInteriorBack }">
+      <div v-if="sceneToastVisible && !sidebarLayout.showsTitle" ref="sceneToastEl" class="scene-toast" :class="{ 'scene-toast--below': showInteriorBack }">
         <span class="scene-toast__dot" />
         {{ sceneToastText }}
       </div>
@@ -216,13 +216,13 @@
 
     <!-- Interaction hint (shared with the car spin) — pointer-events:none so the first touch/click ALSO rotates the panorama -->
     <ViewerDragHint :show="showInteractionHint && !(journeys.length && journeyOn) && !props.journeyPreview" :touch="isTouchInput" />
-    <ViewerWalkHint :show="walkHintVisible" :words-above="walkHintWordsAbove" :touch="isTouchInput" />
+    <ViewerWalkHint :show="walkHintVisible && !sidebarLayout.drawer" :words-above="walkHintWordsAbove" :touch="isTouchInput" />
 
     <!-- Control stack: toggle always visible, rail hides with chrome.
          Hidden entirely when hideOwnChrome is set — the host page (e.g. the
          buyer-facing detail screen) owns its own chrome (back/save buttons, room list,
          Chat CTA) and this would just duplicate it. -->
-    <div v-if="!props.hideOwnChrome" ref="controlStackEl" class="viewer-control-stack">
+    <div v-if="!props.hideOwnChrome" ref="controlStackEl" class="viewer-control-stack" :class="{ 'viewer-control-stack--bar': sidebarBar }" :style="sidebarBarStyle">
 
       <!-- Always-visible chrome toggle (lives outside the rail so opacity:0 never touches it).
            Phones: only while hidden, to bring the controls back; "Hide controls" is in the ⋯ menu. -->
@@ -907,7 +907,8 @@ import RouteGuide from '~/components/viewer/RouteGuide.vue'
 import JourneyPlayer, { type JourneyApi, type JourneyCommand, type JourneyTrack } from '~/components/viewer/JourneyPlayer.vue'
 import AreaRail from '~/components/viewer/AreaRail.vue'
 import TourSidebar, { type SidebarLayoutReport } from '~/components/viewer/TourSidebar.vue'
-import { sidebarConfigOf, type SidebarSceneInput } from '~/shared/utils/sidebarConfig'
+import { resolvedSidebarTextColor, sidebarConfigOf, type SidebarSceneInput } from '~/shared/utils/sidebarConfig'
+import { hexToRgba, readableTextColor } from '~/shared/utils/contrast'
 import { defineAsyncComponent } from 'vue'
 // Loaded only on phones that need it (no WebGL2): no cost for everyone else.
 const SimpleRoomView = defineAsyncComponent(() => import('~/components/viewer/SimpleRoomView.vue'))
@@ -2323,6 +2324,16 @@ const sidebarLayout = ref<SidebarLayoutReport>({
   hidesBrand: false,
   hidesContact: false,
   hidesCta: false,
+  showsTitle: false,
+  drawer: false,
+})
+/** Desktop tours with the sidebar: the controls become a bar in its colours, along the bottom. */
+const sidebarBar = computed(() => (sidebarActive.value || (sidebarEnabled.value && chromeHidden.value)) && !sidebarLayout.value.compact && !isPhone.value)
+const sidebarBarStyle = computed(() => {
+  const t = sidebarConfig.value?.theme
+  return sidebarBar.value && t
+    ? { '--bar-bg': hexToRgba(t.bg_color, Math.max(0.92, t.bg_opacity)), '--bar-ink': resolvedSidebarTextColor(t), '--bar-accent': t.accent_color, '--bar-accent-ink': readableTextColor(t.accent_color) }
+    : undefined
 })
 function syncSidebarRootAttrs() {
   if (typeof document === 'undefined') return
@@ -2335,6 +2346,9 @@ function syncSidebarRootAttrs() {
     delete root.dataset.sidebarOpen
     root.style.removeProperty('--sidebar-offset')
   }
+  // Closed: its reopen button sits in that corner.
+  if (sidebarActive.value && !s.open && !s.compact) root.dataset.sidebarClosed = s.position
+  else delete root.dataset.sidebarClosed
   if (sidebarActive.value && s.hidesBrand) {
     root.dataset.sidebarHideBrand = '1'
   } else {
@@ -2347,7 +2361,7 @@ function onSidebarLayoutChange(report: SidebarLayoutReport) {
 }
 watch(sidebarActive, (on) => {
   if (!on) {
-    sidebarLayout.value = { ...sidebarLayout.value, open: false, widthPx: 0, hidesBrand: false, hidesContact: false, hidesCta: false }
+    sidebarLayout.value = { ...sidebarLayout.value, open: false, widthPx: 0, hidesBrand: false, hidesContact: false, hidesCta: false, showsTitle: false, drawer: false }
   }
   syncSidebarRootAttrs()
 })
@@ -2355,6 +2369,7 @@ onUnmounted(() => {
   if (typeof document === 'undefined') return
   delete document.documentElement.dataset.sidebarOpen
   delete document.documentElement.dataset.sidebarHideBrand
+  delete document.documentElement.dataset.sidebarClosed
   document.documentElement.style.removeProperty('--sidebar-offset')
 })
 function onSidebarSelect(sceneId: string) {
@@ -6813,11 +6828,51 @@ watch(vtActiveNodeId, (newId, oldId) => {
   .viewer-contact-menu { left: 0; top: auto; bottom: calc(100% + 10px); transform: none; }
 }
 
+/* ── Branded sidebar: the controls as one bar in the panel's colours ── */
+.public-viewer .viewer-control-stack--bar {
+  top: auto;
+  right: auto;
+  bottom: calc(18px + env(safe-area-inset-bottom, 0px));
+  left: 50%;
+  transform: translateX(-50%);
+  flex-direction: row;
+  gap: 2px;
+  padding: 5px 12px;
+  border-radius: 30px;
+  background: var(--bar-bg);
+  transition: left 320ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+:root[data-sidebar-open="left"] .viewer-control-stack--bar { left: calc(50% + var(--sidebar-offset, 280px) / 2); }
+:root[data-sidebar-open="right"] .public-viewer .viewer-control-stack--bar { right: auto; left: calc(50% - var(--sidebar-offset, 280px) / 2); }
+.viewer-control-stack--bar .viewer-rail { flex-direction: row; gap: 2px; }
+.public-viewer--chrome-hidden .viewer-control-stack--bar .viewer-rail { display: none; }
+.viewer-control-stack--bar .viewer-rail__btn {
+  position: relative;
+  width: 48px;
+  height: 48px;
+  border: 0;
+  border-radius: 24px;
+  background: none;
+  box-shadow: none;
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+  color: var(--bar-ink);
+}
+.viewer-control-stack--bar .chrome-switch { background: color-mix(in srgb, var(--bar-ink) 40%, transparent); }
+.viewer-control-stack--bar .chrome-switch__thumb { background: var(--bar-ink); box-shadow: none; }
+.viewer-control-stack--bar .viewer-rail__btn svg { width: 22px; height: 22px; }
+.viewer-control-stack--bar .viewer-rail__btn:hover { background: color-mix(in srgb, var(--bar-ink) 14%, transparent); transform: none; }
+.viewer-control-stack--bar .viewer-rail .viewer-rail__btn--active { background: var(--bar-accent); color: var(--bar-accent-ink); }
+.viewer-control-stack--bar .viewer-rail__btn[data-tooltip]::before { top: auto; right: auto; bottom: calc(100% + 12px); left: 50%; transform: translateX(-50%) translateY(4px); }
+.viewer-control-stack--bar .viewer-rail__btn[data-tooltip]:hover::before { transform: translateX(-50%); }
+
 /* ── Branded sidebar: what floats on its side steps clear of it while it's open ── */
 :root[data-sidebar-open="left"] .viewer-contact,
 :root[data-sidebar-open="left"] .viewer-cta-btn {
   left: calc(var(--sidebar-offset, 256px) + 18px + env(safe-area-inset-left, 0px));
 }
+:root[data-sidebar-closed="left"] .viewer-cta-btn { left: calc(78px + env(safe-area-inset-left, 0px)); }
+:root[data-sidebar-closed="right"] .vo-powered { right: calc(78px + env(safe-area-inset-right, 0px)); }
 :root[data-sidebar-open="right"] .viewer-control-stack,
 :root[data-sidebar-open="right"] .vo-powered {
   right: calc(var(--sidebar-offset, 256px) + 18px + env(safe-area-inset-right, 0px));

@@ -8,12 +8,18 @@
         'tsb-host--compact': compact,
         'tsb-host--open': isOpen,
         'tsb-host--low-mem': lowMemory,
+        'tsb-host--editor': isEditorPreview,
       },
     ]"
     :style="themeStyle"
   >
     <!-- Live region for screen readers when navigating between areas -->
     <span class="tsb-sr-only" aria-live="polite">{{ announcement }}</span>
+
+    <!-- The room's name over the photo -->
+    <Transition name="tsb-title" mode="out-in">
+      <p v-if="titleShown" :key="activeSceneId ?? ''" class="tsb-scene-title" aria-hidden="true">{{ activeSceneName }}</p>
+    </Transition>
 
     <!-- Compact / Mobile / Narrow-embed trigger pill -->
     <button
@@ -49,12 +55,9 @@
       class="tsb"
       :class="[
         `tsb--${effectivePosition}`,
-        `tsb--radius-${config.theme.border_radius}`,
         {
           'tsb--drawer': compact,
           'tsb--collapsed': !isOpen,
-          'tsb--light': isLightBg,
-          'tsb--editor': isEditorPreview,
         },
       ]"
       :aria-hidden="!isOpen"
@@ -65,34 +68,9 @@
       @wheel.stop
       @keydown="onPanelKeydown"
     >
-      <!-- Top utility row (mobile close + optional move left/right + skip link) -->
-      <div class="tsb-util">
-        <button
-          v-if="!compact && config.visitor_can_move && !isEditorPreview"
-          type="button"
-          class="tsb-util__btn"
-          :title="effectivePosition === 'left' ? 'Move menu to right' : 'Move menu to left'"
-          :aria-label="effectivePosition === 'left' ? 'Move menu to right' : 'Move menu to left'"
-          @click="flipSide"
-        >
-          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-            <path d="M8 3 4 7l4 4" /><path d="M4 7h16" /><path d="m16 21 4-4-4-4" /><path d="M20 17H4" />
-          </svg>
-        </button>
-        <span v-else class="tsb-util__spacer" />
-
-        <button
-          v-if="compact"
-          type="button"
-          class="tsb-util__btn tsb-util__btn--close"
-          aria-label="Close navigation menu"
-          @click="setOpen(false)"
-        >
-          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" aria-hidden="true">
-            <path d="M18 6 6 18M6 6l12 12" />
-          </svg>
-        </button>
-      </div>
+      <button v-if="compact" type="button" class="tsb-close" aria-label="Close navigation menu" @click="setOpen(false)">
+        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M18 6 6 18M6 6l12 12" /></svg>
+      </button>
 
       <!-- Scrollable body rendering sections in owner's exact drag-and-drop order -->
       <div class="tsb-scroll">
@@ -106,13 +84,13 @@
             >
               <img :src="logoUrl" :alt="displayTitle || 'Logo'" class="tsb-logo" decoding="async" />
             </div>
-            <p v-if="displayTitle" class="tsb-brand__name">{{ displayTitle }}</p>
+            <p v-if="nameInBrand" class="tsb-brand__name">{{ displayTitle }}</p>
             <p v-if="config.brand.tagline" class="tsb-brand__tagline">{{ config.brand.tagline }}</p>
           </div>
 
           <!-- ── SEARCH ─────────────────────────────────────────────────── -->
           <div
-            v-else-if="sectionId === 'search' && config.navigation.show_search && scenes.length > 1"
+            v-else-if="sectionId === 'search' && config.navigation.show_search && scenes.length > SEARCH_FROM"
             class="tsb-sec tsb-search"
           >
             <svg class="tsb-search__icon" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true">
@@ -122,7 +100,7 @@
               v-model="searchQuery"
               type="search"
               class="tsb-search__input"
-              placeholder="Search areas…"
+              placeholder="Search"
               aria-label="Search areas"
             />
             <button
@@ -137,29 +115,15 @@
           <!-- ── ACTIONS (Guided visits, Directions, Floor tabs) ───────── -->
           <div
             v-else-if="sectionId === 'actions' && hasAnyAction"
-            class="tsb-sec tsb-actions"
+            class="tsb-sec"
           >
-            <button
-              v-if="hasVisits"
-              type="button"
-              class="tsb-action tsb-action--primary"
-              @click="onVisits"
-            >
-              <svg width="13" height="13" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M8 5v14l11-7z" /></svg>
-              <span>Guided visits</span>
+            <button v-if="hasVisits" type="button" class="tsb-item" @click="onVisits">
+              <span class="tsb-item__label">Guided visits</span>
+              <svg class="tsb-item__icon" width="15" height="15" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M8 5v14l11-7z" /></svg>
             </button>
-            <button
-              v-if="canRoute"
-              type="button"
-              class="tsb-action"
-              :class="{ 'is-on': showRoute }"
-              :aria-expanded="showRoute"
-              @click="toggleRoute"
-            >
-              <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                <path d="M3 11l18-8-8 18-2-8z" />
-              </svg>
-              <span>Directions</span>
+            <button v-if="canRoute" type="button" class="tsb-item" :aria-expanded="showRoute" @click="toggleRoute">
+              <span class="tsb-item__label">Directions</span>
+              <svg class="tsb-chev" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path :d="showRoute ? 'm6 15 6-6 6 6' : 'm9 6 6 6-6 6'" /></svg>
             </button>
 
             <!-- Directions picker ("From A → To B") -->
@@ -223,7 +187,7 @@
             <button
               v-if="config.navigation.style === 'drilldown' && drillStack.length > 0 && !searchQuery"
               type="button"
-              class="tsb-back"
+              class="tsb-item tsb-back"
               @click="popDrill"
             >
               <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
@@ -394,7 +358,7 @@
           </nav>
 
           <!-- ── CONTACT DETAILS ────────────────────────────────────────── -->
-          <div v-else-if="sectionId === 'contact' && hasContactInfo" class="tsb-sec tsb-contact">
+          <div v-else-if="sectionId === 'contact' && hasContactInfo" class="tsb-sec tsb-contact" :class="{ 'tsb-push': sectionId === pushedSection }">
             <span class="tsb-divider" aria-hidden="true" />
             <p v-if="displayTitle" class="tsb-contact__title">{{ displayTitle }}</p>
             <a
@@ -460,7 +424,7 @@
           </div>
 
           <!-- ── SOCIAL ICONS ───────────────────────────────────────────── -->
-          <div v-else-if="sectionId === 'social' && socialIconsList.length" class="tsb-sec tsb-social">
+          <div v-else-if="sectionId === 'social' && socialIconsList.length" class="tsb-sec tsb-social" :class="{ 'tsb-push': sectionId === pushedSection }">
             <a
               v-for="sl in socialIconsList"
               :key="sl.key"
@@ -477,15 +441,9 @@
           </div>
 
           <!-- ── CTA BUTTON ─────────────────────────────────────────────── -->
-          <div v-else-if="sectionId === 'cta' && ctaEnabled && ctaHref && ctaText" class="tsb-sec">
-            <a
-              :href="ctaHref"
-              target="_blank"
-              rel="noopener noreferrer"
-              class="tsb-cta"
-              @click="emit('cta')"
-            >
-              {{ ctaText }}
+          <div v-else-if="sectionId === 'cta' && ctaEnabled && ctaHref && ctaText" class="tsb-sec" :class="{ 'tsb-push': sectionId === pushedSection }">
+            <a :href="ctaHref" target="_blank" rel="noopener noreferrer" class="tsb-item tsb-cta" @click="emit('cta')">
+              <span class="tsb-item__label">{{ ctaText }}</span>
             </a>
           </div>
 
@@ -493,37 +451,20 @@
           <div
             v-else-if="sectionId === 'footer' && whiteLabel && config.brand.credit_text"
             class="tsb-sec tsb-footer"
+            :class="{ 'tsb-push': sectionId === pushedSection }"
           >
             {{ config.brand.credit_text }}
           </div>
         </template>
       </div>
 
-      <!-- Desktop collapse circle button pinned cleanly at the bottom (like PQR `<`) -->
-      <div v-if="!compact" class="tsb-collapse-bar">
-        <button
-          type="button"
-          class="tsb-collapse-btn"
-          :aria-expanded="true"
-          aria-controls="tour-sidebar-panel"
-          aria-label="Collapse navigation menu"
-          title="Collapse menu"
-          @click="setOpen(false)"
-        >
-          <svg
-            width="16"
-            height="16"
-            viewBox="0 0 24 24"
-            fill="none"
-            stroke="currentColor"
-            stroke-width="2.4"
-            stroke-linecap="round"
-            stroke-linejoin="round"
-            aria-hidden="true"
-          >
-            <path v-if="effectivePosition === 'left'" d="m15 18-6-6 6-6" />
-            <path v-else d="m9 18 6-6-6-6" />
-          </svg>
+      <!-- Desktop: hide the panel, or move it to the other side -->
+      <div v-if="!compact" class="tsb-bar">
+        <button type="button" class="tsb-round" :aria-expanded="true" aria-controls="tour-sidebar-panel" aria-label="Collapse navigation menu" title="Hide menu" @click="setOpen(false)">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path :d="effectivePosition === 'left' ? 'm14.5 18-6-6 6-6' : 'm9.5 18 6-6-6-6'" /></svg>
+        </button>
+        <button v-if="config.visitor_can_move && !isEditorPreview" type="button" class="tsb-flip" :title="flipLabel" :aria-label="flipLabel" @click="flipSide">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 3 4 7l4 4" /><path d="M4 7h16" /><path d="m16 21 4-4-4-4" /><path d="M20 17H4" /></svg>
         </button>
       </div>
     </aside>
@@ -532,7 +473,7 @@
     <button
       v-if="!compact && !isOpen"
       type="button"
-      class="tsb-expand-btn"
+      class="tsb-round tsb-expand-btn"
       :class="`tsb-expand-btn--${effectivePosition}`"
       :aria-expanded="false"
       aria-controls="tour-sidebar-panel"
@@ -561,7 +502,7 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useBesideBrandHeading } from '~/composables/useBesideBrandHeading'
-import { hexToRgba, isLightColor, readableTextColor } from '~/shared/utils/contrast'
+import { hexToRgba, readableTextColor } from '~/shared/utils/contrast'
 import { socialIcons } from '~/shared/utils/socialLinks'
 import {
   SIDEBAR_WIDTH_PX,
@@ -588,6 +529,10 @@ export interface SidebarLayoutReport {
   hidesBrand: boolean
   hidesContact: boolean
   hidesCta: boolean
+  /** The room's name is on the photo already: no need for the passing one. */
+  showsTitle: boolean
+  /** Phones: the menu is open over the photo. */
+  drawer: boolean
 }
 
 const props = withDefaults(defineProps<{
@@ -754,12 +699,13 @@ function flipSide() {
 }
 
 // ── Theme CSS Variables + Auto-contrast ─────────────────────────────────────
-const widthPx = computed(() => SIDEBAR_WIDTH_PX[props.config.width] ?? 256)
+const RADIUS_PX = { sharp: '0px', rounded: '8px', pill: '24px' } as const
+const widthPx = computed(() => SIDEBAR_WIDTH_PX[props.config.width] ?? SIDEBAR_WIDTH_PX.standard)
 const bgHex = computed(() => props.config.theme.bg_color)
-const isLightBg = computed(() => isLightColor(bgHex.value, props.config.theme.bg_opacity))
 const textHex = computed(() => resolvedSidebarTextColor(props.config.theme))
 const accentHex = computed(() => props.config.theme.accent_color)
 const accentInk = computed(() => readableTextColor(accentHex.value, 1))
+const flipLabel = computed(() => effectivePosition.value === 'left' ? 'Move menu to right' : 'Move menu to left')
 
 const themeStyle = computed(() => {
   const op = props.lowMemory ? Math.max(0.94, props.config.theme.bg_opacity) : props.config.theme.bg_opacity
@@ -770,9 +716,11 @@ const themeStyle = computed(() => {
     '--tsb-bg-solid': hexToRgba(bgHex.value, solidOp),
     '--tsb-blur': props.lowMemory ? '0px' : `${props.config.theme.blur_px}px`,
     '--tsb-text': textHex.value,
-    '--tsb-muted': isLightBg.value ? 'rgba(15, 23, 42, 0.68)' : 'rgba(255, 255, 255, 0.72)',
-    '--tsb-subtle': isLightBg.value ? 'rgba(15, 23, 42, 0.08)' : 'rgba(255, 255, 255, 0.1)',
-    '--tsb-border': isLightBg.value ? 'rgba(15, 23, 42, 0.14)' : 'rgba(255, 255, 255, 0.14)',
+    '--tsb-muted': hexToRgba(textHex.value, 0.78),
+    '--tsb-hover': hexToRgba(textHex.value, 0.1),
+    '--tsb-line': hexToRgba(textHex.value, 0.38),
+    '--tsb-r': RADIUS_PX[props.config.theme.border_radius] ?? '0px',
+    '--tsb-nav-h': `${props.scenes.length * 40}px`,
     '--tsb-accent': accentHex.value,
     '--tsb-accent-ink': accentInk.value,
   }
@@ -785,6 +733,26 @@ const visibleSections = computed(() => {
 })
 
 const displayTitle = computed(() => props.config.brand.display_name || props.title || '')
+/** Fewer scenes than this are quicker to read than to search. */
+const SEARCH_FROM = 12
+/** The contact details carry the name; without them, or without a logo, it goes on top. */
+const nameInBrand = computed(() => Boolean(displayTitle.value)
+  && (!(props.config.brand.show_logo && props.logoUrl) || !hasContactInfo.value || !visibleSections.value.includes('contact')))
+/** Whether a section has anything in it for this tour. */
+function sectionShown(id: string): boolean {
+  if (id === 'cta') return Boolean(props.ctaEnabled && props.ctaHref && props.ctaText)
+  if (id === 'contact') return hasContactInfo.value
+  if (id === 'social') return socialIconsList.value.length > 0
+  if (id === 'footer') return Boolean(props.whiteLabel && props.config.brand.credit_text)
+  return false
+}
+/** The first details block under the menu, pushed down to the bottom of the panel. */
+const pushedSection = computed(() => {
+  const list = visibleSections.value
+  return list.slice(list.indexOf('categories') + 1).find(id => id !== 'cta' && sectionShown(id)) ?? null
+})
+const activeSceneName = computed(() => props.scenes.find(s => s.id === props.activeSceneId)?.name ?? '')
+const titleShown = computed(() => props.config.navigation.show_scene_title && isOpen.value && !compact.value && Boolean(activeSceneName.value))
 const compactTriggerLabel = computed(() => props.scenes.length > 1 ? 'Areas' : 'Menu')
 const websiteHref = computed(() => sanitizeWebsiteUrl(props.config.brand.website_url))
 const websiteLabel = computed(() => {
@@ -988,46 +956,63 @@ function emitLayout() {
     // The floating column holds contact and social links: hide it only when the panel shows all of it.
     hidesContact: openDesktop && (!hasContactInfo.value || !hidden.has('contact')) && (!socialIconsList.value.length || !hidden.has('social')),
     hidesCta: openDesktop && !hidden.has('cta') && props.ctaEnabled,
+    showsTitle: titleShown.value,
+    drawer: isOpen.value && compact.value,
   })
 }
 
 watch(
-  [isOpen, compact, effectivePosition, widthPx, () => props.config.hidden_sections, hasContactInfo, () => socialIconsList.value.length, () => props.ctaEnabled],
+  [isOpen, compact, effectivePosition, widthPx, () => props.config.hidden_sections, hasContactInfo, () => socialIconsList.value.length, () => props.ctaEnabled, titleShown],
   emitLayout,
   { deep: true },
 )
 </script>
 
 <style scoped>
+/* A flat panel in the owner's colour: one text size, one highlighted row, air instead of boxes. */
 .tsb-sr-only {
-  position: absolute;
-  width: 1px;
-  height: 1px;
-  padding: 0;
-  margin: -1px;
-  overflow: hidden;
-  clip: rect(0, 0, 0, 0);
-  white-space: nowrap;
-  border: 0;
+  position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; border: 0;
+  overflow: hidden; clip: rect(0, 0, 0, 0); white-space: nowrap;
 }
 
 .tsb-host {
+  --tsb-inset: 16px;   /* panel edge → highlighted row */
+  --tsb-pad: 16px;     /* row edge → its text */
   position: absolute;
   inset: 0;
-  pointer-events: none;
   z-index: 47;
+  pointer-events: none;
   font-family: inherit;
 }
 
-.tsb-scrim {
+/* The room's name, large over the photo */
+.tsb-scene-title {
   position: absolute;
-  inset: 0;
-  z-index: 59;
-  background: rgba(0, 0, 0, 0.42);
-  pointer-events: auto;
+  top: calc(30px + env(safe-area-inset-top, 0px));
+  left: 38px;
+  z-index: 46;
+  max-width: min(46%, 640px);
+  margin: 0;
+  color: #fff;
+  font-family: var(--font-display);
+  font-size: clamp(26px, 2.7vw, 42px);
+  font-weight: 600;
+  line-height: 1.12;
+  letter-spacing: 0.01em;
+  text-transform: uppercase;
+  text-wrap: balance;
+  text-shadow: 0 2px 4px rgba(0, 0, 0, 0.45), 0 2px 22px rgba(0, 0, 0, 0.45);
 }
+.tsb-host--left .tsb-scene-title { left: calc(var(--tsb-w) + 38px + env(safe-area-inset-left, 0px)); }
+.tsb-host--editor .tsb-scene-title { top: 140px; }
+.tsb-title-enter-active { transition: opacity 320ms ease, transform 420ms cubic-bezier(0.22, 1, 0.36, 1); }
+.tsb-title-leave-active { transition: opacity 140ms ease; }
+.tsb-title-enter-from { opacity: 0; transform: translateY(8px); }
+.tsb-title-leave-to { opacity: 0; }
 
-/* Mobile / narrow-embed pill button */
+.tsb-scrim { position: absolute; inset: 0; z-index: 59; background: rgba(0, 0, 0, 0.45); pointer-events: auto; }
+
+/* Phones: the button that opens the menu */
 .tsb-open-pill {
   position: absolute;
   top: calc(12px + env(safe-area-inset-top, 0px));
@@ -1035,491 +1020,226 @@ watch(
   z-index: 47;
   display: inline-flex;
   align-items: center;
-  gap: 7px;
-  min-height: 40px;
-  padding-inline: 15px;
-  border: 1px solid var(--tsb-border);
-  border-radius: 999px;
-  background: var(--tsb-bg);
+  gap: 8px;
+  min-height: 44px;
+  padding-inline: 16px;
+  border: 0;
+  border-radius: var(--tsb-r);
+  background: var(--tsb-bg-solid);
   color: var(--tsb-text);
   font: inherit;
-  font-size: 13.5px;
-  font-weight: 700;
+  font-size: 15px;
+  font-weight: 600;
   cursor: pointer;
   pointer-events: auto;
-  backdrop-filter: blur(var(--tsb-blur));
-  -webkit-backdrop-filter: blur(var(--tsb-blur));
   box-shadow: 0 4px 18px rgba(0, 0, 0, 0.28);
 }
 
-/* Main sliding panel */
+/* The panel */
 .tsb {
   position: absolute;
   top: 0;
   bottom: 0;
   width: var(--tsb-w);
-  max-width: min(var(--tsb-w), 88vw);
   display: flex;
   flex-direction: column;
   background: var(--tsb-bg);
   color: var(--tsb-text);
-  backdrop-filter: blur(var(--tsb-blur)) saturate(160%);
-  -webkit-backdrop-filter: blur(var(--tsb-blur)) saturate(160%);
-  box-shadow: 0 10px 40px rgba(0, 0, 0, 0.34);
-  pointer-events: auto;
-  will-change: transform;
-  transform: translateX(0);
-  transition: transform 260ms cubic-bezier(0.22, 1, 0.36, 1), opacity 200ms ease;
-  padding-top: env(safe-area-inset-top, 0px);
-  padding-bottom: env(safe-area-inset-bottom, 0px);
-}
-
-.tsb--left {
-  left: 0;
-  border-right: 1px solid var(--tsb-border);
-  padding-left: env(safe-area-inset-left, 0px);
-}
-.tsb--right {
-  right: 0;
-  border-left: 1px solid var(--tsb-border);
-  padding-right: env(safe-area-inset-right, 0px);
-}
-
-.tsb--left.tsb--collapsed {
-  transform: translateX(-102%);
-  opacity: 0;
-  pointer-events: none;
-}
-.tsb--right.tsb--collapsed {
-  transform: translateX(102%);
-  opacity: 0;
-  pointer-events: none;
-}
-
-.tsb--drawer {
-  z-index: 60;
-  width: min(304px, 84vw);
-  background: var(--tsb-bg-solid);
-}
-.tsb--drawer.tsb--left {
-  border-top-right-radius: 18px;
-  border-bottom-right-radius: 18px;
-}
-.tsb--drawer.tsb--right {
-  border-top-left-radius: 18px;
-  border-bottom-left-radius: 18px;
-}
-
-/* Radius presets */
-.tsb--radius-sharp { --tsb-item-r: 2px; --tsb-ctl-r: 4px; }
-.tsb--radius-rounded { --tsb-item-r: 10px; --tsb-ctl-r: 10px; }
-.tsb--radius-pill { --tsb-item-r: 999px; --tsb-ctl-r: 999px; }
-
-/* Performance: disable blur on touch / low-memory / reduced-transparency */
-@media (hover: none) and (pointer: coarse), (prefers-reduced-transparency: reduce) {
-  .tsb,
-  .tsb-open-pill,
-  .tsb-expand-btn {
-    backdrop-filter: none !important;
-    -webkit-backdrop-filter: none !important;
-    background: var(--tsb-bg-solid);
-  }
-}
-@supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
-  .tsb,
-  .tsb-open-pill,
-  .tsb-expand-btn {
-    background: var(--tsb-bg-solid);
-  }
-}
-.tsb-host--low-mem .tsb,
-.tsb-host--low-mem .tsb-open-pill,
-.tsb-host--low-mem .tsb-expand-btn {
-  backdrop-filter: none;
-  -webkit-backdrop-filter: none;
-  background: var(--tsb-bg-solid);
-}
-
-.tsb-util {
-  display: flex;
-  align-items: center;
-  justify-content: flex-end;
-  gap: 6px;
-  padding: 10px 12px 0;
-  min-height: 28px;
-}
-.tsb-util__spacer { flex: 1; }
-.tsb-util__btn {
-  display: grid;
-  place-items: center;
-  width: 30px;
-  height: 30px;
-  border: 1px solid var(--tsb-border);
-  border-radius: 50%;
-  background: var(--tsb-subtle);
-  color: var(--tsb-text);
-  cursor: pointer;
-}
-.tsb-util__btn--close { width: 38px; height: 38px; }
-.tsb-util__btn:hover { border-color: var(--tsb-accent); }
-
-.tsb-scroll {
-  flex: 1;
-  min-height: 0;
-  overflow-y: auto;
-  overscroll-behavior: contain;
-  display: flex;
-  flex-direction: column;
-  gap: 12px;
-  padding: 6px 14px 14px;
-  scrollbar-width: thin;
-  scrollbar-color: var(--tsb-border) transparent;
-}
-.tsb-scroll::-webkit-scrollbar { width: 4px; }
-.tsb-scroll::-webkit-scrollbar-thumb { background: var(--tsb-border); border-radius: 999px; }
-
-.tsb-sec { display: flex; flex-direction: column; gap: 6px; }
-
-/* Logo & Brand */
-.tsb-brand { align-items: flex-start; padding-bottom: 4px; }
-.tsb-logo-wrap { display: inline-flex; max-width: 100%; border-radius: 8px; }
-.tsb-logo-wrap--light { background: rgba(255, 255, 255, 0.94); padding: 6px 10px; }
-.tsb-logo-wrap--dark { background: rgba(15, 23, 42, 0.85); padding: 6px 10px; }
-.tsb-logo { display: block; max-width: 160px; max-height: 58px; width: auto; object-fit: contain; object-position: left center; }
-.tsb-brand__name { margin: 2px 0 0; font-size: 14px; font-weight: 800; line-height: 1.25; letter-spacing: 0.01em; }
-.tsb-brand__tagline { margin: 0; font-size: 10.5px; letter-spacing: 0.06em; text-transform: uppercase; color: var(--tsb-muted); }
-
-/* Search */
-.tsb-search { position: relative; }
-.tsb-search__icon { position: absolute; left: 10px; top: 50%; transform: translateY(-50%); color: var(--tsb-muted); pointer-events: none; }
-.tsb-search__input {
-  width: 100%;
-  min-height: 36px;
-  padding: 6px 30px 6px 32px;
-  border: 1px solid var(--tsb-border);
-  border-radius: var(--tsb-ctl-r);
-  background: var(--tsb-subtle);
-  color: var(--tsb-text);
-  font: inherit;
-  font-size: 13px;
-}
-.tsb-search__input::placeholder { color: var(--tsb-muted); }
-.tsb-search__clear {
-  position: absolute;
-  right: 6px;
-  top: 50%;
-  transform: translateY(-50%);
-  width: 24px;
-  height: 24px;
-  border: 0;
-  border-radius: 50%;
-  background: transparent;
-  color: var(--tsb-muted);
-  font-size: 16px;
-  cursor: pointer;
-}
-
-/* Actions */
-.tsb-action {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  width: 100%;
-  min-height: 36px;
-  padding: 6px 12px;
-  border: 1px solid var(--tsb-border);
-  border-radius: var(--tsb-ctl-r);
-  background: var(--tsb-subtle);
-  color: var(--tsb-text);
-  font: inherit;
-  font-size: 12.5px;
-  font-weight: 600;
-  cursor: pointer;
-  transition: background 140ms ease, border-color 140ms ease;
-}
-.tsb-action:hover { border-color: var(--tsb-accent); }
-.tsb-action--primary,
-.tsb-action.is-on {
-  background: var(--tsb-accent);
-  border-color: var(--tsb-accent);
-  color: var(--tsb-accent-ink);
-}
-
-.tsb-route {
-  display: grid;
-  gap: 8px;
-  padding: 10px;
-  border: 1px solid var(--tsb-border);
-  border-radius: var(--tsb-ctl-r);
-  background: var(--tsb-subtle);
-}
-.tsb-route__field { display: grid; gap: 3px; }
-.tsb-route__label { font-size: 11px; font-weight: 600; color: var(--tsb-muted); }
-.tsb-route__select {
-  width: 100%;
-  min-height: 34px;
-  padding: 4px 8px;
-  border: 1px solid var(--tsb-border);
-  border-radius: 8px;
-  background: #fff;
-  color: #111827;
-  font: inherit;
-  font-size: 12.5px;
-}
-.tsb-route__go {
-  min-height: 36px;
-  border: 0;
-  border-radius: var(--tsb-ctl-r);
-  background: var(--tsb-accent);
-  color: var(--tsb-accent-ink);
-  font: inherit;
-  font-size: 12.5px;
-  font-weight: 700;
-  cursor: pointer;
-}
-.tsb-route__go:disabled { opacity: 0.45; cursor: default; }
-
-.tsb-floors { display: flex; flex-wrap: wrap; gap: 5px; margin-top: 2px; }
-.tsb-floor-chip {
-  min-height: 28px;
-  padding: 0 10px;
-  border: 1px solid var(--tsb-border);
-  border-radius: 999px;
-  background: transparent;
-  color: var(--tsb-muted);
-  font: inherit;
-  font-size: 11.5px;
-  font-weight: 600;
-  cursor: pointer;
-}
-.tsb-floor-chip.is-on {
-  background: var(--tsb-accent);
-  border-color: var(--tsb-accent);
-  color: var(--tsb-accent-ink);
-}
-
-/* Menu List */
-.tsb-back {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  width: 100%;
-  min-height: 34px;
-  padding: 4px 8px;
-  border: 0;
-  border-bottom: 1px solid var(--tsb-border);
-  background: transparent;
-  color: var(--tsb-muted);
-  font: inherit;
-  font-size: 12px;
-  font-weight: 700;
-  text-transform: uppercase;
-  letter-spacing: 0.04em;
-  cursor: pointer;
-}
-.tsb-back:hover { color: var(--tsb-text); }
-
-.tsb-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 2px; }
-.tsb-empty { margin: 8px 4px; font-size: 12.5px; color: var(--tsb-muted); }
-
-.tsb-item {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  width: 100%;
-  min-height: 40px;
-  padding: 8px 12px;
-  border: 0;
-  border-radius: var(--tsb-item-r);
-  background: transparent;
-  color: var(--tsb-text);
-  font: inherit;
-  font-size: 13.5px;
-  font-weight: 500;
-  line-height: 1.3;
-  text-align: start;
-  cursor: pointer;
-  transition: background 140ms ease, color 140ms ease;
-}
-.tsb-item:hover { background: var(--tsb-subtle); }
-.tsb-item.is-active {
-  background: var(--tsb-accent);
-  color: var(--tsb-accent-ink);
-  font-weight: 700;
-}
-.tsb-item__label { flex: 1; min-width: 0; overflow-wrap: anywhere; }
-.tsb-dot { width: 8px; height: 8px; border-radius: 50%; flex-shrink: 0; }
-.tsb-thumb {
-  width: 30px;
-  height: 30px;
-  border-radius: 6px;
-  overflow: hidden;
-  flex-shrink: 0;
-  background: var(--tsb-subtle);
-}
-.tsb-thumb img { width: 100%; height: 100%; object-fit: cover; display: block; }
-.tsb-count { font-size: 11px; font-weight: 600; opacity: 0.7; flex-shrink: 0; }
-.tsb-chev { flex-shrink: 0; opacity: 0.8; transition: transform 180ms ease; }
-.tsb-chev--acc.is-open { transform: rotate(180deg); }
-
-.tsb-sub {
-  list-style: none;
-  margin: 2px 0 6px;
-  padding-inline-start: 12px;
-  border-inline-start: 1px solid var(--tsb-border);
-  display: grid;
-  gap: 2px;
-}
-.tsb-sub--deep { padding-inline-start: 10px; }
-.tsb-item--subcat { min-height: 34px; font-size: 12.5px; font-weight: 600; }
-.tsb-item--sub,
-.tsb-item--deep { min-height: 34px; font-size: 12.5px; }
-
-/* Contact */
-.tsb-divider {
-  display: block;
-  width: 36px;
-  height: 2px;
-  background: var(--tsb-accent);
-  margin: 4px 0 6px;
-}
-.tsb-contact__title {
-  margin: 0 0 2px;
-  font-size: 12.5px;
-  font-weight: 800;
-  letter-spacing: 0.04em;
-  text-transform: uppercase;
-}
-.tsb-contact__row {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  padding: 3px 0;
-  color: var(--tsb-muted);
-  text-decoration: none;
-  font-size: 12px;
-  line-height: 1.35;
-  overflow-wrap: anywhere;
-}
-.tsb-contact__row--btn {
-  border: 0;
-  background: transparent;
-  padding: 3px 0;
-  font: inherit;
-  font-size: 12px;
-  text-align: start;
-  cursor: pointer;
-}
-.tsb-contact__row:hover { color: var(--tsb-text); }
-.tsb-contact__row svg { flex-shrink: 0; opacity: 0.85; }
-
-/* Social */
-.tsb-social { flex-direction: row; flex-wrap: wrap; gap: 6px; }
-.tsb-social__btn {
-  display: grid;
-  place-items: center;
-  width: 32px;
-  height: 32px;
-  border: 1px solid var(--tsb-border);
-  border-radius: 50%;
-  background: var(--tsb-subtle);
-  color: var(--tsb-text);
-  transition: border-color 140ms ease, transform 120ms ease;
-}
-.tsb-social__btn:hover { border-color: var(--tsb-accent); transform: translateY(-1px); }
-.tsb-social__btn svg { width: 14px; height: 14px; }
-
-/* CTA */
-.tsb-cta {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  min-height: 40px;
-  padding: 8px 14px;
-  border-radius: var(--tsb-ctl-r);
-  background: var(--tsb-accent);
-  color: var(--tsb-accent-ink);
-  font-size: 13px;
-  font-weight: 700;
-  text-decoration: none;
-  text-align: center;
-  transition: filter 140ms ease;
-}
-.tsb-cta:hover { filter: brightness(1.08); }
-
-/* Footer */
-.tsb-footer {
-  padding-top: 6px;
-  font-size: 11px;
-  color: var(--tsb-muted);
-}
-
-/* Desktop collapse / expand handles */
-.tsb-collapse-bar {
-  display: flex;
-  align-items: center;
-  padding: 8px 14px 14px;
-}
-.tsb--right .tsb-collapse-bar { justify-content: flex-end; }
-.tsb-collapse-btn,
-.tsb-expand-btn {
-  display: grid;
-  place-items: center;
-  width: 38px;
-  height: 38px;
-  border: 1px solid var(--tsb-border);
-  border-radius: 50%;
-  background: var(--tsb-subtle);
-  color: var(--tsb-text);
-  cursor: pointer;
-  transition: border-color 140ms ease, background 140ms ease, transform 140ms ease;
-}
-.tsb-collapse-btn:hover,
-.tsb-expand-btn:hover {
-  border-color: var(--tsb-accent);
-}
-.tsb-expand-btn {
-  position: absolute;
-  bottom: 16px;
-  z-index: 47;
-  background: var(--tsb-bg);
   backdrop-filter: blur(var(--tsb-blur));
   -webkit-backdrop-filter: blur(var(--tsb-blur));
   pointer-events: auto;
-  box-shadow: 0 4px 18px rgba(0, 0, 0, 0.3);
+  will-change: transform;
+  transition: transform 320ms cubic-bezier(0.22, 1, 0.36, 1), visibility 0s;
+  padding-top: env(safe-area-inset-top, 0px);
+  padding-bottom: env(safe-area-inset-bottom, 0px);
 }
-.tsb-expand-btn--left { left: 16px; }
-.tsb-expand-btn--right { right: 16px; }
+.tsb--left { left: 0; padding-left: env(safe-area-inset-left, 0px); }
+.tsb--right { right: 0; padding-right: env(safe-area-inset-right, 0px); }
+.tsb--collapsed { visibility: hidden; pointer-events: none; transition: transform 260ms cubic-bezier(0.4, 0, 0.6, 1), visibility 0s 260ms; }
+.tsb--left.tsb--collapsed { transform: translateX(-100%); }
+.tsb--right.tsb--collapsed { transform: translateX(100%); }
+.tsb--drawer { z-index: 60; width: min(320px, 86vw); background: var(--tsb-bg-solid); box-shadow: 0 0 50px rgba(0, 0, 0, 0.4); }
 
-/* Keyboard focus clarity (WCAG 2.2 AA) */
-.tsb :focus-visible,
-.tsb-open-pill:focus-visible,
-.tsb-expand-btn:focus-visible {
-  outline: 2px solid var(--tsb-accent);
-  outline-offset: 2px;
+/* No blur where it costs too much, or was asked not to be there */
+@media (hover: none) and (pointer: coarse), (prefers-reduced-transparency: reduce) {
+  .tsb { backdrop-filter: none; -webkit-backdrop-filter: none; background: var(--tsb-bg-solid); }
+}
+.tsb-host--low-mem .tsb { backdrop-filter: none; -webkit-backdrop-filter: none; background: var(--tsb-bg-solid); }
+
+.tsb-close {
+  position: absolute;
+  top: calc(14px + env(safe-area-inset-top, 0px));
+  right: 12px;
+  z-index: 1;
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  border: 0;
+  background: none;
+  color: inherit;
+  cursor: pointer;
 }
 
-/* Larger touch targets on drawer/mobile */
-.tsb--drawer .tsb-item,
-.tsb--drawer .tsb-action,
-.tsb--drawer .tsb-cta {
+/* The menu scrolls by itself; the logo, booking and contact details stay in sight. */
+.tsb-scroll {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  padding: 32px var(--tsb-inset) 8px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+.tsb-sec { flex-shrink: 0; display: flex; flex-direction: column; }
+.tsb-nav {
+  flex: 0 1 auto;
+  padding-bottom: 18px;
+  margin-bottom: -4px;
+  -webkit-mask-image: linear-gradient(to top, transparent, #000 26px);
+  mask-image: linear-gradient(to top, transparent, #000 26px);
+  min-height: min(var(--tsb-nav-h, 220px), 220px);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+.tsb-nav, .tsb-scroll { scrollbar-width: thin; scrollbar-color: var(--tsb-line) transparent; }
+/* The first block after the menu sinks to the bottom of the panel */
+.tsb-push { margin-top: auto; }
+
+/* Logo */
+.tsb-brand { align-items: flex-start; gap: 10px; padding: 0 var(--tsb-pad) 28px; }
+.tsb-logo-wrap { display: inline-flex; max-width: 100%; }
+.tsb-logo-wrap--light { background: #fff; padding: 10px 12px; }
+.tsb-logo-wrap--dark { background: #14181f; padding: 10px 12px; }
+.tsb-logo { display: block; max-width: min(200px, 100%); max-height: 84px; width: auto; object-fit: contain; object-position: left center; }
+.tsb-brand__name { margin: 0; font-size: 22px; font-weight: 600; line-height: 1.2; }
+.tsb-brand__tagline { margin: 0; font-size: 14px; line-height: 1.4; color: var(--tsb-muted); }
+
+/* One row style for everything you can press */
+.tsb-item {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
   min-height: 44px;
-  font-size: 14.5px;
+  padding: 9px var(--tsb-pad);
+  border: 0;
+  border-radius: var(--tsb-r);
+  background: transparent;
+  color: var(--tsb-text);
+  font: inherit;
+  font-size: 17.5px;
+  font-weight: 400;
+  line-height: 1.3;
+  text-align: start;
+  text-decoration: none;
+  cursor: pointer;
+  transition: background 160ms ease, color 160ms ease;
 }
+.tsb-item:hover { background: var(--tsb-hover); }
+.tsb-item.is-active { background: var(--tsb-accent); color: var(--tsb-accent-ink); }
+.tsb-item__label { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.tsb-item__icon { flex-shrink: 0; }
+.tsb-dot { width: 9px; height: 9px; border-radius: 50%; flex-shrink: 0; }
+.tsb-thumb { width: 32px; height: 32px; margin-block: -4px; overflow: hidden; flex-shrink: 0; border-radius: min(var(--tsb-r), 8px); background: var(--tsb-hover); }
+.tsb-thumb img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.tsb-count { flex-shrink: 0; font-size: 14px; font-variant-numeric: tabular-nums; opacity: 0.7; }
+.tsb-chev { width: 18px; height: 18px; flex-shrink: 0; transition: transform 200ms ease; }
+.tsb-chev--acc.is-open { transform: rotate(180deg); }
 
-.tsb-fade-enter-active,
-.tsb-fade-leave-active { transition: opacity 180ms ease; }
-.tsb-fade-enter-from,
-.tsb-fade-leave-to { opacity: 0; }
+.tsb-list, .tsb-sub { list-style: none; margin: 0; padding: 0; }
+.tsb-sub { padding-bottom: 8px; }
+.tsb-sub .tsb-item { min-height: 40px; padding-inline-start: calc(var(--tsb-pad) + 16px); font-size: 16px; }
+.tsb-sub--deep .tsb-item { padding-inline-start: calc(var(--tsb-pad) + 32px); }
+.tsb-back { margin-bottom: 4px; font-weight: 600; }
+.tsb-back svg { margin-inline-start: -4px; }
+.tsb-empty { margin: 0; padding: 10px var(--tsb-pad); font-size: 15px; color: var(--tsb-muted); }
 
+/* Search: a quiet line, not a box */
+.tsb-search { position: relative; margin: 0 var(--tsb-pad) 12px; }
+.tsb-search__icon { position: absolute; left: 0; top: 50%; transform: translateY(-50%); color: var(--tsb-muted); pointer-events: none; }
+.tsb-search__input {
+  width: 100%;
+  height: 44px;
+  padding: 0 32px 0 28px;
+  border: 0;
+  border-bottom: 1px solid var(--tsb-line);
+  border-radius: 0;
+  background: none;
+  color: var(--tsb-text);
+  font: inherit;
+  font-size: 16px;
+  appearance: none;
+}
+.tsb-search__input::-webkit-search-cancel-button { display: none; }
+.tsb-search__input::placeholder { color: var(--tsb-muted); opacity: 1; }
+.tsb .tsb-search__input:focus { outline: none; border-bottom-color: var(--tsb-text); }
+.tsb-search__clear { position: absolute; right: -8px; top: 50%; transform: translateY(-50%); width: 36px; height: 36px; border: 0; background: none; color: inherit; font-size: 20px; cursor: pointer; }
+
+/* Directions form */
+.tsb-route { display: grid; gap: 12px; padding: 8px var(--tsb-pad) 16px; }
+.tsb-route__field { display: grid; gap: 4px; }
+.tsb-route__label { font-size: 14px; color: var(--tsb-muted); }
+.tsb-route__select { width: 100%; height: 44px; padding: 0 10px; border: 0; border-radius: var(--tsb-r); background: #fff; color: #14181f; font: inherit; font-size: 16px; }
+.tsb-route__go { min-height: 44px; border: 0; border-radius: var(--tsb-r); background: var(--tsb-accent); color: var(--tsb-accent-ink); font: inherit; font-size: 16px; font-weight: 600; cursor: pointer; }
+.tsb-route__go:disabled { opacity: 0.5; cursor: default; }
+
+.tsb-floors { display: flex; flex-wrap: wrap; gap: 4px; padding: 8px var(--tsb-pad); }
+.tsb-floor-chip { min-height: 36px; padding: 0 12px; border: 0; border-radius: var(--tsb-r); background: var(--tsb-hover); color: inherit; font: inherit; font-size: 15px; cursor: pointer; }
+.tsb-floor-chip.is-on { background: var(--tsb-accent); color: var(--tsb-accent-ink); }
+
+/* Contact */
+.tsb-contact { padding: 24px var(--tsb-pad) 8px; }
+.tsb-divider { width: 40px; height: 4px; margin-bottom: 10px; background: var(--tsb-accent); }
+.tsb-contact__title { margin: 0 0 6px; font-size: 17.5px; font-weight: 600; line-height: 1.3; text-transform: uppercase; }
+.tsb-contact__row {
+  display: flex; align-items: center; gap: 8px; min-height: 32px; padding: 3px 0; border: 0; background: none;
+  color: var(--tsb-text); font: inherit; font-size: 15px; line-height: 1.35; text-align: start;
+  text-decoration: underline; text-decoration-thickness: 1px; text-underline-offset: 3px; overflow-wrap: anywhere; cursor: pointer;
+}
+.tsb-contact__row:hover { text-decoration-thickness: 2px; }
+.tsb-contact__row svg { flex-shrink: 0; }
+
+.tsb-social { flex-direction: row; flex-wrap: wrap; gap: 4px; padding: 4px calc(var(--tsb-pad) - 10px); }
+.tsb-social__btn { display: grid; place-items: center; width: 40px; height: 40px; border-radius: var(--tsb-r); color: var(--tsb-text); transition: background 160ms ease; }
+.tsb-social__btn:hover { background: var(--tsb-hover); }
+.tsb-social__btn svg { width: 19px; height: 19px; }
+
+.tsb-footer { padding: 12px var(--tsb-pad) 4px; font-size: 14px; line-height: 1.5; color: var(--tsb-text); }
+
+/* Close and reopen */
+.tsb-bar { display: flex; align-items: center; justify-content: space-between; padding: 8px 16px 16px; }
+.tsb--right .tsb-bar { flex-direction: row-reverse; }
+.tsb-round {
+  display: grid; place-items: center; width: 46px; height: 46px; border: 2px solid var(--tsb-text); border-radius: 50%;
+  background: var(--tsb-accent); color: var(--tsb-accent-ink); cursor: pointer; transition: transform 160ms ease;
+}
+.tsb-round:hover { transform: scale(1.06); }
+.tsb-round:active { transform: scale(0.96); }
+.tsb-flip { display: grid; place-items: center; width: 44px; height: 44px; border: 0; background: none; color: var(--tsb-muted); cursor: pointer; }
+.tsb-flip:hover { color: var(--tsb-text); }
+.tsb-expand-btn { position: absolute; bottom: calc(16px + env(safe-area-inset-bottom, 0px)); z-index: 47; pointer-events: auto; }
+.tsb-expand-btn--left { left: calc(16px + env(safe-area-inset-left, 0px)); }
+.tsb-expand-btn--right { right: calc(16px + env(safe-area-inset-right, 0px)); }
+
+/* Keyboard focus: text colour, so it shows on the highlighted row too */
+.tsb :focus-visible { outline: 2px solid var(--tsb-text); outline-offset: -2px; }
+.tsb-round:focus-visible, .tsb-open-pill:focus-visible { outline: 3px solid #fff; outline-offset: 2px; }
+
+/* Phones and small frames: the whole panel scrolls as one */
+.tsb--drawer .tsb-nav { flex-shrink: 0; margin-bottom: 0; padding-bottom: 0; overflow: visible; -webkit-mask-image: none; mask-image: none; }
+.tsb--drawer .tsb-scroll { padding-top: 24px; padding-bottom: 24px; }
+.tsb--drawer .tsb-brand { padding-right: 48px; }
+
+.tsb-fade-enter-active, .tsb-fade-leave-active { transition: opacity 200ms ease; }
+.tsb-fade-enter-from, .tsb-fade-leave-to { opacity: 0; }
+
+@media (max-height: 700px) {
+  .tsb-scroll { padding-top: 22px; }
+  .tsb-brand { padding-bottom: 18px; }
+  .tsb-logo { max-height: 60px; }
+}
 @media (prefers-reduced-motion: reduce) {
-  .tsb,
-  .tsb-chev,
-  .tsb-action,
-  .tsb-item,
-  .tsb-fade-enter-active,
-  .tsb-fade-leave-active {
-    transition: none !important;
-  }
+  .tsb, .tsb *, .tsb-round, .tsb-title-enter-active, .tsb-title-leave-active, .tsb-fade-enter-active, .tsb-fade-leave-active { transition: none !important; }
 }
 </style>

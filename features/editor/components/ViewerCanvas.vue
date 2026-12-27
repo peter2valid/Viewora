@@ -21,6 +21,7 @@
       ref="editorCanvasRef"
       :visible="hasScene"
       :active-scene="activeScene"
+      :photo-preview="photoPreview"
       :space-type="spaceType"
       :hotspots="hotspots"
       :is-editing="isHotspotMode"
@@ -254,6 +255,7 @@ import { ref, computed, watch, onBeforeUnmount } from 'vue'
 import { toast } from 'vue-sonner'
 import EditorCanvas from '~/features/editor/EditorCanvas.vue'
 import { useEditorStore } from '~/features/editor/store/useEditorStore'
+import type { ScenePhotoPreview } from '~/features/editor/composables/usePhotoSaves'
 import type { TourScene } from '~/domain/scene'
 import type { Hotspot } from '~/domain/hotspot'
 import type { LiveViewerSettings } from '~/shared/utils/viewerAdapters/psvAdapter'
@@ -262,6 +264,8 @@ import { industryForSpaceType, quoteLink } from '~/features/quote/entryLinks'
 
 const props = defineProps<{
   activeScene: TourScene | null
+  /** An edit being saved, shown over the photo until the real one is ready. */
+  photoPreview?: ScenePhotoPreview | null
   spaceType?: string
   hotspots?: Hotspot[]
   isTracing?: boolean

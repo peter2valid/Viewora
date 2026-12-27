@@ -49,9 +49,6 @@
           <small v-if="retouch.slow.value">Large areas take up to a minute, and the first erase after a quiet spell also has to start the engine. Keep this window open.</small>
         </span>
       </div>
-      <div v-if="retouch.stage.value === 'saving'" class="rs-status" role="status">
-        <span class="rs-spinner" aria-hidden="true" /><strong>Saving into the 360° photo…</strong>
-      </div>
       <p v-if="comparing" class="rs-badge">Before</p>
     </div>
 
@@ -172,7 +169,7 @@ const worldStyle = computed(() => ({
   transform: `translate(${view.tx}px, ${view.ty}px) scale(${view.k})`,
 }))
 
-const busy = computed(() => props.retouch.stage.value === 'erasing' || props.retouch.stage.value === 'saving')
+const busy = computed(() => props.retouch.stage.value === 'erasing')
 const headline = computed(() => {
   if (strokes.value.length) return 'Cover the object and its shadow, a little past its edges. Then press Erase.'
   if (props.session.step) return 'Looks right? Save it to the photo, or brush again to refine.'

@@ -4,6 +4,7 @@
     <ViewerShell
       ref="viewerShellRef"
       :active-scene="activeScene"
+      :photo-preview="photoPreview"
       :space-type="spaceType"
       :hotspots="hotspots"
       :is-editing="isEditing"
@@ -35,6 +36,7 @@
 
 <script setup lang="ts">
 import { ref } from 'vue'
+import type { ScenePhotoPreview } from '~/features/editor/composables/usePhotoSaves'
 import type { TourScene } from '~/domain/scene'
 import type { Hotspot } from '~/domain/hotspot'
 import ViewerShell from '~/features/viewer/ViewerShell.vue'
@@ -43,6 +45,8 @@ import type { LiveViewerSettings } from '~/shared/utils/viewerAdapters/psvAdapte
 defineProps<{
   visible: boolean
   activeScene: TourScene | null
+  /** An edit being saved, shown over the photo until the real one is ready. */
+  photoPreview?: ScenePhotoPreview | null
   spaceType?: string
   hotspots?: Hotspot[]
   canPasteStyle?: boolean

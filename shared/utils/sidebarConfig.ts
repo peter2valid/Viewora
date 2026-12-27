@@ -2,7 +2,7 @@
 // property_360_settings.viewer_options.sidebar (no DB migration required).
 // Pure helpers — zero Vue dependency so tests and backend stay aligned.
 
-import { isValidHex, normalizeHex, readableTextColor } from './contrast'
+import { contrastRatio, isValidHex, normalizeHex, readableTextColor } from './contrast'
 
 export type SidebarPosition = 'left' | 'right'
 export type SidebarDefaultState = 'open' | 'collapsed'
@@ -62,6 +62,8 @@ export interface SidebarNavigation {
   show_floor_tabs: boolean
   show_counts: boolean
   show_thumbnails: boolean
+  /** The room's name, large over the photo. */
+  show_scene_title: boolean
   all_label: string
   categories: SidebarCategoryNode[]
 }
@@ -81,39 +83,51 @@ export interface SidebarConfig {
 }
 
 export const SIDEBAR_WIDTH_PX: Record<SidebarWidthPreset, number> = {
-  compact: 210,
-  standard: 256,
-  wide: 304,
+  compact: 240,
+  standard: 280,
+  wide: 320,
 }
 
 export const SIDEBAR_SECTION_LABELS: Record<SidebarSectionId, string> = {
-  logo: 'Logo & title',
-  search: 'Search bar',
+  logo: 'Logo',
+  search: 'Search (over 12 scenes)',
   actions: 'Guided visits & directions',
-  categories: 'Categories & scenes',
+  categories: 'Menu of scenes',
   contact: 'Contact details',
   social: 'Social links',
-  cta: 'Action button (CTA)',
+  cta: 'Book button',
   footer: 'Credit line',
 }
+
+const DEFAULT_SECTIONS: SidebarSectionId[] = ['logo', 'search', 'categories', 'actions', 'cta', 'contact', 'social', 'footer']
+
+/**
+ * The look sidebars were first created with (dark glass). A saved sidebar that
+ * still has exactly these colours or this order was never styled by its owner,
+ * so it moves to the current look.
+ */
+const FIRST_THEME: SidebarTheme = {
+  bg_color: '#141a21', bg_opacity: 0.86, blur_px: 20, accent_color: '#c59b27', text_color: null, border_radius: 'rounded', logo_backdrop: 'none',
+}
+const FIRST_SECTIONS = 'logo,search,actions,categories,contact,social,cta,footer'
 
 export const DEFAULT_SIDEBAR_CONFIG: SidebarConfig = {
   enabled: false,
   position: 'left',
   default_state: 'open',
   width: 'standard',
-  visitor_can_move: true,
+  visitor_can_move: false,
   remember_visitor_state: true,
   theme: {
-    bg_color: '#141a21',
-    bg_opacity: 0.86,
-    blur_px: 20,
-    accent_color: '#c59b27',
+    bg_color: '#24473a',
+    bg_opacity: 1,
+    blur_px: 0,
+    accent_color: '#b5532f',
     text_color: null,
-    border_radius: 'rounded',
+    border_radius: 'sharp',
     logo_backdrop: 'none',
   },
-  sections: ['logo', 'search', 'actions', 'categories', 'contact', 'social', 'cta', 'footer'],
+  sections: DEFAULT_SECTIONS,
   hidden_sections: [],
   brand: {
     show_logo: true,
@@ -126,8 +140,9 @@ export const DEFAULT_SIDEBAR_CONFIG: SidebarConfig = {
     style: 'drilldown',
     show_search: true,
     show_floor_tabs: true,
-    show_counts: true,
+    show_counts: false,
     show_thumbnails: false,
+    show_scene_title: true,
     all_label: 'All areas',
     categories: [],
   },
@@ -141,82 +156,18 @@ export interface SidebarThemePreset {
   recommendedFor?: string[]
 }
 
+/** A solid panel: calm behind the text, whatever the photo. */
+const flat = (bg_color: string, accent_color: string, more: Partial<SidebarTheme> = {}): SidebarTheme =>
+  ({ ...DEFAULT_SIDEBAR_CONFIG.theme, bg_color, accent_color, ...more })
+
 export const SIDEBAR_THEME_PRESETS: SidebarThemePreset[] = [
-  {
-    id: 'pqr-gold',
-    label: 'Dark & Gold',
-    description: 'Luxury real estate & developments',
-    theme: {
-      bg_color: '#141a21',
-      bg_opacity: 0.88,
-      blur_px: 20,
-      accent_color: '#c59b27',
-      text_color: null,
-      border_radius: 'sharp',
-      logo_backdrop: 'none',
-    },
-    recommendedFor: ['residential', 'land'],
-  },
-  {
-    id: 'dark-glass',
-    label: 'Midnight Glass',
-    description: 'Sleek translucent dark overlay',
-    theme: {
-      bg_color: '#12141a',
-      bg_opacity: 0.68,
-      blur_px: 24,
-      accent_color: '#3b82f6',
-      text_color: null,
-      border_radius: 'rounded',
-      logo_backdrop: 'none',
-    },
-    recommendedFor: ['commercial', 'automotive', 'other'],
-  },
-  {
-    id: 'clean-light',
-    label: 'Clean Light',
-    description: 'Bright, crisp, high-legibility',
-    theme: {
-      bg_color: '#f8fafc',
-      bg_opacity: 0.94,
-      blur_px: 18,
-      accent_color: '#0f766e',
-      text_color: null,
-      border_radius: 'rounded',
-      logo_backdrop: 'none',
-    },
-    recommendedFor: ['hospital'],
-  },
-  {
-    id: 'school-navy',
-    label: 'Campus Navy',
-    description: 'Clear institutional palette for schools',
-    theme: {
-      bg_color: '#0f1f3d',
-      bg_opacity: 0.92,
-      blur_px: 16,
-      accent_color: '#f59e0b',
-      text_color: null,
-      border_radius: 'rounded',
-      logo_backdrop: 'light',
-    },
-    recommendedFor: ['education'],
-  },
-  {
-    id: 'warm-bistro',
-    label: 'Warm Bistro',
-    description: 'Inviting tone for restaurants & hotels',
-    theme: {
-      bg_color: '#1f1612',
-      bg_opacity: 0.9,
-      blur_px: 16,
-      accent_color: '#d97745',
-      text_color: null,
-      border_radius: 'pill',
-      logo_backdrop: 'none',
-    },
-    recommendedFor: ['hospitality'],
-  },
+  { id: 'forest', label: 'Forest', description: 'Hotels, lodges and outdoors', theme: flat('#24473a', '#b5532f'), recommendedFor: ['hospitality'] },
+  { id: 'harbour', label: 'Harbour', description: 'Clear and trustworthy', theme: flat('#0f4a75', '#b8386b'), recommendedFor: ['hospital', 'commercial'] },
+  { id: 'school-navy', label: 'Campus Navy', description: 'Schools and institutions', theme: flat('#0f1f3d', '#b4540a'), recommendedFor: ['education'] },
+  { id: 'clay', label: 'Clay', description: 'Restaurants and warm interiors', theme: flat('#4a231c', '#c04a24'), recommendedFor: [] },
+  { id: 'pqr-gold', label: 'Black & Gold', description: 'Luxury homes and developments', theme: flat('#15171a', '#c59b27'), recommendedFor: ['residential', 'land'] },
+  { id: 'clean-light', label: 'White', description: 'Bright and minimal', theme: flat('#ffffff', '#1f5c4a'), recommendedFor: [] },
+  { id: 'dark-glass', label: 'Glass', description: 'See-through, over the photo', theme: flat('#12141a', '#2f6fe0', { bg_opacity: 0.7, blur_px: 22 }), recommendedFor: ['automotive', 'other'] },
 ]
 
 export interface SidebarIndustryPreset {
@@ -258,7 +209,7 @@ export const SIDEBAR_INDUSTRY_PRESETS: SidebarIndustryPreset[] = [
     allLabel: 'All spaces',
     style: 'drilldown',
     position: 'left',
-    themePresetId: 'warm-bistro',
+    themePresetId: 'forest',
     sampleCategories: ['Main Dining', 'Outdoor Terrace', 'Private Rooms', 'Bar & Lounge', 'Events'],
   },
   {
@@ -272,6 +223,43 @@ export const SIDEBAR_INDUSTRY_PRESETS: SidebarIndustryPreset[] = [
     sampleCategories: ['Reception & Entry', 'Departments', 'Waiting Areas', 'Services', 'Exits & Safety'],
   },
 ]
+
+/** Hue 0–360, saturation and lightness 0–1. */
+function hslToHex(h: number, s: number, l: number): string {
+  const f = (n: number) => {
+    const k = (n + h / 30) % 12
+    return Math.round(255 * (l - s * Math.min(l, 1 - l) * Math.max(-1, Math.min(k - 3, 9 - k, 1)))).toString(16).padStart(2, '0')
+  }
+  return `#${f(0)}${f(8)}${f(4)}`
+}
+
+/**
+ * Panel and highlight colours from a logo's pixels (RGBA): a deep shade of its
+ * main colour, and its second colour (or a bright version of the main one).
+ * Null when the logo is black, white or grey.
+ */
+export function coloursFromLogo(px: ArrayLike<number>): { bg_color: string; accent_color: string } | null {
+  const weight = new Array<number>(36).fill(0)
+  for (let i = 0; i + 3 < px.length; i += 4) {
+    if (px[i + 3]! < 160) continue
+    const r = px[i]! / 255, g = px[i + 1]! / 255, b = px[i + 2]! / 255
+    const max = Math.max(r, g, b), min = Math.min(r, g, b), d = max - min, l = (max + min) / 2
+    // Chroma, not HSL saturation: a cream background must not outvote the mark on it.
+    if (d < 0.22 || l < 0.08 || l > 0.94) continue
+    const h = max === r ? ((g - b) / d + 6) % 6 : max === g ? (b - r) / d + 2 : (r - g) / d + 4
+    weight[Math.floor(h * 6) % 36]! += d
+  }
+  const smooth = weight.map((w, i) => w + 0.5 * (weight[(i + 35) % 36]! + weight[(i + 1) % 36]!))
+  const best = Math.max(...smooth)
+  if (best < 4) return null
+  const main = smooth.indexOf(best)
+  const apart = (i: number) => Math.min(Math.abs(i - main), 36 - Math.abs(i - main))
+  const others = smooth.map((w, i) => apart(i) >= 5 ? w : 0)
+  const second = Math.max(...others) >= best * 0.2 ? others.indexOf(Math.max(...others)) : main
+  let l = 0.52
+  while (l > 0.2 && contrastRatio('#ffffff', hslToHex(second * 10 + 5, 0.66, l)) < 4.5) l -= 0.02
+  return { bg_color: hslToHex(main * 10 + 5, 0.42, 0.19), accent_color: hslToHex(second * 10 + 5, 0.66, l) }
+}
 
 export function sanitizeWebsiteUrl(raw: string | null | undefined): string | null {
   const s = (raw ?? '').trim()
@@ -306,6 +294,10 @@ export function normalizeSidebarConfig(raw: any): SidebarConfig {
   const logo_backdrop: SidebarLogoBackdrop =
     rawTheme.logo_backdrop === 'light' || rawTheme.logo_backdrop === 'dark' ? rawTheme.logo_backdrop : 'none'
 
+  const firstLook = bg_color === FIRST_THEME.bg_color && accent_color === FIRST_THEME.accent_color
+    && bg_opacity === FIRST_THEME.bg_opacity && blur_px === FIRST_THEME.blur_px && !text_color
+    && border_radius === FIRST_THEME.border_radius && logo_backdrop === FIRST_THEME.logo_backdrop
+
   // Preserve valid section order and append any missing built-in sections at the end.
   const validSet = new Set<string>(SIDEBAR_SECTIONS)
   const seen = new Set<SidebarSectionId>()
@@ -318,9 +310,10 @@ export function normalizeSidebarConfig(raw: any): SidebarConfig {
       }
     }
   }
-  for (const s of SIDEBAR_SECTIONS) {
+  for (const s of DEFAULT_SECTIONS) {
     if (!seen.has(s)) sections.push(s)
   }
+  if (sections.join() === FIRST_SECTIONS) sections.splice(0, sections.length, ...DEFAULT_SECTIONS)
 
   const hidden_sections: SidebarSectionId[] = Array.isArray(raw.hidden_sections)
     ? [...new Set<SidebarSectionId>(raw.hidden_sections.filter((s: any): s is SidebarSectionId => typeof s === 'string' && validSet.has(s)))]
@@ -342,8 +335,9 @@ export function normalizeSidebarConfig(raw: any): SidebarConfig {
     style: rawNav.style === 'accordion' ? 'accordion' : 'drilldown',
     show_search: rawNav.show_search !== false,
     show_floor_tabs: rawNav.show_floor_tabs !== false,
-    show_counts: rawNav.show_counts !== false,
+    show_counts: Boolean(rawNav.show_counts) && !firstLook,
     show_thumbnails: Boolean(rawNav.show_thumbnails),
+    show_scene_title: rawNav.show_scene_title !== false,
     all_label: trimOrNull(rawNav.all_label, 40) ?? 'All areas',
     categories,
   }
@@ -353,9 +347,9 @@ export function normalizeSidebarConfig(raw: any): SidebarConfig {
     position,
     default_state,
     width,
-    visitor_can_move: raw.visitor_can_move !== false,
+    visitor_can_move: Boolean(raw.visitor_can_move) && !firstLook,
     remember_visitor_state: raw.remember_visitor_state !== false,
-    theme: {
+    theme: firstLook ? { ...DEFAULT_SIDEBAR_CONFIG.theme } : {
       bg_color,
       bg_opacity,
       blur_px,
@@ -375,7 +369,7 @@ export function cloneDefaultSidebar(): SidebarConfig {
   return {
     ...DEFAULT_SIDEBAR_CONFIG,
     theme: { ...DEFAULT_SIDEBAR_CONFIG.theme },
-    sections: [...DEFAULT_SIDEBAR_CONFIG.sections],
+    sections: [...DEFAULT_SECTIONS],
     hidden_sections: [],
     brand: { ...DEFAULT_SIDEBAR_CONFIG.brand },
     navigation: { ...DEFAULT_SIDEBAR_CONFIG.navigation, categories: [] },

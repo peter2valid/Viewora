@@ -1,4 +1,7 @@
 import { computed, ref } from 'vue'
+import { forgetPreviewImage, previewImage } from '~/features/editor/composables/photoPreviewImage'
+import type { PhotoSave } from '~/features/editor/composables/usePhotoSaves'
+import type { CropView } from '~/shared/utils/viewerAdapters/photoPreview'
 
 // Retouch: erase things from a 360° photo with Viewora's own fill engine.
 // Flow: pick an area on the 360° view → brush on a flat, undistorted copy of it
@@ -12,6 +15,7 @@ export type RetouchSession = {
   sceneId:   string
   size:      number          // the crop is size × size pixels
   region:    { x0: number; y0: number; x1: number; y1: number }
+  view?:     CropView        // where the crop sits in the 360° photo
   step:      number          // erase steps applied so far
   imageUrl:  string          // what the crop looks like now
   beforeUrl: string          // the untouched crop, for Compare
@@ -25,7 +29,6 @@ export type RetouchStage =
   | 'opening'      // server is cutting the flat crop
   | 'brushing'
   | 'erasing'
-  | 'saving'
 
 /** How long an erase can take before we say the engine is starting up. */
 export const SLOW_ERASE_MS = 5000
@@ -107,6 +110,7 @@ export function useRetouch() {
         method: 'POST', body: { mask: maskPngBase64 },
       }) as { step: number; imageUrl: string }
       session.value = { ...s, step: res.step, imageUrl: res.imageUrl }
+      void previewImage(res.imageUrl).catch(() => {})   // ready for the moment they press Save
       return true
     } catch (err: any) {
       error.value = message(err, 'Erase didn’t work this time. Your brush strokes are kept: try again.')
@@ -131,34 +135,30 @@ export function useRetouch() {
   }
 
   /**
-   * Saves into the 360° photo. Resolves once the server accepted the job;
-   * `waitForVariant` then polls until the new tiles are live.
+   * Save: closes the studio and hands the edit over (see usePhotoSaves), which
+   * shows it at once and saves in the background. Null when there's nothing to save.
    */
-  async function save(
-    waitForVariant: (sceneId: string, variant: string) => Promise<boolean>,
-    onAccepted?: () => void,
-  ): Promise<'saved' | 'slow' | 'failed'> {
+  function takeSave(): PhotoSave | null {
     const s = session.value
-    if (!s || !s.step) return 'failed'
-    stage.value = 'saving'
-    error.value = null
-    let variant: string
-    try {
-      const res = await apiFetch(`/scenes/${s.sceneId}/retouch/${s.sessionId}/apply`, { method: 'POST' }) as { variant: string; usage?: any }
-      variant = res.variant
-      if (res.usage?.imageEdits && allowance.value) allowance.value = { ...allowance.value, ...res.usage.imageEdits }
-    } catch (err: any) {
-      error.value = message(err, 'Couldn’t save the edit. Nothing was changed: try again.')
-      stage.value = 'brushing'
-      return 'failed'
+    if (!s || !s.step || stage.value !== 'brushing') return null
+    const view = s.view
+    const picture = view
+      ? previewImage(s.imageUrl).then(image => ({ image, view })).finally(forgetPreviewImage)
+      : Promise.resolve(null)
+    cancel()
+    return {
+      sceneId: s.sceneId,
+      picture,
+      send: () => apiFetch(`/scenes/${s.sceneId}/retouch/${s.sessionId}/apply`, { method: 'POST' }) as Promise<{ variant: string; usage?: any }>,
+      reopen: (why) => {
+        session.value = s
+        error.value = why
+        stage.value = 'brushing'
+      },
     }
-    stage.value = 'idle'
-    session.value = null
-    onAccepted?.()
-    return (await waitForVariant(s.sceneId, variant)) ? 'saved' : 'slow'
   }
 
-  return { stage, session, error, slow, available, allowance, editsLeft, start, cancel, open, erase, undo, save, loadStatus }
+  return { stage, session, error, slow, available, allowance, editsLeft, start, cancel, open, erase, undo, takeSave, loadStatus }
 }
 
 export type RetouchApi = ReturnType<typeof useRetouch>

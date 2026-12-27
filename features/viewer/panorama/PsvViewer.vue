@@ -56,7 +56,9 @@
 import { attachSceneLimit, type SceneLimit } from '~/shared/focus/sceneLimits'
 import { ref, reactive, watch, onMounted, onUnmounted, onBeforeUnmount } from 'vue'
 import '@photo-sphere-viewer/compass-plugin/index.css'
+import type { ScenePhotoPreview } from '~/features/editor/composables/usePhotoSaves'
 import type { TourScene } from '~/domain/scene'
+import { createPhotoPreviewLayer } from '~/shared/utils/viewerAdapters/photoPreview'
 import type { Hotspot } from '~/domain/hotspot'
 import { errorLogger } from '~/utils/errorLogger'
 import {
@@ -93,6 +95,8 @@ const props = defineProps<{
   canPasteStyle?: boolean
   scene: TourScene | null
   hotspots?: Hotspot[]
+  /** Editor: an edit being saved, shown over the photo until the real one is ready. */
+  photoPreview?: ScenePhotoPreview | null
   isEditing?: boolean
   /** The editor: the view never turns by itself. */
   noAutorotate?: boolean
@@ -194,6 +198,28 @@ function showSpotlights(sceneId: string) {
   spotlightCtl.setScene(sceneId)
   spotlightCtl.reload()
 }
+
+// An edited photo shown at once, until the server's version of it is loaded.
+let previewLayer: ReturnType<typeof createPhotoPreviewLayer> | null = null
+let previewHold: ReturnType<typeof setTimeout> | null = null
+/** After the new photo loads, its sharp tiles still need a moment: keep the preview over them. */
+const PREVIEW_HOLD_MS = 1500
+function showPhotoPreview() {
+  if (previewHold) { clearTimeout(previewHold); previewHold = null }
+  const p = props.photoPreview
+  previewLayer?.set(p && p.sceneId === props.scene?.id ? p : null)
+}
+function dropPhotoPreview() {
+  if (previewHold) { clearTimeout(previewHold); previewHold = null }
+  previewLayer?.destroy()
+  previewLayer = null
+}
+
+/** The photo the viewer last loaded. */
+type LoadedPhoto = { id: string; imageUrl: string; tileManifestUrl?: string }
+let loadedPhoto: LoadedPhoto | null = null
+const photoOf = (s: TourScene): LoadedPhoto => ({ id: s.id, imageUrl: s.imageUrl, tileManifestUrl: s.tileManifestUrl })
+
 const state = ref<State>('loading')
 const errorMessage = ref('Unable to load panorama')
 const isFocusing = ref(false)
@@ -508,6 +534,7 @@ async function initWithScene(scene: TourScene) {
       onError: (err) => {
         if (signal.aborted) return
         detachSpotlights()
+        dropPhotoPreview()
         try { destroy(handle.value) } catch { /* noop */ }
         handle.value = null
         state.value = 'error'
@@ -613,6 +640,10 @@ async function initWithScene(scene: TourScene) {
     const initPromise = initViewer(containerEl.value, scene, viewerOptions)
     handle.value = await Promise.race([initPromise, timeoutPromise])
     attachSpotlightsTo(handle.value, scene.id)
+    loadedPhoto = photoOf(scene)
+    dropPhotoPreview()
+    if (handle.value) previewLayer = createPhotoPreviewLayer(handle.value.viewer)
+    showPhotoPreview()
     scheduleResize()
   } catch (err: any) {
     if (signal.aborted) {
@@ -840,6 +871,7 @@ onBeforeUnmount(() => {
     loadAbortController.abort()
   }
   detachSpotlights()
+  dropPhotoPreview()
   destroy(handle.value)
   handle.value = null
 })
@@ -869,15 +901,28 @@ watch(
     }
     // Same scene → nothing to load, unless its image was replaced (AI photo edit /
     // restore re-tiles into new URLs, so both the image and the tile manifest change)
-    if (next.id === prev?.id && (next.imageUrl === prev?.imageUrl || next.tileManifestUrl === prev?.tileManifestUrl)) return
-    
-    closeMenu()
-    isFocusing.value = false
-    spotlightCtl?.close()
+    // The server writes the image first and the tiles up to a minute later, and a
+    // refresh can land in between: compare with what's really loaded, not with the last update.
+    // Once it has tiles, a photo is new exactly when its tile folder is.
+    if (next.id === prev?.id) {
+      const loadedTiles = loadedPhoto?.id === next.id ? loadedPhoto.tileManifestUrl : undefined
+      if (loadedTiles ? (next.tileManifestUrl ?? loadedTiles) === loadedTiles
+        : next.imageUrl === prev?.imageUrl || next.tileManifestUrl === prev?.tileManifestUrl) return
+    }
+
+    // The saved version of an edit already on screen: swap it in underneath.
+    const keepView = next.id === prev?.id && !!previewLayer?.showing()
+
+    if (!keepView) {
+      closeMenu()
+      isFocusing.value = false
+      spotlightCtl?.close()
+    }
     
     // Same image already loaded (e.g. local scene ID → real scene ID mapping after upload).
     // Keep the current panorama visible — only sync markers, no reload or camera reset.
-    if (next.imageUrl === prev?.imageUrl) {
+    if (next.id !== prev?.id && next.imageUrl === prev?.imageUrl) {
+      if (loadedPhoto) loadedPhoto = { ...loadedPhoto, id: next.id }
       if (props.hotspots?.length) {
         syncHotspots(handle.value, props.hotspots ?? [])
       }
@@ -895,6 +940,7 @@ watch(
     const signal = loadAbortController.signal
     
     sceneLoadInProgress = true
+    loadedPhoto = photoOf(next)
     try {
       // Set timeout for scene load (20 seconds)
       const timeoutPromise = new Promise<void>((_, reject) => 
@@ -902,7 +948,14 @@ watch(
       )
       
       const loadPromise = (async () => {
+        if (keepView) {
+          await loadScene(handle.value, next, props.hotspots ?? [], true)
+          if (!signal.aborted) state.value = 'ready'
+          return
+        }
         screensCtl?.setHidden(true)
+        // Another scene: the preview leaves as the new photo fades in.
+        handle.value?.viewer.addEventListener('panorama-loaded', () => { if (!signal.aborted) previewLayer?.set(null, 800) }, { once: true })
         await loadScene(handle.value, next, props.hotspots ?? [])
         if (!signal.aborted) {
           state.value = 'ready'
@@ -938,9 +991,19 @@ watch(
       })
     } finally {
       sceneLoadInProgress = false
+      if (!signal.aborted) {
+        if (keepView && !previewHold) previewHold = setTimeout(showPhotoPreview, PREVIEW_HOLD_MS)
+        else if (!keepView) showPhotoPreview()
+      }
     }
   }
 )
+
+// After the scene watcher on purpose: when the saved photo arrives, both change
+// together, and the preview must stay until that photo has loaded.
+watch(() => props.photoPreview, () => {
+  if (!sceneLoadInProgress && !previewHold) showPhotoPreview()
+})
 
 // Hotspot sync whenever the list changes.
 // 50ms debounce: fast enough to feel instant, still batches rapid successive updates

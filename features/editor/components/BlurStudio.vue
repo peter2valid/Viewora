@@ -50,9 +50,6 @@
           <small v-if="blur.slow.value">Starting the engine and checking every part of the photo. This can take up to a minute. You can add areas meanwhile.</small>
         </span>
       </div>
-      <div v-if="blur.stage.value === 'saving'" class="bs-status" role="status">
-        <span class="bs-spinner" aria-hidden="true" /><strong>Saving into the 360° photo…</strong>
-      </div>
       <p v-if="drawing" class="bs-badge" aria-live="polite">Drag a box around what to blur</p>
     </div>
 
@@ -127,7 +124,7 @@ const confirmClose = ref(false)
 const focused = ref<string | null>(null)
 const draft = ref<{ x0: number; y0: number; x1: number; y1: number } | null>(null)
 
-const busy = computed(() => props.blur.stage.value === 'saving' || props.blur.stage.value === 'opening')
+const busy = computed(() => props.blur.stage.value === 'opening')
 const canSave = computed(() => !busy.value && props.blur.chosen.value.length > 0)
 const saveLabel = computed(() => {
   const n = props.blur.chosen.value.length
@@ -248,7 +245,6 @@ watch(photo, (el) => {
 })
 
 function requestClose() {
-  if (props.blur.stage.value === 'saving') return
   if (props.blur.chosen.value.length) confirmClose.value = true
   else emit('close')
 }

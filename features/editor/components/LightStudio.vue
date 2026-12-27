@@ -32,9 +32,6 @@
           <small>The first change after a quiet spell takes up to a minute. After that each change shows in a few seconds.</small>
         </span>
       </div>
-      <div v-if="light.stage.value === 'saving'" class="ls-status" role="status">
-        <span class="ls-spinner" aria-hidden="true" /><strong>Saving into the 360° photo…</strong>
-      </div>
       <p class="ls-badge" :class="{ 'ls-badge--busy': light.previewing.value && !light.slow.value }" aria-live="polite">
         {{ badge }}
       </p>
@@ -155,7 +152,6 @@ function onImageLoad() {
 }
 
 function requestClose() {
-  if (props.light.stage.value === 'saving') return
   if (props.light.changed.value) confirmClose.value = true
   else emit('close')
 }

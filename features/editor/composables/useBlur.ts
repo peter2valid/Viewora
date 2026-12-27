@@ -1,4 +1,6 @@
 import { computed, ref } from 'vue'
+import { forgetPreviewImage, paintBlur, previewImage } from '~/features/editor/composables/photoPreviewImage'
+import type { PhotoSave } from '~/features/editor/composables/usePhotoSaves'
 
 // Blur faces: Viewora finds the faces in a 360° photo (on the retouch worker);
 // the owner keeps the ones to blur ticked, adds any area it missed (a face, a
@@ -14,7 +16,6 @@ export type BlurStage =
   | 'opening'    // server keeps a screen copy of the photo
   | 'finding'    // the worker looks for faces in the full-size photo
   | 'choosing'
-  | 'saving'
 
 export type BlurSession = { sessionId: string; sceneId: string; sourceUrl: string; width: number; height: number }
 
@@ -66,6 +67,7 @@ export function useBlur() {
       if (mine !== opening) return null
       session.value = { ...res, sceneId }
       stage.value = 'finding'
+      void previewImage(res.sourceUrl).catch(() => {})   // ready for the moment they press Save
       void findFaces()
       return null
     } catch (err: any) {
@@ -128,27 +130,32 @@ export function useBlur() {
     findError.value = null
   }
 
-  async function save(waitForVariant: (sceneId: string, variant: string) => Promise<boolean>, onAccepted?: () => void): Promise<'saved' | 'slow' | 'failed'> {
+  /**
+   * Save: closes the studio and hands the edit over (see usePhotoSaves), which
+   * shows it at once and saves in the background. Null when there's nothing to save.
+   */
+  function takeSave(): PhotoSave | null {
     const s = session.value
-    const areas = chosen.value.map(i => i.area)
-    if (!s || !areas.length) return 'failed'
-    const before = stage.value
-    stage.value = 'saving'
-    error.value = null
-    let variant: string
-    try {
-      variant = (await apiFetch(`/scenes/${s.sceneId}/blur/${s.sessionId}/apply`, { method: 'POST', body: { areas } }) as { variant: string }).variant
-    } catch (err: any) {
-      error.value = message(err, 'Couldn’t save. Nothing was changed: try again.')
-      stage.value = before === 'finding' ? 'finding' : 'choosing'
-      return 'failed'
-    }
+    const areas = chosen.value.map(i => ({ ...i.area }))
+    if (!s || !areas.length || (stage.value !== 'choosing' && stage.value !== 'finding')) return null
+    const kept = { items: items.value, found: found.value }
+    const picture = previewImage(s.sourceUrl).then(photo => ({ image: paintBlur(photo, areas) })).finally(forgetPreviewImage)
     cancel()
-    onAccepted?.()
-    return (await waitForVariant(s.sceneId, variant)) ? 'saved' : 'slow'
+    return {
+      sceneId: s.sceneId,
+      picture,
+      send: () => apiFetch(`/scenes/${s.sceneId}/blur/${s.sessionId}/apply`, { method: 'POST', body: { areas } }) as Promise<{ variant: string }>,
+      reopen: (why) => {
+        session.value = s
+        items.value = kept.items
+        found.value = kept.found
+        error.value = why
+        stage.value = 'choosing'
+      },
+    }
   }
 
-  return { stage, session, items, found, slow, error, findError, chosen, faceCount, open, findFaces, toggle, add, remove, cancel, save }
+  return { stage, session, items, found, slow, error, findError, chosen, faceCount, open, findFaces, toggle, add, remove, cancel, takeSave }
 }
 
 export type BlurApi = ReturnType<typeof useBlur>

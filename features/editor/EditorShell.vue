@@ -37,6 +37,7 @@
     <ViewerCanvas
       ref="viewerCanvasRef"
       :active-scene="activeViewerScene"
+      :photo-preview="activePhotoPreview"
       :hide-nav-arrows="isPreviewMode && !dockCollapsed && !savedSidebar?.enabled"
       :space-type="space?.space_type"
       :hotspots="activeSceneHotspotsWithPreview"
@@ -189,7 +190,7 @@
       :blur="blur"
       :session="blur.session.value"
       @close="blur.cancel()"
-      @save="saveBlur"
+      @save="savePhotoEdit(blur)"
     />
     <LightStudio
       v-if="light.stage.value !== 'idle'"
@@ -197,14 +198,14 @@
       :session="light.session.value"
       :edits-left="retouch.editsLeft.value === Infinity ? null : retouch.editsLeft.value"
       @close="light.cancel()"
-      @save="saveLight"
+      @save="savePhotoEdit(light)"
     />
     <RetouchStudio
-      v-if="retouch.session.value && ['brushing', 'erasing', 'saving'].includes(retouch.stage.value)"
+      v-if="retouch.session.value && ['brushing', 'erasing'].includes(retouch.stage.value)"
       :retouch="retouch"
       :session="retouch.session.value"
       @close="retouch.cancel()"
-      @save="saveRetouch"
+      @save="savePhotoEdit(retouch)"
     />
 
     <!-- Branded sidebar: its settings, and the real thing over the photo -->
@@ -214,6 +215,7 @@
       :scenes="sidebarScenes"
       :saving="sidebarSaving"
       :white-label="Boolean(space?.branding_enabled)"
+      :logo-url="space?.logo_url || null"
       @update="updateSidebar"
       @close="sidebarPanelOpen = false"
     />
@@ -965,6 +967,7 @@ import LightStudio from '~/features/editor/components/LightStudio.vue'
 import { useLight } from '~/features/editor/composables/useLight'
 import BlurStudio from '~/features/editor/components/BlurStudio.vue'
 import { useBlur } from '~/features/editor/composables/useBlur'
+import { usePhotoSaves, type PhotoSave } from '~/features/editor/composables/usePhotoSaves'
 import { useRetouch } from '~/features/editor/composables/useRetouch'
 import HotspotPanel from '~/features/editor/components/HotspotPanel.vue'
 import HotspotTypePicker from '~/features/editor/components/HotspotTypePicker.vue'
@@ -1857,7 +1860,7 @@ onMounted(() => { retouch.loadStatus() })
 
 async function startRetouch() {
   if (retouch.stage.value !== 'idle') { retouch.cancel(); return }
-  if (!activeScene.value?.id) return
+  if (!activeScene.value?.id || photoStillSaving(activeScene.value.id)) return
   if (light.stage.value !== 'idle') light.cancel()
   if (blur.stage.value !== 'idle') blur.cancel()
   aiAssistant.close()
@@ -1872,11 +1875,38 @@ async function onRetouchArea(corners: { yaw: number; pitch: number }[]) {
   await retouch.open(sceneId, corners)
 }
 
-async function saveRetouch() {
-  const result = await retouch.save(waitForSceneVariant, () => showToast('Saving your retouch. The photo updates in about a minute.'))
-  if (result === 'saved') showToast('Photo updated')
-  else if (result === 'slow') showToast('Still saving. Check back in a few minutes.', 'error')
-  // 'failed': the studio stays open and shows what went wrong
+// Light, Retouch and Blur faces save in the background; the edit shows at once.
+const photoSaves = usePhotoSaves({
+  waitForVariant: (sceneId, variant) => waitForSceneVariant(sceneId, variant),
+  toast: (message, type) => showToast(message, type),
+  canReopen: sceneId => activeScene.value?.id === sceneId && !editorStore.isModalOpen
+    && [light, retouch, blur].every(t => t.stage.value === 'idle'),
+  sceneName: sceneId => scenes.value.find((s: any) => s.id === sceneId)?.name || 'this scene',
+})
+const activePhotoPreview = computed(() => photoSaves.previews.value[activeScene.value?.id ?? ''] ?? null)
+
+/** One photo change at a time per scene: the next one must start from the saved photo. */
+function photoStillSaving(sceneId: string | null | undefined): boolean {
+  if (!sceneId || !photoSaves.saving.value[sceneId]) return false
+  showToast('Your last edit to this photo is still being prepared. You can change it again in about a minute; other scenes are free to edit now.', 'error')
+  return true
+}
+
+// Only until the server has the edit (a second or two); after that it's safe to leave.
+const warnUnsentEdit = (e: BeforeUnloadEvent) => { e.preventDefault() }
+watch(photoSaves.sending, (on) => {
+  if (on) window.addEventListener('beforeunload', warnUnsentEdit)
+  else window.removeEventListener('beforeunload', warnUnsentEdit)
+})
+onBeforeUnmount(() => window.removeEventListener('beforeunload', warnUnsentEdit))
+
+function countPhotoEdit(usage: any) {
+  if (usage?.imageEdits && retouch.allowance.value) retouch.allowance.value = { ...retouch.allowance.value, ...usage.imageEdits }
+}
+
+function savePhotoEdit(tool: { takeSave: () => PhotoSave | null }) {
+  const save = tool.takeSave()
+  if (save) void photoSaves.run(save, countPhotoEdit)
 }
 
 // ── Light (brighten / tone down the whole photo; same engine as Retouch) ────
@@ -1885,7 +1915,7 @@ const light = useLight()
 async function startLight() {
   if (light.stage.value !== 'idle') { light.cancel(); return }
   const sceneId = activeScene.value?.id
-  if (!sceneId) return
+  if (!sceneId || photoStillSaving(sceneId)) return
   aiAssistant.close()
   closeHotspotPanel()
   if (retouch.stage.value !== 'idle') retouch.cancel()
@@ -1901,22 +1931,13 @@ async function startLight() {
   if (reason) showToast(reason, 'error')
 }
 
-async function saveLight() {
-  const result = await light.save(waitForSceneVariant, (usage) => {
-    if (usage?.imageEdits && retouch.allowance.value) retouch.allowance.value = { ...retouch.allowance.value, ...usage.imageEdits }
-    showToast('Saving the new light. The photo updates in about a minute.')
-  })
-  if (result === 'saved') showToast('Photo updated')
-  else if (result === 'slow') showToast('Still saving. Check back in a few minutes.', 'error')
-}
-
 // ── Blur faces (free on every plan; same engine as Retouch) ────────────────
 const blur = useBlur()
 
 async function startBlur() {
   if (blur.stage.value !== 'idle') { blur.cancel(); return }
   const sceneId = activeScene.value?.id
-  if (!sceneId) return
+  if (!sceneId || photoStillSaving(sceneId)) return
   aiAssistant.close()
   closeHotspotPanel()
   if (retouch.stage.value !== 'idle') retouch.cancel()
@@ -1925,12 +1946,6 @@ async function startBlur() {
   if (retouch.available.value === false) { showToast('Blur faces isn’t switched on yet.', 'error'); return }
   const reason = await blur.open(sceneId)
   if (reason) showToast(reason, 'error')
-}
-
-async function saveBlur() {
-  const result = await blur.save(waitForSceneVariant, () => showToast('Blurring and saving. The photo updates in about a minute.'))
-  if (result === 'saved') showToast('Photo updated')
-  else if (result === 'slow') showToast('Still saving. Check back in a few minutes.', 'error')
 }
 
 watch(() => blur.stage.value, (now, before) => {
@@ -1973,7 +1988,7 @@ async function onReplaceFile(e: Event) {
   const file = input.files?.[0]
   input.value = ''
   const scene = activeScene.value
-  if (!file || !scene || replacing.value) return
+  if (!file || !scene || replacing.value || photoStillSaving(scene.id)) return
   replaceError.value = ''
   if (!['image/jpeg', 'image/png', 'image/webp'].includes(file.type)) { replaceError.value = 'Use a JPG, PNG or WebP photo.'; return }
   const size = await panoramaSize(file)
@@ -2049,6 +2064,8 @@ async function handleAiApply() {
 }
 
 async function handleAiQuality(look: PanoramaQualityLook) {
+  const ids = aiAssistant.scope.value === 'tour' ? scenes.value.map((s: any) => s.id as string) : [activeScene.value?.id]
+  if (photoStillSaving(ids.find(id => id && photoSaves.saving.value[id]))) return
   const applied = await aiAssistant.applyQuality(
     look,
     activeScene.value?.id ?? null,
@@ -2102,6 +2119,7 @@ function areaCentre(corners: Array<{ yaw: number; pitch: number }>) {
 }
 
 async function handleAiApplyPhoto(p: AiProposal) {
+  if (photoStillSaving(p.sceneId)) return
   // When the new photo loads, look at what was changed
   if (p.sceneId && p.corners?.length === 4) faceAfterReload.value = { sceneId: p.sceneId, ...areaCentre(p.corners) }
   await aiAssistant.applyPhotoEdit(p, waitForSceneVariant)
@@ -2110,7 +2128,7 @@ async function handleAiApplyPhoto(p: AiProposal) {
 
 async function handleAiRevertPhoto() {
   const sceneId = activeScene.value?.id
-  if (!sceneId || aiRestoring.value) return
+  if (!sceneId || aiRestoring.value || photoStillSaving(sceneId)) return
   aiRestoring.value = true
   try {
     const ok = await aiAssistant.revertPhoto(sceneId, waitForSceneVariant)

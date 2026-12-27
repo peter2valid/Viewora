@@ -17,42 +17,23 @@
         <p class="ss__note ss__note--small-screen">The live preview needs a wider screen. Use Preview to see it here.</p>
 
         <section>
-          <h3>Layout</h3>
-          <div v-for="g in layoutChoices" :key="g.label" class="ss__field">
-            <span>{{ g.label }}</span>
-            <div class="ss__seg" role="group" :aria-label="g.label">
-              <button v-for="o in g.options" :key="o.value" type="button" :aria-pressed="g.value === o.value" @click="g.pick(o.value)">{{ o.label }}</button>
-            </div>
-          </div>
-          <label class="ss__row"><span>Visitors can move it to the other side</span>
-            <input type="checkbox" :checked="config.visitor_can_move" @change="set({ visitor_can_move: checked($event) })" /></label>
-          <label class="ss__row"><span>Remember each visitor's choice<small>Turn off for a shared screen, such as a reception kiosk.</small></span>
-            <input type="checkbox" :checked="config.remember_visitor_state" @change="set({ remember_visitor_state: checked($event) })" /></label>
-        </section>
-
-        <section>
-          <h3>Colours</h3>
-          <div class="ss__presets">
-            <button v-for="p in SIDEBAR_THEME_PRESETS" :key="p.id" type="button" :title="p.description" @click="set({ theme: { ...p.theme } })">
-              <i :style="{ background: p.theme.bg_color, borderColor: p.theme.accent_color }" aria-hidden="true" />{{ p.label }}
+          <h3>Look</h3>
+          <div class="ss__looks" role="group" aria-label="Look">
+            <button v-for="p in SIDEBAR_THEME_PRESETS" :key="p.id" type="button" class="ss__look" :title="p.description" :aria-pressed="isLook(p.theme)" @click="theme({ ...p.theme, logo_backdrop: config.theme.logo_backdrop })">
+              <span class="ss__mini" :style="{ background: p.theme.bg_color, color: resolvedSidebarTextColor(p.theme) }" aria-hidden="true">
+                <i :style="{ background: p.theme.accent_color }" /><i /><i /><i />
+              </span>{{ p.label }}
             </button>
           </div>
-          <label class="ss__row"><span>Background</span><input type="color" :value="config.theme.bg_color" @input="theme({ bg_color: text($event) })" /></label>
-          <label class="ss__row"><span>Highlight</span><input type="color" :value="config.theme.accent_color" @input="theme({ accent_color: text($event) })" /></label>
-          <label class="ss__row"><span>Choose text colour for me</span>
-            <input type="checkbox" :checked="!config.theme.text_color" @change="theme({ text_color: checked($event) ? null : inkHex })" /></label>
-          <label v-if="config.theme.text_color" class="ss__row"><span>Text</span><input type="color" :value="config.theme.text_color" @input="theme({ text_color: text($event) })" /></label>
-          <p class="ss__contrast" :class="{ 'is-low': contrast < 4.5 }" role="status">
-            {{ contrast < 4.5 ? 'Low contrast: this text may be hard to read' : 'Text is easy to read' }} ({{ contrast.toFixed(1) }}:1)
-          </p>
-          <label class="ss__field"><span>Opacity {{ Math.round(config.theme.bg_opacity * 100) }}%</span>
-            <input type="range" min="0.35" max="1" step="0.01" :value="config.theme.bg_opacity" @input="theme({ bg_opacity: Number(text($event)) })" /></label>
-          <label class="ss__field"><span>Blur {{ config.theme.blur_px }}px</span>
-            <input type="range" min="0" max="32" step="1" :value="config.theme.blur_px" @input="theme({ blur_px: Number(text($event)) })" /></label>
+          <button v-if="logoUrl" type="button" class="ss__btn" :disabled="matching" @click="matchLogo">{{ matching ? 'Reading your logo…' : 'Match my logo colours' }}</button>
+          <p v-if="matchNote" class="ss__note" role="status">{{ matchNote }}</p>
+          <label class="ss__row"><span>Panel colour</span><input type="color" :value="config.theme.bg_color" @input="theme({ bg_color: text($event) })" /></label>
+          <label class="ss__row"><span>Highlight colour</span><input type="color" :value="config.theme.accent_color" @input="theme({ accent_color: text($event) })" /></label>
+          <p v-if="contrast < 4.5" class="ss__contrast is-low" role="status">This text may be hard to read on that colour ({{ contrast.toFixed(1) }}:1)</p>
         </section>
 
         <section>
-          <h3>Sections</h3>
+          <h3>What to show</h3>
           <ul v-sidebar-sort="{ group: 'sections', onDrop: dropSection }" class="ss__list">
             <li v-for="(id, i) in config.sections" :key="id" class="ss__item" :class="{ 'is-off': hidden(id) }" :data-section="id">
               <span class="sb-grip" aria-hidden="true">⠿</span>
@@ -62,12 +43,13 @@
               <input type="checkbox" :checked="!hidden(id)" :aria-label="`Show ${SIDEBAR_SECTION_LABELS[id]}`" @change="toggleSection(id)" />
             </li>
           </ul>
-          <p class="ss__note">Contact, social links and the action button only show once they're filled in under Details.</p>
+          <p class="ss__note">Drag to reorder. Contact, social links and the book button show once they're filled in under Details.</p>
+          <label v-for="t in navToggles" :key="t.key" class="ss__row"><span>{{ t.label }}</span>
+            <input type="checkbox" role="switch" :checked="config.navigation[t.key]" @change="nav({ [t.key]: checked($event) })" /></label>
         </section>
 
         <section>
           <h3>Name and credit</h3>
-          <label class="ss__row"><span>Show the logo</span><input type="checkbox" :checked="config.brand.show_logo" @change="brand({ show_logo: checked($event) })" /></label>
           <div class="ss__field">
             <span>Behind the logo</span>
             <div class="ss__seg" role="group" aria-label="Behind the logo">
@@ -79,15 +61,13 @@
         </section>
 
         <section>
-          <h3>Categories</h3>
+          <h3>Menu</h3>
           <div class="ss__field">
             <span>Opening a category</span>
             <div class="ss__seg" role="group" aria-label="Opening a category">
               <button v-for="o in NAV_STYLES" :key="o.value" type="button" :aria-pressed="config.navigation.style === o.value" @click="nav({ style: o.value })">{{ o.label }}</button>
             </div>
           </div>
-          <label v-for="t in navToggles" :key="t.key" class="ss__row"><span>{{ t.label }}</span>
-            <input type="checkbox" :checked="config.navigation[t.key]" @change="nav({ [t.key]: checked($event) })" /></label>
 
           <template v-if="!categories.length">
             <p class="ss__note">Right now the sidebar follows your scene categories.</p>
@@ -119,9 +99,29 @@
           </template>
         </section>
 
+        <details class="ss__more">
+          <summary>More options</summary>
         <section>
+          <div v-for="g in layoutChoices" :key="g.label" class="ss__field">
+            <span>{{ g.label }}</span>
+            <div class="ss__seg" role="group" :aria-label="g.label">
+              <button v-for="o in g.options" :key="o.value" type="button" :aria-pressed="g.value === o.value" @click="g.pick(o.value)">{{ o.label }}</button>
+            </div>
+          </div>
+          <label class="ss__row"><span>Visitors can move it to the other side</span>
+            <input type="checkbox" :checked="config.visitor_can_move" @change="set({ visitor_can_move: checked($event) })" /></label>
+          <label class="ss__row"><span>Remember each visitor's choice<small>Turn off for a shared screen, such as a reception kiosk.</small></span>
+            <input type="checkbox" :checked="config.remember_visitor_state" @change="set({ remember_visitor_state: checked($event) })" /></label>
+          <label class="ss__field"><span>Solid {{ Math.round(config.theme.bg_opacity * 100) }}%</span>
+            <input type="range" min="0.35" max="1" step="0.01" :value="config.theme.bg_opacity" @input="theme({ bg_opacity: Number(text($event)) })" /></label>
+          <label v-if="config.theme.bg_opacity < 1" class="ss__field"><span>Blur behind {{ config.theme.blur_px }}px</span>
+            <input type="range" min="0" max="32" step="1" :value="config.theme.blur_px" @input="theme({ blur_px: Number(text($event)) })" /></label>
+          <label class="ss__row"><span>Choose text colour for me</span>
+            <input type="checkbox" :checked="!config.theme.text_color" @change="theme({ text_color: checked($event) ? null : inkHex })" /></label>
+          <label v-if="config.theme.text_color" class="ss__row"><span>Text colour</span><input type="color" :value="config.theme.text_color" @input="theme({ text_color: text($event) })" /></label>
           <button type="button" class="ss__btn" @click="reset">Reset sidebar to defaults</button>
         </section>
+        </details>
       </template>
     </div>
 
@@ -130,10 +130,11 @@
 </template>
 
 <script setup lang="ts">
-import { computed } from 'vue'
+import { computed, ref } from 'vue'
+import { forgetPreviewImage, previewImage } from '~/features/editor/composables/photoPreviewImage'
 import { contrastRatio, contrastRatioRgb, compositeRgb, hexToRgb } from '~/shared/utils/contrast'
 import {
-  SIDEBAR_SECTION_LABELS, SIDEBAR_THEME_PRESETS, categoriesFromGroups, cloneDefaultSidebar, placeCategory, placeScene,
+  SIDEBAR_SECTION_LABELS, SIDEBAR_THEME_PRESETS, categoriesFromGroups, cloneDefaultSidebar, coloursFromLogo, placeCategory, placeScene,
   removeCategory, resolvedSidebarTextColor, scenesInCategory,
   type SidebarBrand, type SidebarConfig, type SidebarNavigation, type SidebarSceneInput, type SidebarSectionId, type SidebarTheme,
 } from '~/shared/utils/sidebarConfig'
@@ -146,6 +147,7 @@ const props = defineProps<{
   saving: boolean
   /** The plan lets the owner replace the Viewora credit with their own. */
   whiteLabel: boolean
+  logoUrl?: string | null
 }>()
 const emit = defineEmits<{ (e: 'update', config: SidebarConfig): void; (e: 'close'): void }>()
 
@@ -165,9 +167,10 @@ const layoutChoices = computed(() => [
 const LOGO_BACKDROPS = [{ value: 'none', label: 'Nothing' }, { value: 'light', label: 'Light' }, { value: 'dark', label: 'Dark' }] as const
 const NAV_STYLES = [{ value: 'drilldown', label: 'Own list' }, { value: 'accordion', label: 'Drops down' }] as const
 const navToggles = [
-  { key: 'show_counts', label: 'Show how many scenes are inside' },
-  { key: 'show_thumbnails', label: 'Show small photos' },
-  { key: 'show_floor_tabs', label: 'Show floors' },
+  { key: 'show_scene_title', label: 'Room name over the photo' },
+  { key: 'show_thumbnails', label: 'Small photos in the menu' },
+  { key: 'show_counts', label: 'Number of scenes in each category' },
+  { key: 'show_floor_tabs', label: 'Floors' },
 ] as const
 
 type BrandText = 'display_name' | 'tagline' | 'website_url' | 'credit_text'
@@ -180,6 +183,31 @@ const brandFields = computed(() => {
   if (props.whiteLabel) fields.push({ key: 'credit_text', label: 'Credit line', max: 80, placeholder: 'Created by…' })
   return fields
 })
+
+// ── Look ──
+const isLook = (t: SidebarTheme) => (['bg_color', 'accent_color', 'bg_opacity', 'border_radius'] as const).every(k => t[k] === props.config.theme[k])
+const matching = ref(false)
+const matchNote = ref('')
+async function matchLogo() {
+  if (!props.logoUrl || matching.value) return
+  matching.value = true
+  matchNote.value = ''
+  try {
+    const logo = await previewImage(props.logoUrl)
+    const c = document.createElement('canvas')
+    c.width = c.height = 96
+    const ctx = c.getContext('2d', { willReadFrequently: true })!
+    ctx.drawImage(logo, 0, 0, 96, 96)
+    const colours = coloursFromLogo(ctx.getImageData(0, 0, 96, 96).data)
+    if (colours) theme({ ...colours, text_color: null, bg_opacity: 1, blur_px: 0 })
+    else matchNote.value = 'Your logo is black, white or grey. Pick a look above instead.'
+  } catch {
+    matchNote.value = 'Couldn’t read the logo. Pick the colours below instead.'
+  } finally {
+    forgetPreviewImage()
+    matching.value = false
+  }
+}
 
 // ── Contrast, against the darkest and brightest photo that could be behind it ──
 const inkHex = computed(() => resolvedSidebarTextColor(props.config.theme))
@@ -248,10 +276,19 @@ const reset = () => emit('update', { ...cloneDefaultSidebar(), enabled: true })
 .ss__seg { display: flex; gap: 2px; padding: 2px; border-radius: 9px; background: rgba(255,255,255,0.06); }
 .ss__seg button { flex: 1; min-height: 30px; border: 0; border-radius: 7px; background: none; color: rgba(255,255,255,0.65); font: inherit; font-weight: 600; cursor: pointer; }
 .ss__seg button[aria-pressed="true"] { background: rgba(255,255,255,0.16); color: #fff; }
-.ss__presets, .ss__btns { display: flex; flex-wrap: wrap; gap: 6px; }
-.ss__presets button, .ss__btn { display: inline-flex; align-items: center; justify-content: center; gap: 7px; min-height: 32px; padding: 0 11px; border: 1px solid rgba(255,255,255,0.14); border-radius: 8px; background: rgba(255,255,255,0.05); color: rgba(255,255,255,0.88); font: inherit; font-weight: 600; cursor: pointer; }
-.ss__presets button:hover, .ss__btn:hover { background: rgba(255,255,255,0.11); }
-.ss__presets i { width: 14px; height: 14px; border: 3px solid; border-radius: 50%; }
+.ss__looks { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; }
+.ss__look { display: grid; gap: 6px; padding: 0; border: 0; background: none; color: rgba(255,255,255,0.75); font: inherit; font-size: 11.5px; cursor: pointer; }
+.ss__mini { display: grid; align-content: start; gap: 6px; height: 64px; padding: 9px 7px; border-radius: 6px; box-shadow: 0 0 0 1px rgba(255,255,255,0.14); }
+.ss__mini i { height: 3px; width: 60%; margin-left: 5px; border-radius: 1px; background: currentColor; opacity: 0.75; }
+.ss__mini i:first-child { height: 11px; width: 100%; margin: 0; opacity: 1; }
+.ss__look:hover .ss__mini { box-shadow: 0 0 0 1px rgba(255,255,255,0.45); }
+.ss__look[aria-pressed="true"] { color: #fff; font-weight: 600; }
+.ss__look[aria-pressed="true"] .ss__mini { box-shadow: 0 0 0 2px #0e0e12, 0 0 0 4px #60a5fa; }
+.ss__more summary { padding: 14px 16px; font-weight: 700; cursor: pointer; }
+.ss__more section { border-top: 0; padding-top: 0; }
+.ss__btns { display: flex; flex-wrap: wrap; gap: 6px; }
+.ss__btn { display: inline-flex; align-items: center; justify-content: center; gap: 7px; min-height: 32px; padding: 0 11px; border: 1px solid rgba(255,255,255,0.14); border-radius: 8px; background: rgba(255,255,255,0.05); color: rgba(255,255,255,0.88); font: inherit; font-weight: 600; cursor: pointer; }
+.ss__btn:hover:not(:disabled) { background: rgba(255,255,255,0.11); }
 .ss__contrast { margin: 0; color: #86efac; }
 .ss__contrast.is-low { color: #fbbf24; }
 .ss__note { margin: 0; color: rgba(255,255,255,0.55); line-height: 1.45; }

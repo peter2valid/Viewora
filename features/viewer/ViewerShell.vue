@@ -6,6 +6,7 @@
         <PsvViewer
           ref="psvViewerRef"
           :scene="activeScene"
+          :photo-preview="photoPreview"
           :hotspots="normalizedHotspots"
           :is-editing="isEditing"
           :no-autorotate="noAutorotate"
@@ -46,6 +47,7 @@
 
 <script setup lang="ts">
 import { computed, ref } from 'vue'
+import type { ScenePhotoPreview } from '~/features/editor/composables/usePhotoSaves'
 import type { TourScene } from '~/domain/scene'
 import type { Hotspot } from '~/domain/hotspot'
 import { safeHotspots } from '~/shared/utils/guards'
@@ -55,6 +57,8 @@ import type { LiveViewerSettings } from '~/shared/utils/viewerAdapters/psvAdapte
 const props = defineProps<{
   // Active scene to render
   activeScene: TourScene | null
+  /** Editor: an edit being saved, shown over the photo until the real one is ready. */
+  photoPreview?: ScenePhotoPreview | null
   // Space type determines which viewer engine to use
   spaceType?: string
   // Hotspots for the current scene

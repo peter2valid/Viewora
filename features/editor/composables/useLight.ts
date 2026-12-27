@@ -1,4 +1,6 @@
 import { computed, ref } from 'vue'
+import { forgetPreviewImage, previewImage } from '~/features/editor/composables/photoPreviewImage'
+import type { PhotoSave } from '~/features/editor/composables/usePhotoSaves'
 
 // Light: brighten a dark 360° photo and tone down glare (doorways, windows),
 // with Viewora's own engine on the retouch worker. Flow: open → Auto or the
@@ -11,7 +13,6 @@ export type LightStage =
   | 'idle'
   | 'opening'     // server keeps a preview copy of the photo
   | 'adjusting'
-  | 'saving'
 
 export type LightSession = { sessionId: string; sceneId: string; sourceUrl: string; width: number; height: number }
 
@@ -127,34 +128,33 @@ export function useLight() {
   }
 
   /**
-   * Saves into the 360° photo. Resolves once the server accepted the job;
-   * `waitForVariant` then polls until the new tiles are live.
+   * Save: closes the studio and hands the edit over (see usePhotoSaves), which
+   * shows it at once and saves in the background. Null when there's nothing to save.
    */
-  async function save(
-    waitForVariant: (sceneId: string, variant: string) => Promise<boolean>,
-    onAccepted?: (usage?: any) => void,
-  ): Promise<'saved' | 'slow' | 'failed'> {
+  function takeSave(): PhotoSave | null {
     const s = session.value
-    if (!s || !changed.value) return 'failed'
-    stage.value = 'saving'
-    error.value = null
-    let variant: string
-    let usage: any
-    try {
-      const res = await apiFetch(`/scenes/${s.sceneId}/light/${s.sessionId}/apply`, { method: 'POST', body: { ...params.value } }) as { variant: string; usage?: any }
-      variant = res.variant
-      usage = res.usage
-    } catch (err: any) {
-      error.value = message(err, 'Couldn’t save. Nothing was changed: try again.')
-      stage.value = 'adjusting'
-      return 'failed'
-    }
+    if (!s || !changed.value || stage.value !== 'adjusting') return null
+    const kept = { params: { ...params.value }, url: previewUrl.value, for: previewFor.value }
+    const picture = kept.url && upToDate.value
+      ? previewImage(kept.url).then(image => ({ image })).finally(forgetPreviewImage)
+      : Promise.resolve(null)
     cancel()
-    onAccepted?.(usage)
-    return (await waitForVariant(s.sceneId, variant)) ? 'saved' : 'slow'
+    return {
+      sceneId: s.sceneId,
+      picture,
+      send: () => apiFetch(`/scenes/${s.sceneId}/light/${s.sessionId}/apply`, { method: 'POST', body: kept.params }) as Promise<{ variant: string; usage?: any }>,
+      reopen: (why) => {
+        session.value = s
+        params.value = kept.params
+        previewUrl.value = kept.url
+        previewFor.value = kept.for
+        error.value = why
+        stage.value = 'adjusting'
+      },
+    }
   }
 
-  return { stage, session, params, previewUrl, previewFor, previewing, slow, error, changed, upToDate, open, set, auto, reset, cancel, save }
+  return { stage, session, params, previewUrl, previewFor, previewing, slow, error, changed, upToDate, open, set, auto, reset, cancel, takeSave }
 }
 
 export type LightApi = ReturnType<typeof useLight>
