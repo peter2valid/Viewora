@@ -37,7 +37,7 @@
     <ViewerCanvas
       ref="viewerCanvasRef"
       :active-scene="activeViewerScene"
-      :hide-nav-arrows="isPreviewMode && !dockCollapsed"
+      :hide-nav-arrows="isPreviewMode && !dockCollapsed && !savedSidebar?.enabled"
       :space-type="space?.space_type"
       :hotspots="activeSceneHotspotsWithPreview"
       :is-tracing="isTracing"
@@ -132,6 +132,8 @@
       :has-scene="hasPanorama"
       :active-placement-type="activePlacementType"
       :settings-open="showSettingsPanel"
+      :sidebar-open="sidebarPanelOpen"
+      @sidebar="toggleSidebarPanel"
       :ai-assistant-open="aiAssistantOpen"
       :retouch-open="retouch.stage.value !== 'idle'"
       :retouch-available="retouch.available.value === true"
@@ -205,9 +207,45 @@
       @save="saveRetouch"
     />
 
+    <!-- Branded sidebar: its settings, and the real thing over the photo -->
+    <SidebarStudio
+      v-if="sidebarPanelOpen && !isPreviewMode"
+      :config="sidebarDraft"
+      :scenes="sidebarScenes"
+      :saving="sidebarSaving"
+      :white-label="Boolean(space?.branding_enabled)"
+      @update="updateSidebar"
+      @close="sidebarPanelOpen = false"
+    />
+    <div
+      v-if="shownSidebar"
+      class="editor-sidebar-preview"
+      :class="{ 'editor-sidebar-preview--editing': !isPreviewMode }"
+    >
+      <TourSidebar
+        :key="isPreviewMode ? 'preview' : 'editing'"
+        :space-id="props.spaceId"
+        :config="shownSidebar"
+        :scenes="sidebarScenes"
+        :active-scene-id="selectedSceneId || null"
+        :title="space?.title || null"
+        :logo-url="space?.logo_url || null"
+        :phone="space?.phone || null"
+        :email="space?.email || null"
+        :social-links="space?.social_links || null"
+        :lead-form-on="Boolean(space?.lead_form_enabled)"
+        :cta-enabled="Boolean(space?.cta_enabled && space?.cta_destination)"
+        :cta-text="space?.cta_button_text || 'Book a Viewing'"
+        cta-href="#"
+        :white-label="Boolean(space?.branding_enabled)"
+        :is-editor-preview="!isPreviewMode"
+        @select="selectScene"
+      />
+    </div>
+
     <!-- Preview mode: identical GlassDock to what the public viewer shows -->
     <GlassDock
-      v-if="isPreviewMode && scenes.length > 0"
+      v-if="isPreviewMode && scenes.length > 0 && !savedSidebar?.enabled"
       v-model:collapsed="dockCollapsed"
       :items="glassDockItems"
       :active-id="previewDock.activeItemId"
@@ -255,7 +293,7 @@
     <!-- Preview Mode Overlays -->
     <Transition name="fade-smooth">
       <div
-        v-if="isPreviewMode"
+        v-if="isPreviewMode && !savedSidebar?.enabled"
         class="fixed top-5 left-5 z-30 flex flex-col gap-1 pointer-events-none"
       >
         <h1 class="text-white text-lg font-black tracking-tight drop-shadow-lg uppercase">{{ space?.title || 'Tour Preview' }}</h1>
@@ -598,6 +636,14 @@
 
                 <div class="ts-toggle-row">
                   <div>
+                    <div class="ts-field__label">Branded sidebar</div>
+                    <div class="ts-toggle-sub">{{ savedSidebar?.enabled ? 'On: it takes the place of the scene list.' : 'A side menu with your logo, categories and contact details.' }}</div>
+                  </div>
+                  <button class="ts-start-btn ts-start-btn--ghost" @click="toggleSidebarPanel">{{ savedSidebar?.enabled ? 'Edit' : 'Set up' }}</button>
+                </div>
+
+                <div class="ts-toggle-row">
+                  <div>
                     <div id="ts-intro-label" class="ts-field__label">Opening animation</div>
                     <div class="ts-toggle-sub">
                       {{ introDraft
@@ -892,6 +938,9 @@ import { highlightsByScene } from '~/shared/spotlight/fromHotspot'
 import { insideLimit, sceneLimitOf, yawWidth, type SceneLimit } from '~/shared/focus/sceneLimits'
 import { useEditorUndo } from '~/features/editor/composables/useEditorUndo'
 import { hasOwnStartView, dockStartsOpen, introStyle, exploreOnlySceneIds, guidedOnlySceneIds, sceneAudience, startSceneId, withSceneAudience, type DockStart, type SceneAudience, viewerOptionsOf } from '~/shared/utils/viewerOptions'
+import SidebarStudio from '~/features/editor/components/SidebarStudio.vue'
+import TourSidebar from '~/components/viewer/TourSidebar.vue'
+import { cloneDefaultSidebar, normalizeSidebarConfig, sidebarConfigOf, type SidebarConfig, type SidebarSceneInput } from '~/shared/utils/sidebarConfig'
 import SpotlightsSection from '~/features/editor/components/SpotlightsSection.vue'
 import { useEditorSpotlights } from '~/features/editor/composables/useEditorSpotlights'
 import { resolveNadirCover, type NadirCoverSettings } from '~/shared/utils/viewerAdapters/nadirCover'
@@ -1210,6 +1259,7 @@ const saveStartView = undo.capture('Start view', saveStartViewRaw)
 const setAudience = undo.capture('Where the scene shows', setAudienceRaw)
 const setStartScene = undo.capture('Start scene', setStartSceneRaw)
 const saveDockSetting = undo.capture('Arrival settings', saveDockSettingRaw)
+const saveSidebar = undo.capture('Sidebar', saveSidebarRaw)
 const saveRenameScene = undo.capture('Rename scene', saveRenameSceneRaw)
 const patchCategory = undo.capture('Category', patchCategoryRaw)
 const handleCombineScenes = undo.capture('Category', handleCombineScenesRaw)
@@ -1218,6 +1268,7 @@ const handleReorderScenes = undo.capture('Scene order', handleReorderScenesRaw)
 const handleAutoLinkApply = undo.capture('AI edits', handleAutoLinkApplyRaw)
 
 async function runUndo() {
+  await settleSidebar()
   if (!history.canUndo.value) return
   const label = history.undoLabel.value
   try {
@@ -1229,6 +1280,7 @@ async function runUndo() {
   }
 }
 async function runRedo() {
+  await settleSidebar()
   if (!history.canRedo.value) return
   const label = history.redoLabel.value
   try {
@@ -1353,6 +1405,86 @@ function saveDockSettingRaw() {
       showToast(e?.data?.statusMessage || 'Failed to save the arrival settings', 'error')
     })
 }
+
+// ── Branded sidebar (viewer_options.sidebar) ─────────────────────────────────
+// Saves by itself shortly after the last change, so a drag along a slider is
+// one save and one undo step.
+const SIDEBAR_SAVE_MS = 700
+const sidebarPanelOpen = ref(false)
+const savedSidebar = computed(() => sidebarConfigOf(space.value))
+const sidebarDraft = ref<SidebarConfig>(cloneDefaultSidebar())
+const sidebarSaving = ref(false)
+let sidebarTimer: ReturnType<typeof setTimeout> | null = null
+let sidebarQueue: Promise<void> = Promise.resolve()
+
+/** Scenes as an exploring visitor's sidebar lists them (PsvViewer's sidebarScenes). */
+const sidebarScenes = computed<SidebarSceneInput[]>(() => scenes.value
+  .filter((sc: any) => sc?.id && !isLocalSceneId(sc.id) && !guidedOnlyIds.value.has(sc.id))
+  .slice()
+  .sort((a: any, b: any) => Number(a.order_index || 0) - Number(b.order_index || 0) || String(a.id).localeCompare(String(b.id)))
+  .map((sc: any, i: number) => ({
+    id: sc.id, name: (sc.name || '').trim() || `View ${i + 1}`, group: (sc.group_name || '').trim() || null,
+    thumb: sc.thumbnail_url || null, floorId: sc.floor_plan_id || null,
+  })))
+const shownSidebar = computed(() => {
+  const c = isPreviewMode.value ? savedSidebar.value : sidebarPanelOpen.value ? sidebarDraft.value : null
+  return c?.enabled ? c : null
+})
+
+// Undo, or a reload: show what's saved. Not while the owner is changing it.
+watch(() => JSON.stringify(savedSidebar.value), (saved) => {
+  if (sidebarTimer || JSON.stringify(normalizeSidebarConfig(sidebarDraft.value)) === saved) return
+  sidebarDraft.value = savedSidebar.value ?? cloneDefaultSidebar()
+}, { immediate: true })
+
+function toggleSidebarPanel() {
+  if (sidebarPanelOpen.value) { sidebarPanelOpen.value = false; return }
+  closeHotspotPanel()
+  showSettingsPanel.value = false
+  aiAssistant.close()
+  sidebarPanelOpen.value = true
+}
+function updateSidebar(next: SidebarConfig) {
+  sidebarDraft.value = next
+  if (sidebarTimer) clearTimeout(sidebarTimer)
+  sidebarTimer = setTimeout(flushSidebar, SIDEBAR_SAVE_MS)
+}
+function flushSidebar() {
+  if (!sidebarTimer) return
+  clearTimeout(sidebarTimer)
+  sidebarTimer = null
+  saveSidebar(normalizeSidebarConfig(sidebarDraft.value))
+}
+/** Before undo / redo: the last change is saved and recorded first. */
+async function settleSidebar() {
+  flushSidebar()
+  await sidebarQueue
+  await nextTick()
+}
+function saveSidebarRaw(next: SidebarConfig) {
+  const prev = savedSidebar.value
+  if (JSON.stringify(prev) === JSON.stringify(next)) return
+  const setLocal = (sidebar: SidebarConfig | null) => {
+    if (!space.value) return
+    const s0 = space.value.property_360_settings?.[0] ?? {}
+    const vo = { ...(s0.viewer_options ?? {}), sidebar }
+    if (!sidebar) delete vo.sidebar
+    space.value = { ...space.value, property_360_settings: [{ ...s0, viewer_options: vo }] }
+  }
+  setLocal(next)
+  sidebarSaving.value = true
+  // One at a time, each sending the options as they are by then.
+  const mine: Promise<void> = sidebarQueue
+    .then(() => apiFetch(`/spaces/${props.spaceId}/settings`, { method: 'PATCH', body: { viewer_options: viewerOptionsOf(space.value) } }))
+    .then(() => {}, (e: any) => {
+      // Only roll back if nothing newer was changed meanwhile.
+      if (!sidebarTimer && JSON.stringify(savedSidebar.value) === JSON.stringify(next)) setLocal(prev)
+      showToast(e?.data?.statusMessage || 'Failed to save the sidebar', 'error')
+    })
+    .finally(() => { if (sidebarQueue === mine) sidebarSaving.value = false })
+  sidebarQueue = mine
+}
+onBeforeUnmount(() => flushSidebar())
 
 function saveViewerSettings() {
   // Before saveSettings(): it closes the panel and keeps the settings row as it is then.
@@ -2152,6 +2284,12 @@ watch(() => activeScene.value?.id, (id) => {
 watch(() => editorStore.activePanel === 'hotspots' || showSettingsPanel.value, (other) => {
   if (other && aiAssistantOpen.value) aiAssistant.close()
 })
+// The sidebar settings give way to them too, and save before stepping aside.
+// (Down here: these watchers read isPreviewMode and aiAssistantOpen at once.)
+watch([sidebarPanelOpen, isPreviewMode], () => flushSidebar())
+watch(() => editorStore.activePanel === 'hotspots' || showSettingsPanel.value || aiAssistantOpen.value, (other) => {
+  if (other) sidebarPanelOpen.value = false
+})
 
 
 const activePanoramaSrc = computed(() => {
@@ -2702,6 +2840,7 @@ function handleKeydown(e: KeyboardEvent) {
     if (renameCandidate.value) { e.preventDefault(); renameCandidate.value = null; return }
     if (categoryNaming.value) { e.preventDefault(); cancelCategoryName(); return }
     if (showSettingsPanel.value) { showSettingsPanel.value = false; return }
+    if (sidebarPanelOpen.value) { sidebarPanelOpen.value = false; return }
     if (showShareModal.value) { showShareModal.value = false; return }
     if (inlineEditMode.value) { e.preventDefault(); inlineEditMode.value = false }
     return
@@ -3673,6 +3812,10 @@ defineExpose({
 .rename-popover__del-abort:hover { background: rgba(255,255,255,0.06); color: rgba(255,255,255,0.6); }
 
 /* ── Tour Settings Panel (ts-*) ─────────────────────────── */
+/* As wide as the screen: the sidebar measures its parent to pick its phone layout. */
+.editor-sidebar-preview { position: fixed; inset: 0; z-index: 40; pointer-events: none; }
+@media (max-width: 900px), (max-height: 520px) { .editor-sidebar-preview--editing { display: none; } }
+
 .ts-overlay {
   position: fixed; inset: 0; z-index: 200;
   background: rgba(0,0,0,0.5);

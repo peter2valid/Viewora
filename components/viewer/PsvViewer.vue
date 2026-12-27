@@ -377,9 +377,10 @@
          space's phone number) then a small icon per social link the owner added.
          Nothing set, nothing shown. One container, so the dock / minimap lift
          logic (measureDockLift) moves them together. -->
+    <!-- ── Contact column (hidden while open sidebar renders contact/social) ── -->
     <Transition name="wa-btn">
       <div
-        v-if="contactCount > 0 && !chromeHidden && !props.hideOwnChrome"
+        v-if="contactCount > 0 && !chromeHidden && !props.hideOwnChrome && !sidebarLayout.hidesContact"
         ref="contactEl"
         class="viewer-contact"
         :class="{ 'viewer-contact--dense': socialLinks.length > 3 && contactCount <= 1 }"
@@ -493,7 +494,7 @@
 
     <Transition name="viewer-cta-fade">
       <a
-        v-if="ctaEnabled && !chromeHidden && !props.hideOwnChrome"
+        v-if="ctaEnabled && !chromeHidden && !props.hideOwnChrome && !sidebarLayout.hidesCta"
         :href="ctaHref"
         class="viewer-cta-btn"
         target="_blank"
@@ -702,7 +703,7 @@
           'vt-canvas--ready': vtReady,
           'vt-canvas--focused': vtBlur,
           'vt-canvas--embed': props.isEmbed,
-          'hide-nav-arrows': !dockCollapsed || props.hideNavArrows || compactNavActive || showAreaRail
+          'hide-nav-arrows': (!dockCollapsed && !sidebarEnabled) || props.hideNavArrows || compactNavActive || showAreaRail
         }"
       />
       <SimpleRoomView
@@ -768,6 +769,37 @@
       @end="endRouteGuide"
     />
 
+    <!-- ── Customizable Branded Sidebar (replaces dock & AreaRail when enabled) ── -->
+    <TourSidebar
+      v-if="sidebarActive && sidebarConfig"
+      :space-id="String((props.tour?.space as any)?.id || (props.tour?.space as any)?.slug || 'tour')"
+      :config="sidebarConfig"
+      :scenes="sidebarScenes"
+      :active-scene-id="vtActiveNodeId || null"
+      :title="(props.tour?.space as any)?.title || null"
+      :logo-url="(props.tour?.space as any)?.logo_url || null"
+      :phone="contactPhone || null"
+      :email="contactEmail || null"
+      :whatsapp-href="whatsappHref"
+      :social-links="(props.tour?.space as any)?.social_links || null"
+      :lead-form-on="leadFormOn"
+      :cta-enabled="ctaEnabled"
+      :cta-text="ctaButtonText"
+      :cta-href="ctaHref"
+      :white-label="whiteLabel"
+      :has-visits="journeys.length > 0"
+      :floors="dockFloors"
+      :low-memory="simpleView"
+      @select="onSidebarSelect"
+      @visits="openVisits"
+      @route="onRoutePick"
+      @enquiry="openLeadForm"
+      @contact="onSidebarContact"
+      @social="onSocialClick"
+      @cta="onSidebarCta"
+      @layout-change="onSidebarLayoutChange"
+    />
+
     <!-- ── Areas down the left (tours with guided tours): each photo the visits use, once ── -->
     <AreaRail
       v-if="showAreaRail"
@@ -781,7 +813,7 @@
     />
     <!-- Exploring on their own: one tap back to the guided layout -->
     <button
-      v-if="(exploring || areas.length === 1) && areas.length && hasTourData && vtReady && !chromeHidden && !props.hideOwnChrome && !showVenue && !routeGuide && !journeyRunning"
+      v-if="!sidebarHasVisits && (exploring || areas.length === 1) && areas.length && hasTourData && vtReady && !chromeHidden && !props.hideOwnChrome && !showVenue && !routeGuide && !journeyRunning"
       ref="guidedBackEl"
       type="button" class="guided-back" :style="guidedBackTop !== null ? { top: `${guidedBackTop}px` } : undefined" @click.stop="openVisits"
     >
@@ -810,7 +842,7 @@
     <!-- ── Scene dock (both modes) — hidden when hideOwnChrome is set; the
          host page drives scene switching itself via goToScene() ── -->
     <GlassDock
-      v-if="sceneCount > 0 && !chromeHidden && !props.hideOwnChrome && !routeGuide && !journeyRunning && !showAreaRail"
+      v-if="sceneCount > 0 && !chromeHidden && !props.hideOwnChrome && !routeGuide && !journeyRunning && !showAreaRail && !sidebarEnabled"
       v-show="floorMapView !== 'maximized'"
       v-model:collapsed="dockCollapsed"
       :items="dockItems"
@@ -874,6 +906,8 @@ import VenueMapViewer, { type VenueWalkRoute, type VenueRouteGap } from '~/compo
 import RouteGuide from '~/components/viewer/RouteGuide.vue'
 import JourneyPlayer, { type JourneyApi, type JourneyCommand, type JourneyTrack } from '~/components/viewer/JourneyPlayer.vue'
 import AreaRail from '~/components/viewer/AreaRail.vue'
+import TourSidebar, { type SidebarLayoutReport } from '~/components/viewer/TourSidebar.vue'
+import { sidebarConfigOf, type SidebarSceneInput } from '~/shared/utils/sidebarConfig'
 import { defineAsyncComponent } from 'vue'
 // Loaded only on phones that need it (no WebGL2): no cost for everyone else.
 const SimpleRoomView = defineAsyncComponent(() => import('~/components/viewer/SimpleRoomView.vue'))
@@ -2261,7 +2295,80 @@ watch(() => showPhotos.value && !showPhotoSwitch.value && !chromeHidden.value, (
 // One area: the list would only repeat the guided visit, so the usual tour shows
 // with a single "Guided visit" pill instead. Two or more: the list.
 // While a visit is open (its card or the visit playing) the list steps aside: one thing at a time.
-const showAreaRail = computed(() => areas.value.length > 1 && hasTourData.value
+const sidebarConfig = computed(() => sidebarConfigOf(props.tour))
+const sidebarEnabled = computed(() => !!sidebarConfig.value?.enabled)
+const sidebarActive = computed(() =>
+  sidebarEnabled.value && hasTourData.value && (vtReady.value || simpleView.value)
+  && !chromeHidden.value && !props.hideOwnChrome
+  && !showVenue.value && !routeGuide.value && !showAerial.value && !show3dMap.value && !stereoActive.value
+  && !(journeys.value.length > 0 && journeyOn.value && journeyState.value !== 'idle'),
+)
+/** The sidebar already offers "Guided visits": no second button for it. */
+const sidebarHasVisits = computed(() => sidebarActive.value && !sidebarConfig.value?.hidden_sections.includes('actions'))
+const sidebarScenes = computed<SidebarSceneInput[]>(() =>
+  // exploreScenes: guided-visit-only scenes stay hidden here, as in the dock.
+  (exploreScenes.value as any[]).map((sc, i) => ({
+    id: sc.id,
+    name: (sc.name || sc.title || '').trim() || `View ${i + 1}`,
+    group: (sc.group_name || '').trim() || null,
+    thumb: sc.thumbnail_url || null,
+    floorId: sc.floor_plan_id || null,
+  })),
+)
+const sidebarLayout = ref<SidebarLayoutReport>({
+  open: false,
+  compact: false,
+  position: 'left',
+  widthPx: 0,
+  hidesBrand: false,
+  hidesContact: false,
+  hidesCta: false,
+})
+function syncSidebarRootAttrs() {
+  if (typeof document === 'undefined') return
+  const root = document.documentElement
+  const s = sidebarLayout.value
+  if (sidebarActive.value && s.open && s.widthPx > 0) {
+    root.dataset.sidebarOpen = s.position
+    root.style.setProperty('--sidebar-offset', `${s.widthPx}px`)
+  } else {
+    delete root.dataset.sidebarOpen
+    root.style.removeProperty('--sidebar-offset')
+  }
+  if (sidebarActive.value && s.hidesBrand) {
+    root.dataset.sidebarHideBrand = '1'
+  } else {
+    delete root.dataset.sidebarHideBrand
+  }
+}
+function onSidebarLayoutChange(report: SidebarLayoutReport) {
+  sidebarLayout.value = report
+  syncSidebarRootAttrs()
+}
+watch(sidebarActive, (on) => {
+  if (!on) {
+    sidebarLayout.value = { ...sidebarLayout.value, open: false, widthPx: 0, hidesBrand: false, hidesContact: false, hidesCta: false }
+  }
+  syncSidebarRootAttrs()
+})
+onUnmounted(() => {
+  if (typeof document === 'undefined') return
+  delete document.documentElement.dataset.sidebarOpen
+  delete document.documentElement.dataset.sidebarHideBrand
+  document.documentElement.style.removeProperty('--sidebar-offset')
+})
+function onSidebarSelect(sceneId: string) {
+  if (journeyRunning.value) endJourney()
+  void handleDockSelect(sceneId)
+}
+function onSidebarContact(kind: 'website' | 'email' | 'call' | 'whatsapp') {
+  $posthog?.capture('contact_clicked', { method: kind, space_id: (props.tour?.space as any)?.id, source: 'sidebar' })
+}
+function onSidebarCta() {
+  $posthog?.capture('cta_clicked', { space_id: (props.tour?.space as any)?.id, source: 'sidebar' })
+}
+
+const showAreaRail = computed(() => !sidebarEnabled.value && areas.value.length > 1 && hasTourData.value
   && !(journeys.value.length > 0 && journeyOn.value && journeyState.value !== 'idle') && vtReady.value
   && !exploring.value && !showVenue.value && !routeGuide.value && !chromeHidden.value && !props.hideOwnChrome)
 // Phones: "Guided visit" sits level with the page's brand heading, which wraps clear of it.
@@ -3651,7 +3758,7 @@ function onRailTouchStart(e: TouchEvent) {
 // without it, overlapping it until the dock was folded and opened again.
 watch(
   () => [dockCollapsed.value, chromeHidden.value, dockItems.value.length, dockFloors.value.length, ctaEnabled.value, vtReady.value, floorMapCompact.value, contactCount.value, socialLinks.value.length, compactNavActive.value, floorMapFloors.value.length,
-    !!routeGuide.value, journeyRunning.value, showAreaRail.value, showVenue.value, floorMapView.value],
+    !!routeGuide.value, journeyRunning.value, showAreaRail.value, sidebarActive.value, sidebarLayout.value.hidesContact, sidebarLayout.value.hidesCta, showVenue.value, floorMapView.value],
   scheduleDockLift,
 )
 
@@ -6704,5 +6811,27 @@ watch(vtActiveNodeId, (newId, oldId) => {
 @media (max-width: 640px) {
   .viewer-contact-btn { width: 44px; height: 44px; border-radius: 13px; }
   .viewer-contact-menu { left: 0; top: auto; bottom: calc(100% + 10px); transform: none; }
+}
+
+/* ── Branded sidebar: what floats on its side steps clear of it while it's open ── */
+:root[data-sidebar-open="left"] .viewer-contact,
+:root[data-sidebar-open="left"] .viewer-cta-btn {
+  left: calc(var(--sidebar-offset, 256px) + 18px + env(safe-area-inset-left, 0px));
+}
+:root[data-sidebar-open="right"] .viewer-control-stack,
+:root[data-sidebar-open="right"] .vo-powered {
+  right: calc(var(--sidebar-offset, 256px) + 18px + env(safe-area-inset-right, 0px));
+}
+:root[data-sidebar-open="left"] .plot-map-btn,
+:root[data-sidebar-open="left"] .venue-map-btn,
+:root[data-sidebar-open="left"] .map3d-btn,
+:root[data-sidebar-open="left"] .plot-legend {
+  left: calc(50% + var(--sidebar-offset, 256px) / 2);
+}
+:root[data-sidebar-open="right"] .plot-map-btn,
+:root[data-sidebar-open="right"] .venue-map-btn,
+:root[data-sidebar-open="right"] .map3d-btn,
+:root[data-sidebar-open="right"] .plot-legend {
+  left: calc(50% - var(--sidebar-offset, 256px) / 2);
 }
 </style>

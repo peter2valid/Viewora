@@ -433,7 +433,14 @@ useHead(computed(() => {
 @media (min-width: 901px) and (min-height: 521px) {
   :root[data-area-rail] .brand-card,
   :root[data-area-rail] .viewora-free-brand { left: 176px; }
+  /* Branded sidebar open on left with its own logo: hide floating duplicate cleanly. */
+  :root[data-sidebar-hide-brand="1"] .brand-card,
+  :root[data-sidebar-hide-brand="1"] .viewora-free-brand { opacity: 0; pointer-events: none; }
+  :root[data-sidebar-open="left"] .brand-card,
+  :root[data-sidebar-open="left"] .viewora-free-brand { left: calc(var(--sidebar-offset, 256px) + 18px); }
 }
+.brand-card,
+.viewora-free-brand { transition: left 260ms cubic-bezier(0.22, 1, 0.36, 1), opacity 200ms ease; }
 /* Phones: a viewer button top right (Areas, Guided visit) sets
    --brand-clear-right to the width it takes (useBesideBrandHeading), so the
    brand keeps left of it and wraps. Unset, nothing changes. */

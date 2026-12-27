@@ -1,6 +1,9 @@
 // Viewer options the owner sets in the editor's Tour Settings
 // (property_360_settings.viewer_options; backend migration-viewer-options.sql).
 
+import type { SidebarConfig } from './sidebarConfig'
+export { sidebarConfigOf } from './sidebarConfig'
+
 export type DockStart = 'open' | 'closed'
 
 export interface ViewerOptions {
@@ -16,6 +19,8 @@ export interface ViewerOptions {
   explore_only_scene_ids?: string[]
   /** Per scene: how far visitors can look (shared/focus/sceneLimits). */
   scene_limits?: Record<string, { yaw?: [number, number]; pitch?: [number, number] }>
+  /** Optional branded navigation sidebar (replaces the bottom scene dock when enabled). */
+  sidebar?: SidebarConfig | null
 }
 
 export function viewerOptionsOf(tourOrSpace: any): ViewerOptions {

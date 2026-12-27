@@ -4,6 +4,7 @@ export const SPACE_TYPES = [
   'hospitality',
   'education',
   'automotive',
+  'land',
   'other',
   'hospital',
 ] as const

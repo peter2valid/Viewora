@@ -265,6 +265,24 @@
 
       <div class="lt-divider"/>
 
+      <!-- Branded sidebar (phones: Tour settings has the same button) -->
+      <div v-if="hasScene" class="lt-item lt-item--wide-only">
+        <button
+          class="lt-btn"
+          :class="{ 'lt-btn--on': sidebarOpen }"
+          aria-label="Branded sidebar"
+          @click="emit('sidebar')"
+        >
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <rect x="3" y="4" width="18" height="16" rx="2"/><path d="M9 4v16M5.5 8h1M5.5 11.5h1M5.5 15h1"/>
+          </svg>
+          <span class="lt-label">Sidebar</span>
+        </button>
+        <div class="lt-tip">
+          <span class="lt-tip__text">Branded sidebar</span>
+        </div>
+      </div>
+
       <!-- Settings -->
       <div class="lt-item">
         <button
@@ -316,6 +334,7 @@ type PlacementType = 'info' | 'nav' | 'plot' | 'beacon' | 'road' | 'zone' | 'obj
 const props = withDefaults(defineProps<{
   activePlacementType?: PlacementType | null
   settingsOpen?: boolean
+  sidebarOpen?: boolean
   aiAssistantOpen?: boolean
   retouchOpen?: boolean
   lightOpen?: boolean
@@ -332,6 +351,7 @@ const props = withDefaults(defineProps<{
 const emit = defineEmits<{
   (e: 'place-hotspot', type: PlacementType): void
   (e: 'open-settings'): void
+  (e: 'sidebar'): void
   (e: 'cancel-placement'): void
   (e: 'auto-link'): void
   (e: 'ai-assistant'): void
@@ -512,6 +532,10 @@ onBeforeUnmount(() => {
 
   .lt-item {
     flex: 1;
+  }
+
+  .lt-item--wide-only {
+    display: none;
   }
 
   .lt-btn {
