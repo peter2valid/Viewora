@@ -64,7 +64,10 @@ export interface Hotspot {
   arrowWidth?: number
   /** scene_link only: 'interior' draws a "See interior" badge on the object instead of a floor chevron. */
   /** scene_link: 'interior' badge (car), 'door' portal (traced doorway, shared/utils/doorPortal.ts). */
-  linkStyle?: 'interior' | 'door'
+  /** 'versions': the target is this same spot in another version, e.g. at night (shared/utils/sceneVersions.ts). */
+  linkStyle?: 'interior' | 'door' | 'versions'
+  /** linkStyle 'versions': the names of this scene and the target, e.g. ['Day', 'Night']. */
+  versions?: [string, string]
   /** info only: one of the animated card looks (shared/utils/viewerAdapters/cardStyles.ts); missing = the standard pin. */
   cardStyle?: string
   /** info only, with cardStyle: the accent (NAV_COLORS key); missing = blue. */

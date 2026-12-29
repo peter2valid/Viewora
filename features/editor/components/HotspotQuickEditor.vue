@@ -46,7 +46,7 @@
               <RoomPicker
                 :scenes="otherScenes"
                 :hints="roomHints"
-                :return-toggle="draft.linkStyle !== 'interior'"
+                :return-toggle="!isBadge"
                 :model-value="draft.targetSceneId"
                 @update:model-value="emit('update-draft', { targetSceneId: $event })"
               />
@@ -60,7 +60,19 @@
               <button class="qe-shortcut" :class="{ 'qe-shortcut--on': !draft.linkStyle }" @click="setLinkStyle(undefined)">Floor arrow</button>
               <button v-if="showDoorStyle" class="qe-shortcut" :class="{ 'qe-shortcut--on': draft.linkStyle === 'door' }" @click="setLinkStyle('door')">Door</button>
               <button class="qe-shortcut" :class="{ 'qe-shortcut--on': draft.linkStyle === 'interior' }" @click="setLinkStyle('interior')">See interior badge</button>
+              <button class="qe-shortcut" :class="{ 'qe-shortcut--on': draft.linkStyle === 'versions' }" @click="setLinkStyle('versions')">Two versions</button>
             </div>
+            <p v-if="draft.linkStyle === 'versions'" class="qe-land-hint">For two photos of the same spot. Pick the other photo above. Visitors get a switch in both scenes, not an arrow.</p>
+          </div>
+
+          <div v-if="draft.linkStyle === 'versions'" class="qe-section">
+            <span class="qe-section-label">Names on the switch</span>
+            <input class="qe-input" aria-label="Name of this scene's version" :value="draft.versions?.[0] ?? ''" :maxlength="VERSION_NAME_MAX" placeholder="This scene, e.g. With people" @input="setVersionName(0, ($event.target as HTMLInputElement).value)" />
+            <input class="qe-input" aria-label="Name of the other version" :value="draft.versions?.[1] ?? ''" :maxlength="VERSION_NAME_MAX" placeholder="Other scene, e.g. Without people" @input="setVersionName(1, ($event.target as HTMLInputElement).value)" />
+            <div class="qe-shortcuts">
+              <button v-for="ex in VERSION_EXAMPLES" :key="ex[0]" type="button" class="qe-shortcut" :class="{ 'qe-shortcut--on': draft.versions?.[0] === ex[0] && draft.versions?.[1] === ex[1] }" @click="emit('update-draft', { versions: [ex[0], ex[1]] })">{{ ex[0] }} / {{ ex[1] }}</button>
+            </div>
+            <p class="qe-land-hint">Line the two photos up in the full settings, so visitors keep facing the same way.</p>
           </div>
 
           <div v-if="draft.linkStyle === 'door'" class="qe-section">
@@ -81,7 +93,7 @@
           </div>
 
           <!-- Navigation style + colour — shown directly, no "Edit more" -->
-          <div v-if="draft.linkStyle !== 'interior'" class="qe-section">
+          <div v-if="!isBadge" class="qe-section">
             <span class="qe-section-label">Colour</span>
             <div class="qe-nav-colors" role="radiogroup" aria-label="Hotspot colour">
               <button
@@ -100,7 +112,7 @@
               </button>
             </div>
           </div>
-          <div v-if="draft.linkStyle !== 'interior'" class="qe-section">
+          <div v-if="!isBadge" class="qe-section">
             <span class="qe-section-label">Style</span>
             <div class="qe-nav-sets" role="tablist" aria-label="Kind of place">
               <button
@@ -129,7 +141,7 @@
             </div>
           </div>
 
-          <div v-if="draft.linkStyle !== 'interior' && isFloorChangeIcon(draft.icon)" class="qe-section">
+          <div v-if="!isBadge && isFloorChangeIcon(draft.icon)" class="qe-section">
             <label class="qe-section-label" for="qe-floor-label">Goes to floor</label>
             <input
               id="qe-floor-label"
@@ -314,7 +326,8 @@ import { computed, ref, watch, onMounted, onBeforeUnmount } from 'vue'
 import { ICON_GROUPS, NAV_SETS, PICKER_ICON_DEFS, isFloorChangeIcon, navIconPreview, navPickerIcon, navSetOf } from '~/shared/utils/hotspotIcons'
 import { DEFAULT_NAV_COLOR, NAV_COLORS } from '~/shared/utils/navGlyphs'
 import { doorPortalsOn } from '~/shared/utils/doorPortal'
-import { HOTSPOT_LABEL_MAX, HOTSPOT_TEXT_MAX, type EditDraft } from '~/features/editor/hotspotPayload'
+import { HOTSPOT_LABEL_MAX, HOTSPOT_TEXT_MAX, defaultLabel, type EditDraft } from '~/features/editor/hotspotPayload'
+import { VERSION_EXAMPLES, VERSION_NAME_MAX, type VersionNames } from '~/shared/utils/sceneVersions'
 import RoomPicker from '~/features/editor/components/RoomPicker.vue'
 import type { RoomLinkInfo } from '~/features/editor/navLinks'
 import HotspotTypeSwitch from '~/features/editor/components/HotspotTypeSwitch.vue'
@@ -366,14 +379,25 @@ const LINK_SHORTCUTS = [
 ]
 
 /** Switching style also swaps the default label, but never one the owner typed. */
-function setLinkStyle(style: 'interior' | 'door' | undefined) {
+function setLinkStyle(style: 'interior' | 'door' | 'versions' | undefined) {
   const label = props.draft.label.trim()
-  const isDefault = !label || label === 'Go to next room' || label === 'See interior'
+  const isDefault = !label || label === 'Go to next room' || label === 'See interior' || label === 'Two versions'
   emit('update-draft', {
     linkStyle: style,
-    ...(isDefault ? { label: style === 'interior' ? 'See interior' : 'Go to next room' } : {}),
+    ...((style === 'versions') !== (props.draft.linkStyle === 'versions') ? { view: undefined } : {}),
+    ...(style === 'versions' && !props.draft.versions ? { versions: [...VERSION_EXAMPLES[0]!] as VersionNames } : {}),
+    ...(isDefault ? { label: defaultLabel({ type: 'scene_link', linkStyle: style }) } : {}),
   })
 }
+
+function setVersionName(i: 0 | 1, name: string) {
+  const next: VersionNames = [props.draft.versions?.[0] ?? '', props.draft.versions?.[1] ?? '']
+  next[i] = name
+  emit('update-draft', { versions: next })
+}
+
+/** Drawn as a pill on the photo: no arrow back, floor colour or style to set. */
+const isBadge = computed(() => props.draft.linkStyle === 'interior' || props.draft.linkStyle === 'versions')
 
 /** Door portals are behind ?doors=1 until signed off; a door already set stays editable. */
 const showDoorStyle = computed(() => doorPortalsOn() || props.draft.linkStyle === 'door')

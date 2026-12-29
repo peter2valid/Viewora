@@ -5,7 +5,8 @@ import { doorPortalsOn } from '~/shared/utils/doorPortal'
 import type { EditorHotspot } from '../mappers'
 import { HOTSPOT_ICONS_BY_KEY, ICON_GROUPS, PICKER_ICON_DEFS, TYPE_DEFAULT_ICON, NAV_SETS, isFloorChangeIcon, navIconPreview, navPickerIcon, navSetOf } from '~/shared/utils/hotspotIcons'
 import { DEFAULT_NAV_COLOR, NAV_COLORS } from '~/shared/utils/navGlyphs'
-import { HOTSPOT_LABEL_MAX, HOTSPOT_TEXT_MAX, type EditDraft } from '~/features/editor/hotspotPayload'
+import { HOTSPOT_LABEL_MAX, HOTSPOT_TEXT_MAX, defaultLabel, type EditDraft } from '~/features/editor/hotspotPayload'
+import { VERSION_EXAMPLES, VERSION_NAME_MAX, type VersionNames } from '~/shared/utils/sceneVersions'
 import { PLOT_STATUS_META, directionsUrl } from '~/shared/utils/viewerAdapters/landMarkers'
 import type { PlotStatus } from '~/domain/hotspot'
 import RoomPicker from '~/features/editor/components/RoomPicker.vue'
@@ -270,14 +271,26 @@ function updateDraft(patch: Partial<typeof props.draft>) {
 }
 
 /** Switching style also swaps the default label, but never one the owner typed. */
-function setLinkStyle(style: 'interior' | 'door' | undefined) {
+function setLinkStyle(style: 'interior' | 'door' | 'versions' | undefined) {
   const label = props.draft.label.trim()
-  const isDefault = !label || label === 'Go to next room' || label === 'See interior'
+  const isDefault = !label || label === 'Go to next room' || label === 'See interior' || label === 'Two versions'
   updateDraft({
     linkStyle: style,
-    ...(isDefault ? { label: style === 'interior' ? 'See interior' : 'Go to next room' } : {}),
+    // A view means something else per style (door: arrival; day / night: lining up).
+    ...((style === 'versions') !== (props.draft.linkStyle === 'versions') ? { view: undefined } : {}),
+    ...(style === 'versions' && !props.draft.versions ? { versions: [...VERSION_EXAMPLES[0]!] as VersionNames } : {}),
+    ...(isDefault ? { label: defaultLabel({ type: 'scene_link', linkStyle: style }) } : {}),
   })
 }
+
+function setVersionName(i: 0 | 1, name: string) {
+  const next: VersionNames = [props.draft.versions?.[0] ?? '', props.draft.versions?.[1] ?? '']
+  next[i] = name
+  updateDraft({ versions: next })
+}
+
+/** Drawn as a pill on the photo: no arrow back, floor style or doorway to set. */
+const isBadge = computed(() => props.draft.linkStyle === 'interior' || props.draft.linkStyle === 'versions')
 
 /** Door portals are behind ?doors=1 until signed off; a door already set stays editable. */
 const showDoorStyle = computed(() => doorPortalsOn() || props.draft.linkStyle === 'door')
@@ -710,7 +723,7 @@ const showDoorStyle = computed(() => doorPortalsOn() || props.draft.linkStyle ==
                 v-else
                 :scenes="otherScenes"
                 :hints="roomHints"
-                :return-toggle="draft.linkStyle !== 'interior'"
+                :return-toggle="!isBadge"
                 :model-value="draft.targetSceneId"
                 @update:model-value="updateDraft({ targetSceneId: $event })"
               />
@@ -719,7 +732,7 @@ const showDoorStyle = computed(() => doorPortalsOn() || props.draft.linkStyle ==
             <!-- Scene link: floor chevron (walk) or a badge on an object (see inside a car) -->
             <div v-if="draft.type === 'scene_link'" class="hs-field">
               <label class="hs-field-label">Show as</label>
-              <div class="hs-status-row" :class="showDoorStyle ? 'hs-status-row--3' : 'hs-status-row--2'">
+              <div class="hs-status-row hs-status-row--2">
                 <button
                   class="hs-status-btn"
                   :class="{ 'hs-status-btn--on': !draft.linkStyle }"
@@ -739,14 +752,59 @@ const showDoorStyle = computed(() => doorPortalsOn() || props.draft.linkStyle ==
                   style="--st-color: #ffffff"
                   @click="setLinkStyle('interior')"
                 >See interior badge</button>
+                <button
+                  class="hs-status-btn"
+                  :class="{ 'hs-status-btn--on': draft.linkStyle === 'versions' }"
+                  style="--st-color: #ffffff"
+                  @click="setLinkStyle('versions')"
+                >Two versions</button>
               </div>
               <p v-if="draft.linkStyle === 'interior'" class="hs-hint">
                 Place it on the car. Visitors get a "Back to showroom" button while inside.
+              </p>
+              <p v-else-if="draft.linkStyle === 'versions'" class="hs-hint">
+                For two photos of the same spot, like day and night, or with and without people. Add it in one scene and pick the other as the destination. Visitors get a switch in both, not an arrow.
               </p>
               <p v-else-if="draft.linkStyle === 'door'" class="hs-hint">
                 Visitors see the real door with a faint edge and the room name. It lights up when they point at it, and tapping it walks them through. Trace the door's 4 corners below.
               </p>
             </div>
+
+            <!-- Two versions: their names, then the turn between the two photos -->
+            <template v-if="draft.type === 'scene_link' && draft.linkStyle === 'versions'">
+              <div class="hs-field">
+                <label class="hs-field-label" for="hs-version-0">Name of this scene's version</label>
+                <input id="hs-version-0" class="hs-input" :value="draft.versions?.[0] ?? ''" :maxlength="VERSION_NAME_MAX" placeholder="e.g. With people" @input="setVersionName(0, ($event.target as HTMLInputElement).value)" />
+              </div>
+              <div class="hs-field">
+                <label class="hs-field-label" for="hs-version-1">Name of the other version</label>
+                <input id="hs-version-1" class="hs-input" :value="draft.versions?.[1] ?? ''" :maxlength="VERSION_NAME_MAX" placeholder="e.g. Without people" @input="setVersionName(1, ($event.target as HTMLInputElement).value)" />
+              </div>
+              <div class="hs-field">
+                <label class="hs-field-label">Examples</label>
+                <div class="hs-status-row hs-status-row--2">
+                  <button
+                    v-for="ex in VERSION_EXAMPLES"
+                    :key="ex[0]"
+                    type="button"
+                    class="hs-status-btn hs-status-btn--example"
+                    :class="{ 'hs-status-btn--on': draft.versions?.[0] === ex[0] && draft.versions?.[1] === ex[1] }"
+                    style="--st-color: #ffffff"
+                    @click="updateDraft({ versions: [ex[0], ex[1]] })"
+                  >{{ ex[0] }} / {{ ex[1] }}</button>
+                </div>
+                <p class="hs-hint">These names are what visitors see on the switch.</p>
+              </div>
+              <div class="hs-field">
+                <label class="hs-field-label">Line up the photos</label>
+                <div class="hs-spatial-actions">
+                  <button type="button" class="hs-btn-trace" :disabled="!draft.targetSceneId" @click="$emit('pick-arrival')">
+                    {{ draft.view ? 'Line up again' : 'Line up in the other scene' }}
+                  </button>
+                </div>
+                <p class="hs-hint">Drag this badge onto something seen in both photos, like a sign. Then centre the same thing in the other scene. Visitors keep facing the same way when they switch.</p>
+              </div>
+            </template>
 
             <!-- Door portal: which way visitors face once through -->
             <div v-if="draft.type === 'scene_link' && draft.linkStyle === 'door'" class="hs-field">
@@ -883,7 +941,7 @@ const showDoorStyle = computed(() => doorPortalsOn() || props.draft.linkStyle ==
             </div>
 
             <!-- Traced doorway -->
-            <div v-if="draft.type === 'scene_link' && draft.linkStyle !== 'interior'" class="hs-field">
+            <div v-if="draft.type === 'scene_link' && !isBadge" class="hs-field">
               <label class="hs-field-label">Doorway</label>
               <div class="hs-spatial-actions">
                 <button type="button" class="hs-btn-trace" @click="$emit('start-tracing')">
@@ -1120,6 +1178,7 @@ const showDoorStyle = computed(() => doorPortalsOn() || props.draft.linkStyle ==
 .hs-field-row { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
 .hs-status-row { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; }
 .hs-status-row--2 { grid-template-columns: repeat(2, 1fr); }
+.hs-status-btn.hs-status-btn--example { height: auto; min-height: 32px; padding: 6px 8px; line-height: 1.25; }
 .hs-status-row--3 { grid-template-columns: repeat(3, 1fr); }
 .hs-status-btn {
   height: 32px; border-radius: 9px;

@@ -47,7 +47,7 @@
       :trace-closable="traceClosable"
       :trace-can-finish="traceCanFinish"
       :redrawing-plot="Boolean(redrawPlotId)"
-      :arrival-pick="arrivalPick ? { doorName: arrivalPick.doorName } : null"
+      :arrival-pick="arrivalPick ? { doorName: arrivalPick.doorName, versions: arrivalPick.versions } : null"
       @use-arrival="useArrivalView"
       @cancel-arrival="cancelArrivalPick"
       @error="showToast($event.message, 'error')"
@@ -1605,7 +1605,7 @@ function useHighlightView() {
 // ── Door portal: which way visitors face once through ────────────────────────
 // The door is saved, the editor opens the room it leads to, the owner turns to
 // face the way visitors should arrive, and "Use this view" saves it on the door.
-const arrivalPick = ref<{ sceneId: string; hotspotId: string; doorName: string } | null>(null)
+const arrivalPick = ref<{ sceneId: string; hotspotId: string; doorName: string; versions: boolean } | null>(null)
 
 async function startArrivalPick() {
   const id = editorStore.selectedHotspotId
@@ -1615,7 +1615,7 @@ async function startArrivalPick() {
   if (problem) { showToast(problem, 'error'); return }
   saveHotspotEdit({ addBack: false })
   const doorName = scenes.value.find(s => s.id === d.targetSceneId)?.title || 'the next room'
-  arrivalPick.value = { sceneId: selectedSceneId.value, hotspotId: id, doorName }
+  arrivalPick.value = { sceneId: selectedSceneId.value, hotspotId: id, doorName, versions: d.linkStyle === 'versions' }
   closeHotspotPanel()
   await selectScene(d.targetSceneId)
 }
@@ -1635,7 +1635,8 @@ async function useArrivalView() {
   if (!pick || !v) return
   const saved = setDoorArrival(pick.sceneId, pick.hotspotId, { yaw: v.yaw, pitch: v.pitch, zoom: Math.round(v.zoom ?? 50) })
   await endArrivalPick()
-  showToast(saved ? 'Saved: visitors arrive through this door facing that way' : 'That door was removed, so nothing was saved', saved ? 'success' : 'error')
+  const done = pick.versions ? 'Saved: visitors keep facing the same way when they switch' : 'Saved: visitors arrive through this door facing that way'
+  showToast(saved ? done : 'That hotspot was removed, so nothing was saved', saved ? 'success' : 'error')
 }
 
 function cancelArrivalPick() {

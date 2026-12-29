@@ -2,6 +2,7 @@
 // losing what the owner typed. Pure — tested in tests/hotspotTypeSwitch.test.ts.
 // The server checks the same rules (viewora-backend src/utils/hotspotType.ts).
 
+import { versionNames } from '~/shared/utils/sceneVersions'
 import type { EditDraft, HotspotType } from './hotspotPayload'
 
 export type UserHotspotType = 'move' | 'info' | 'media' | 'link'
@@ -13,7 +14,7 @@ export const USER_HOTSPOT_TYPES: Array<{ key: UserHotspotType; label: string; hi
   { key: 'link',  label: 'Link',  hint: 'Open a website, call or WhatsApp' },
 ]
 
-const AUTO_LABELS = new Set(['', 'go to next room', 'see interior', 'info hotspot'])
+const AUTO_LABELS = new Set(['', 'go to next room', 'see interior', 'two versions', 'info hotspot'])
 const YOUTUBE = /youtu(\.be|be\.com)/i
 
 export function userTypeOf(type: HotspotType): UserHotspotType {
@@ -68,6 +69,7 @@ export function draftProblem(d: EditDraft): string | null {
   const url = d.url.trim()
   if (d.type === 'scene_link' && !d.targetSceneId) return 'Pick the room this hotspot goes to.'
   if (d.type === 'scene_link' && d.linkStyle === 'door' && d.corners?.length !== 4) return 'Trace the 4 corners of the door first.'
+  if (d.type === 'scene_link' && d.linkStyle === 'versions' && !versionNames(d.versions)) return 'Name both versions, with two different names.'
   if (d.type === 'url' && !url) return 'Add the link this hotspot opens.'
   if ((d.type === 'video' || d.type === 'youtube') && !url) return 'Paste the video link first.'
   return null

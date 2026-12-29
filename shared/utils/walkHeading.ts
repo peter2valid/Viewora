@@ -127,7 +127,8 @@ function facing(ctx: WalkContext, byId: Map<string, WalkScene>, id: string): num
   let y = 0
   let n = 0
   for (const l of ctx.linksByScene[id] ?? []) {
-    if (l.type !== 'scene_link' || !l.targetSceneId || !Number.isFinite(l.yaw)) continue
+    // A version link sits on a landmark, not on the way to its scene.
+    if (l.type !== 'scene_link' || l.linkStyle === 'versions' || !l.targetSceneId || !Number.isFinite(l.yaw)) continue
     const v = planVector(ctx, s, byId.get(l.targetSceneId))
     if (!v) continue
     const est = rad(bearingDeg(v) - deg(l.yaw))

@@ -34,6 +34,7 @@ export function mapDbHotspot(h: any): EditorHotspot {
     plotSize: h?.content?.plot_size ?? undefined,
     arrowWidth: h?.content?.arrow_width ?? undefined,
     linkStyle: linkStyleOf(h?.content?.link_style),
+    versions: h?.content?.versions ?? undefined,
     cardStyle: h?.content?.card_style ?? undefined,
     cardColor: h?.content?.card_color ?? undefined,
     cardIconColor: h?.content?.card_icon_color ?? undefined,

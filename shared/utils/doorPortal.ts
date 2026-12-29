@@ -5,11 +5,11 @@
 
 type Pt = { yaw: number; pitch: number }
 
-export type LinkStyle = 'interior' | 'door'
+export type LinkStyle = 'interior' | 'door' | 'versions'
 
 /** link_style from the API, or nothing for an ordinary floor arrow. */
 export function linkStyleOf(raw: unknown): LinkStyle | undefined {
-  return raw === 'interior' || raw === 'door' ? raw : undefined
+  return raw === 'interior' || raw === 'door' || raw === 'versions' ? raw : undefined
 }
 
 /** A door portal needs its traced doorway; without one it stays an ordinary link. */

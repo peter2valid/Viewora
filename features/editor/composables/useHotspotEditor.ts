@@ -172,7 +172,7 @@ export function useHotspotEditor(
     return hotspots.map(h => {
       if (h.id !== editingId) return live(h)
       const d = editDraft.value
-      return { ...h, label: d.label, description: d.description, url: d.url, targetSceneId: d.targetSceneId, type: d.type as any, icon: d.icon, navColor: d.navColor, floorLabel: d.floorLabel, labelColor: d.labelColor, labelBold: d.labelBold, scale: d.scale, hoverScale: d.hoverScale, strokeScale: d.strokeScale, corners: d.corners, imageUrl: d.imageUrl, kind: d.kind, screen: d.screen, points: d.points, plotStatus: d.plotStatus, plotPrice: d.plotPrice, plotSize: d.plotSize, arrowWidth: d.arrowWidth, linkStyle: d.type === 'scene_link' ? d.linkStyle : undefined, cardStyle: d.type === 'info' ? d.cardStyle || undefined : undefined, cardColor: d.type === 'info' ? d.cardColor || undefined : undefined, cardIconColor: d.type === 'info' ? d.cardIconColor || undefined : undefined, display: d.display, tag: d.tag, ask: d.ask, facts: d.facts, view: d.view, order: d.order, hidden: d.hidden, videoUrl: d.type === 'info' ? d.videoUrl || undefined : undefined, previewOpen: d.type === 'info' && !d.kind && !!d.cardStyle }
+      return { ...h, label: d.label, description: d.description, url: d.url, targetSceneId: d.targetSceneId, type: d.type as any, icon: d.icon, navColor: d.navColor, floorLabel: d.floorLabel, labelColor: d.labelColor, labelBold: d.labelBold, scale: d.scale, hoverScale: d.hoverScale, strokeScale: d.strokeScale, corners: d.corners, imageUrl: d.imageUrl, kind: d.kind, screen: d.screen, points: d.points, plotStatus: d.plotStatus, plotPrice: d.plotPrice, plotSize: d.plotSize, arrowWidth: d.arrowWidth, linkStyle: d.type === 'scene_link' ? d.linkStyle : undefined, versions: d.versions, cardStyle: d.type === 'info' ? d.cardStyle || undefined : undefined, cardColor: d.type === 'info' ? d.cardColor || undefined : undefined, cardIconColor: d.type === 'info' ? d.cardIconColor || undefined : undefined, display: d.display, tag: d.tag, ask: d.ask, facts: d.facts, view: d.view, order: d.order, hidden: d.hidden, videoUrl: d.type === 'info' ? d.videoUrl || undefined : undefined, previewOpen: d.type === 'info' && !d.kind && !!d.cardStyle }
     }).map(live)
   })
 
@@ -526,7 +526,7 @@ export function useHotspotEditor(
       targetSceneId: d.targetSceneId, description: d.description, icon: d.icon, navColor: d.navColor, floorLabel: d.floorLabel, labelColor: d.labelColor,
       labelBold: d.labelBold, scale: d.scale, hoverScale: d.hoverScale, strokeScale: d.strokeScale,
       corners: d.corners, imageUrl: d.imageUrl, kind: d.kind, screen: d.screen, points: d.points, plotStatus: d.plotStatus,
-      plotPrice: d.plotPrice, plotSize: d.plotSize, linkStyle: d.type === 'scene_link' ? d.linkStyle : undefined, cardStyle: d.type === 'info' ? d.cardStyle || undefined : undefined, cardColor: d.type === 'info' ? d.cardColor || undefined : undefined, cardIconColor: d.type === 'info' ? d.cardIconColor || undefined : undefined, display: d.display, tag: d.tag, ask: d.ask, facts: d.facts, view: d.view, order: d.order, hidden: d.hidden, videoUrl: d.type === 'info' ? d.videoUrl || undefined : undefined, _pending: true,
+      plotPrice: d.plotPrice, plotSize: d.plotSize, linkStyle: d.type === 'scene_link' ? d.linkStyle : undefined, versions: d.versions, cardStyle: d.type === 'info' ? d.cardStyle || undefined : undefined, cardColor: d.type === 'info' ? d.cardColor || undefined : undefined, cardIconColor: d.type === 'info' ? d.cardIconColor || undefined : undefined, display: d.display, tag: d.tag, ask: d.ask, facts: d.facts, view: d.view, order: d.order, hidden: d.hidden, videoUrl: d.type === 'info' ? d.videoUrl || undefined : undefined, _pending: true,
     }
     const exists = (hotspotsByScene.value[sceneId] ?? []).some(h => h.id === id)
     if (exists) replaceHotspot(sceneId, id, entry)
@@ -715,7 +715,7 @@ export function useHotspotEditor(
    */
   const addReturnArrow = capture('Arrow back', async (fromId: string, pos: { yaw: number; pitch: number }, d: EditDraft) => {
     const toId = d.targetSceneId
-    if (!returnArrowsOn.value || !toId || toId === fromId || d.linkStyle === 'interior') return
+    if (!returnArrowsOn.value || !toId || toId === fromId || d.linkStyle === 'interior' || d.linkStyle === 'versions') return
     if (isLocalSceneId(fromId) || isLocalSceneId(toId)) return
     if (hotspotsByScene.value[toId] === undefined) await fetchHotspots(toId)
     const there = hotspotsByScene.value[toId] ?? []
@@ -901,7 +901,7 @@ export function useHotspotEditor(
       icon: d.icon || undefined, navColor: d.navColor || undefined, floorLabel: d.floorLabel || undefined, labelColor: d.labelColor || undefined, labelBold: d.labelBold || undefined,
       scale: Number(d.scale), hoverScale: Number(d.hoverScale), strokeScale: Number(d.strokeScale),
       corners: d.corners, imageUrl: d.imageUrl, kind: d.kind, screen: d.screen, points: d.points, plotStatus: d.plotStatus,
-      plotPrice: d.plotPrice, plotSize: d.plotSize, linkStyle: d.type === 'scene_link' ? d.linkStyle : undefined,
+      plotPrice: d.plotPrice, plotSize: d.plotSize, linkStyle: d.type === 'scene_link' ? d.linkStyle : undefined, versions: d.versions,
       cardStyle: d.type === 'info' ? d.cardStyle || undefined : undefined, cardColor: d.type === 'info' ? d.cardColor || undefined : undefined, cardIconColor: d.type === 'info' ? d.cardIconColor || undefined : undefined, display: d.display, tag: d.tag, ask: d.ask, facts: d.facts, view: d.view, order: d.order, hidden: d.hidden, videoUrl: d.type === 'info' ? d.videoUrl || undefined : undefined,
     })
 

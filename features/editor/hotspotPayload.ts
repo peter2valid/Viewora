@@ -3,6 +3,7 @@
 // Keeping one builder means a hotspot placed during an upload is saved with
 // the same fields (icon, colours, land data…) as one placed afterwards.
 
+import { versionNames } from '~/shared/utils/sceneVersions'
 import type { EditorHotspot } from '~/features/editor/mappers'
 import { isFloorChangeIcon } from '~/shared/utils/hotspotIcons'
 import { cleanFloorLabel } from '~/shared/utils/navGlyphs'
@@ -39,7 +40,9 @@ export type EditDraft = {
   plotPrice?: string
   plotSize?: string
   arrowWidth?: number
-  linkStyle?: 'interior' | 'door'
+  linkStyle?: 'interior' | 'door' | 'versions'
+  /** linkStyle 'versions': names of this scene and the target. */
+  versions?: [string, string]
   /** info only: animated card look; '' = the standard pin. */
   cardStyle?: string
   /** info only: the card's accent (NAV_COLORS key); '' = blue. */
@@ -101,6 +104,7 @@ export function draftFromHotspot(h: EditorHotspot, targetSceneId = h.targetScene
     plotSize: h.plotSize || '',
     arrowWidth: h.arrowWidth,
     linkStyle: h.linkStyle,
+    versions: h.versions,
     cardStyle: h.cardStyle || '',
     cardColor: h.cardColor || '',
     cardIconColor: h.cardIconColor || '',
@@ -115,9 +119,9 @@ export function draftFromHotspot(h: EditorHotspot, targetSceneId = h.targetScene
   }
 }
 
-export function defaultLabel(d: Pick<EditDraft, 'kind' | 'type'> & { linkStyle?: 'interior' | 'door' }): string {
+export function defaultLabel(d: Pick<EditDraft, 'kind' | 'type'> & { linkStyle?: 'interior' | 'door' | 'versions' }): string {
   if (d.kind) return LAND_DEFAULT_LABEL[d.kind]
-  if (d.type === 'scene_link') return d.linkStyle === 'interior' ? 'See interior' : 'Go to next room'
+  if (d.type === 'scene_link') return d.linkStyle === 'interior' ? 'See interior' : d.linkStyle === 'versions' ? 'Two versions' : 'Go to next room'
   return 'Info hotspot'
 }
 
@@ -160,7 +164,8 @@ export function buildContent(d: EditDraft): Record<string, any> {
   }
 
   // Door portal: where visitors arrive facing in the next room (absent = worked out from the tour).
-  if (d.type === 'scene_link' && d.linkStyle === 'door' && d.corners?.length === 4 && d.view) {
+  // Two versions: the view that faces, in the other photo, what the link sits on in this one.
+  if (d.type === 'scene_link' && d.view && ((d.linkStyle === 'door' && d.corners?.length === 4) || d.linkStyle === 'versions')) {
     content.view = { yaw: d.view.yaw, pitch: d.view.pitch, zoom: Math.max(0, Math.min(100, Math.round(d.view.zoom))) }
   }
 
@@ -176,9 +181,10 @@ export function buildContent(d: EditDraft): Record<string, any> {
     strokeScale: Number(d.strokeScale || 1),
     corners: d.corners?.length === 4 ? d.corners : undefined,
     image_url: d.imageUrl || undefined,
-    link_style: d.type === 'scene_link' && d.linkStyle === 'interior' ? 'interior'
+    link_style: d.type === 'scene_link' && (d.linkStyle === 'interior' || d.linkStyle === 'versions') ? d.linkStyle
       // A door needs its traced doorway (the API checks the same); without one it saves as a plain link.
       : d.type === 'scene_link' && d.linkStyle === 'door' && d.corners?.length === 4 ? 'door' : undefined,
+    versions: d.type === 'scene_link' && d.linkStyle === 'versions' ? versionNames(d.versions) ?? undefined : undefined,
     card_style: d.type === 'info' && !d.kind && isCardStyle(d.cardStyle) ? d.cardStyle : undefined,
     card_color: d.type === 'info' && !d.kind && isCardStyle(d.cardStyle) && d.cardColor ? d.cardColor : undefined,
     card_icon_color: d.type === 'info' && !d.kind && isCardStyle(d.cardStyle) && d.cardIconColor ? d.cardIconColor : undefined,

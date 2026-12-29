@@ -123,8 +123,9 @@
     <Transition name="badge-confirm">
       <div v-if="arrivalPick" class="plot-bar" role="toolbar" aria-label="Arrival view">
         <div class="plot-bar__copy">
-          <p class="plot-bar__title">Arrive facing</p>
-          <p class="plot-bar__hint">Turn to face the way visitors should look when they come through the door into {{ arrivalPick.doorName }}.</p>
+          <p class="plot-bar__title">{{ arrivalPick.versions ? 'Line up the photos' : 'Arrive facing' }}</p>
+          <p v-if="arrivalPick.versions" class="plot-bar__hint">Centre the thing the badge sits on in the other photo.</p>
+          <p v-else class="plot-bar__hint">Turn to face the way visitors should look when they come through the door into {{ arrivalPick.doorName }}.</p>
         </div>
         <div class="plot-bar__actions">
           <button class="plot-bar__btn plot-bar__btn--cancel" title="Cancel" @click="$emit('cancel-arrival')">
@@ -275,7 +276,7 @@ const props = defineProps<{
   traceCanFinish?: boolean
   redrawingPlot?: boolean
   /** Door portal: choosing which way visitors face in this room, once through the door. */
-  arrivalPick?: { doorName: string } | null
+  arrivalPick?: { doorName: string; versions?: boolean } | null
   hideNavArrows?: boolean
   canPasteStyle?: boolean
 }>()

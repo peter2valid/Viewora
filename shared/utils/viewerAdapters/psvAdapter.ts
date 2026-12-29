@@ -1,6 +1,7 @@
 import { fitStartFov, widestFov } from './startFov'
 import * as THREE from 'three'
 import { isInteriorLink } from '~/shared/utils/interiorLinks'
+import { isVersionLink } from '~/shared/utils/sceneVersions'
 import { doorPortalsOn, isDoorPortal } from '~/shared/utils/doorPortal'
 import { stopIntro } from './introAnimation'
 import { Viewer, Cache } from '@photo-sphere-viewer/core'
@@ -221,6 +222,7 @@ function hotspotSignature(hs: Hotspot): string {
     hs.plotSize ?? '',
     hs.arrowWidth ?? '',
     hs.linkStyle ?? '',
+    hs.versions?.join('|') ?? '',
     // Card looks: without these, picking a look in the editor didn't redraw it.
     hs.cardStyle ?? '',
     hs.cardColor ?? '',
@@ -829,6 +831,13 @@ function buildNavMarkerEl(hotspot: Hotspot): HTMLElement {
 
 export { isInteriorLink }
 
+/** Scene links drawn as a pill on the photo, not on the floor. A version link shows only in the editor. */
+export function isBadgeLink(h: Hotspot | null | undefined): boolean {
+  return isInteriorLink(h) || isVersionLink(h)
+}
+
+const VERSIONS_ICON_SVG = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v18a9 9 0 0 0 0-18z" fill="currentColor"/><circle cx="12" cy="12" r="9"/></svg>`
+
 const CAR_ICON_SVG = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 17H3v-5l2.2-5.1A2 2 0 0 1 7 5.7h10a2 2 0 0 1 1.8 1.2L21 12v5h-2"/><path d="M3 12h18"/><circle cx="7.5" cy="17" r="2"/><circle cx="16.5" cy="17" r="2"/><path d="M9.5 17h5"/></svg>`
 
 function ensureInteriorBadgeStyles(): void {
@@ -872,7 +881,8 @@ function ensureInteriorBadgeStyles(): void {
 
 function buildInteriorBadgeEl(hotspot: Hotspot): HTMLElement {
   ensureInteriorBadgeStyles()
-  const label = esc(hotspot.label || 'See interior')
+  const versions = isVersionLink(hotspot)
+  const label = esc(versions ? (hotspot.versions ?? []).map(n => n.trim()).filter(Boolean).join(' | ') || 'Two versions' : hotspot.label || 'See interior')
   const scale = Number(hotspot.scale || 1)
   const wrap = document.createElement('div')
   wrap.className = 'vhs-interior'
@@ -885,7 +895,7 @@ function buildInteriorBadgeEl(hotspot: Hotspot): HTMLElement {
     wrap.style.transformOrigin = '50% 100%'
   }
   wrap.innerHTML = `
-    <span class="vhs-interior__pill"><span class="vhs-interior__icon">${CAR_ICON_SVG}</span><span>${label}</span></span>
+    <span class="vhs-interior__pill"><span class="vhs-interior__icon">${versions ? VERSIONS_ICON_SVG : CAR_ICON_SVG}</span><span>${label}</span></span>
     <span class="vhs-interior__stem"></span>
   `
   return wrap
@@ -905,7 +915,7 @@ function interiorBadgeMarker(hotspot: Hotspot): Record<string, any> {
     anchor: 'bottom center',
     ...(touch ? {} : { hoverScale: { amount: Number(hotspot.hoverScale || 1.3), duration: 150 } }),
     zIndex: 5,
-    data: { type: 'scene_link', targetSceneId: hotspot.targetSceneId, linkStyle: 'interior' },
+    data: { type: 'scene_link', targetSceneId: hotspot.targetSceneId, linkStyle: hotspot.linkStyle },
   }
 }
 
@@ -1139,7 +1149,7 @@ export function moveHotspotMarkers(handle: PsvViewerHandle | null, hs: Hotspot, 
   if (!handle?.markers) return
   const moved = { ...hs, ...position }
   handle.markers.updateMarker({ id: hs.id, position: hotspotDrawPosition(moved) })
-  if (hs.type !== 'scene_link' || isInteriorLink(hs)) return
+  if (hs.type !== 'scene_link' || isBadgeLink(hs)) return
   const disc = floorDiscMarker(`${hs.id}${FLOOR_DISC_SUFFIX}`, { ...moved, scale: Number(hs.scale || 1), glyph: floorGlyph(hs.icon) })
   // The disc hides while the pin is above the floor line and comes back below it.
   try { handle.markers.updateMarker({ id: disc.id, position: disc.position, size: disc.size, visible: disc.visible }) } catch { /* noop */ }
@@ -1804,7 +1814,7 @@ export function addHotspot(handle: PsvViewerHandle | null, hotspot: Hotspot): vo
     const scale       = Number(hotspot.scale || 1)
     const hoverAmount = Number(hotspot.hoverScale || 1.3)
 
-    if (isInteriorLink(hotspot)) {
+    if (isBadgeLink(hotspot)) {
       handle.markers.addMarker(interiorBadgeMarker(hotspot))
       return
     }

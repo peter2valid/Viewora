@@ -177,9 +177,20 @@
       </button>
     </Transition>
 
+    <!-- Two versions of the same spot, named by the owner -->
+    <Transition name="interior-back">
+      <div v-if="showVersions && versionHere" class="version-switch" :data-side="versionHere.side" role="group" :aria-label="versionHere.names.join(' or ')" @click.stop>
+        <button v-for="(name, i) in versionHere.names" :key="i" type="button" class="version-switch__btn" :aria-pressed="versionHere.side === i" @pointerenter="warmVersion(i)" @pointerdown="warmVersion(i)" @focus="warmVersion(i)" @click="switchVersion(i)">
+          <svg v-if="versionHereIcons?.[i] === 'sun'" viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="4.2" fill="currentColor" /><path d="M12 2.5v2.2M12 19.3v2.2M2.5 12h2.2M19.3 12h2.2M5.3 5.3l1.5 1.5M17.2 17.2l1.5 1.5M18.7 5.3l-1.5 1.5M6.8 17.2l-1.5 1.5" /></svg>
+          <svg v-else-if="versionHereIcons?.[i] === 'moon'" viewBox="0 0 24 24" width="16" height="16" fill="currentColor" aria-hidden="true"><path d="M20.5 14.6A8.6 8.6 0 0 1 9.4 3.5a8.6 8.6 0 1 0 11.1 11.1z" /></svg>
+          <span class="version-switch__name">{{ name }}</span>
+        </button>
+      </div>
+    </Transition>
+
     <!-- Scene name toast -->
     <Transition name="scene-toast">
-      <div v-if="sceneToastVisible && !sidebarLayout.showsTitle" ref="sceneToastEl" class="scene-toast" :class="{ 'scene-toast--below': showInteriorBack }">
+      <div v-if="sceneToastVisible && !sidebarLayout.showsTitle" ref="sceneToastEl" class="scene-toast" :class="{ 'scene-toast--below': showInteriorBack, 'scene-toast--under-switch': showVersions }">
         <span class="scene-toast__dot" />
         {{ sceneToastText }}
       </div>
@@ -901,6 +912,7 @@ import { resolveStartView, type TourScene } from '~/domain/scene'
 import { planWalk } from '~/shared/utils/walkHeading'
 import { safeHotspots } from '~/shared/utils/guards'
 import { interiorScenes, isInteriorLink, sceneFolders } from '~/shared/utils/interiorLinks'
+import { rememberVersion, usesVersions, versionFor, versionIcons, versionPairs, withoutVersionLinks, type VersionChoice, type VersionPair } from '~/shared/utils/sceneVersions'
 import AerialMapViewer from '~/components/viewer/AerialMapViewer.vue'
 import VenueMapViewer, { type VenueWalkRoute, type VenueRouteGap } from '~/components/viewer/VenueMapViewer.vue'
 import RouteGuide from '~/components/viewer/RouteGuide.vue'
@@ -1229,10 +1241,16 @@ let walkedInto: string | null = null
  * the turn happens during the walk instead of after landing.
  */
 function walkTo(targetId: string, clickedYaw?: number | null, afterId?: string | null, face?: { yaw: number; pitch: number } | null, reverse = false) {
+  // The other version of this same spot: no turn and no step, only the photo changes.
+  const pair = versions.value[vtActiveNodeId.value]
+  if (!face && pair && targetId === pair.ids[1 - pair.side]) {
+    const at = vtHandle.value?.viewer?.getPosition?.() ?? { yaw: 0, pitch: 0 }
+    return { towardYaw: null, arrive: { yaw: at.yaw + pair.turn, pitch: at.pitch }, stepScale: 1, step: false, previewUrl: previewFor(targetId) }
+  }
   const route = planWalk({
     scenes: tourScenes.value as any[],
     plans: ((props.tour as any)?.floor_plans ?? []) as any[],
-    linksByScene: (journeyRunning.value ? withoutLinksInto(buildAllHotspots(), exploreOnly.value) : explorerHotspots()) as any,
+    linksByScene: (journeyRunning.value ? walkable(withoutLinksInto(buildAllHotspots(), exploreOnly.value)) : explorerHotspots()) as any,
   }, vtActiveNodeId.value, targetId, clickedYaw, afterId)
   const raw = tourScenes.value.find((x: any) => x.id === targetId)
   // A direction the owner set for this scene ("Start facing here") wins on every
@@ -1273,6 +1291,38 @@ const interiorHere = computed(() => interiorHome.value[vtActiveNodeId.value] ?? 
 watch(vtActiveNodeId, (id) => { if (!interiorHome.value[id]) interiorReturn.value = null })
 const showInteriorBack = computed(() =>
   !!interiorHere.value && vtReady.value && !chromeHidden.value && !stereoActive.value && !props.hideOwnChrome)
+
+// ── Two versions of one spot: Day | Night, With people | Without people… ─────
+// (shared/utils/sceneVersions.ts). A tour without any stops at `hasVersions`.
+const NO_VERSIONS: Record<string, VersionPair> = {}
+const hasVersions = computed(() => usesVersions(tourScenes.value))
+const versions = computed(() => hasVersions.value ? versionPairs(buildAllHotspots(), exploreScenes.value.map((s: any) => s.id)) : NO_VERSIONS)
+const versionHere = computed(() => versions.value[vtActiveNodeId.value] ?? null)
+const versionHereIcons = computed(() => versionHere.value ? versionIcons(versionHere.value.names) : null)
+/** Arrows into a paired scene lead to the version the visitor last looked at. */
+const versionChoice: VersionChoice = new Map()
+watch(vtActiveNodeId, () => rememberVersion(versionChoice, versionHere.value))
+const showVersions = computed(() =>
+  !!versionHere.value && vtReady.value && !chromeHidden.value && !stereoActive.value && !props.hideOwnChrome
+  && !journeyRunning.value && !routeGuide.value && !showInteriorBack.value)
+
+function walkable(byScene: Record<string, Hotspot[]>): Record<string, Hotspot[]> {
+  return hasVersions.value ? withoutVersionLinks(byScene) : byScene
+}
+
+/** Pointing at the other side fetches its photo, so the switch is quick; nothing is fetched before that. */
+function warmVersion(side: number) {
+  const pair = versionHere.value
+  if (!pair || pair.side === side || vtTransitioning.value) return
+  const raw = tourScenes.value.find((x: any) => x.id === pair.ids[side])
+  if (raw) vtPrefetchScene(vtHandle.value, mapRawScene(raw))
+}
+
+function switchVersion(side: number) {
+  const pair = versionHere.value
+  if (!pair || pair.side === side || vtTransitioning.value) return
+  void handleDockSelect(pair.ids[side]!, 'version-switch')
+}
 
 async function backToShowroom() {
   const here = interiorHere.value
@@ -1474,9 +1524,9 @@ const exploreOnly = computed(() => props.journeyPreview
   ? new Set<string>()
   : exploreOnlySceneIds(props.tour, tourScenes.value.map((s: any) => s.id)))
 const visitScenes = computed<any[]>(() => tourScenes.value.filter((s: any) => !exploreOnly.value.has(s.id)))
-/** Hotspots as explorers see them: no links into guided-only scenes. */
+/** Hotspots as explorers see them: no links into guided-only scenes, and no version links (the switch has those). */
 function explorerHotspots(): Record<string, Hotspot[]> {
-  return withoutLinksInto(buildAllHotspots(), guidedOnly.value)
+  return walkable(withoutLinksInto(buildAllHotspots(), guidedOnly.value))
 }
 const sceneCount = computed(() => exploreScenes.value.length)
 const floorMapFloors = computed(() => buildFloorMapFloors((props.tour as any)?.floor_plans, exploreScenes.value))
@@ -3585,7 +3635,7 @@ async function handleMarkerClick(handle: PsvViewerHandle, markerId: string, type
   } else if (type === 'scene_link') {
     try {
       const marker = handle.markers?.getMarker(markerId)
-      const targetSceneId = marker?.config?.data?.targetSceneId
+      const linkedSceneId = marker?.config?.data?.targetSceneId
         || (() => {
           for (const hotspots of Object.values(all)) {
             const h = hotspots.find(x => x.id === markerId)
@@ -3593,6 +3643,7 @@ async function handleMarkerClick(handle: PsvViewerHandle, markerId: string, type
           }
           return null
         })()
+      const targetSceneId = linkedSceneId ? versionFor(versions.value, linkedSceneId, versionChoice) : null
 
       if (targetSceneId) {
         // Capture the yaw of the clicked hotspot so onNodeChanged can orient
@@ -3667,6 +3718,8 @@ function maybePlayIntro(handle: PsvViewerHandle, deepLink: boolean, autoRotate: 
 // clicked; a door portal walks to the door's centre and arrives on its view.
 async function walkThroughFloorCursor(handle: PsvViewerHandle, targetSceneId: string, yaw: number | null, via: string, afterId: string | null = null, face: { yaw: number; pitch: number } | null = null, reverse = false, hotspotId: string | null = null, pass = false) {
   if (vtTransitioning.value || vtActiveNodeId.value === targetSceneId) return
+  // Arrows lead to the version the visitor chose; visits and routes name their own scene.
+  if (hotspotId || via === 'ground-arrow' || via === 'arrow' || via.startsWith('key-')) targetSceneId = versionFor(versions.value, targetSceneId, versionChoice)
   vtTransitioning.value = true
   const door = hotspotId && doorPortalsOn() ? findHotspot(hotspotId) : null
   const isDoor = !!door && isDoorPortal(door)
@@ -6097,6 +6150,7 @@ watch(vtActiveNodeId, (newId, oldId) => {
   pointer-events: none;
 }
 .scene-toast--below { top: 76px; }
+@media (min-width: 641px) { .scene-toast--under-switch { top: 76px; } }
 
 /* ── Back to showroom (inside a car) ─────────────────── */
 /* Same look as the maps' "Back to the 360° tour" (.vmv-back360 in
@@ -6121,6 +6175,43 @@ watch(vtActiveNodeId, (newId, oldId) => {
 @media (max-width: 640px) {
   .interior-back { height: 42px; font-size: 14px; }
 }
+/* ── Version switch (Day | Night, With people | Without people…) ── */
+/* A plain dark pill: no backdrop blur, which the browser would redo on every
+   frame of a drag. Only the white half moves, by transform. */
+.version-switch {
+  position: absolute;
+  top: 16px; top: calc(16px + env(safe-area-inset-top, 0px));
+  left: 50%; transform: translateX(-50%);
+  z-index: 61;
+  display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  width: max-content; max-width: calc(100% - 24px); box-sizing: border-box;
+  padding: 4px; border-radius: 999px;
+  background: rgba(18, 18, 23, 0.86);
+  box-shadow: inset 0 0 0 1px rgba(255,255,255,0.2), 0 6px 18px rgba(0,0,0,0.28);
+}
+.version-switch::before {
+  content: ''; position: absolute; top: 4px; bottom: 4px; left: 4px; width: calc(50% - 4px);
+  border-radius: 999px; background: #fff;
+  transition: transform 320ms cubic-bezier(0.22,1,0.36,1);
+}
+.version-switch[data-side='1']::before { transform: translateX(100%); }
+.version-switch__btn {
+  position: relative; display: inline-flex; align-items: center; justify-content: center; gap: 7px;
+  min-width: 0; height: 40px; padding: 0 16px; border: 0; border-radius: 999px; background: none;
+  color: rgba(255,255,255,0.92); font-size: 14px; font-weight: 700; cursor: pointer;
+  transition: color 200ms ease;
+}
+.version-switch__btn svg { flex: none; }
+.version-switch__name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.version-switch__btn[aria-pressed='true'] { color: #16161a; cursor: default; }
+.version-switch__btn:focus-visible { outline: 2px solid #fff; outline-offset: 3px; }
+/* Phones: under the tour's name and contact, which fill the top row. */
+@media (max-width: 640px) {
+  .version-switch { top: 84px; top: calc(84px + env(safe-area-inset-top, 0px)); }
+  .version-switch__btn { padding: 0 13px; }
+}
+@media (prefers-reduced-motion: reduce) { .version-switch::before { transition: none; } }
+
 .interior-back-enter-active { transition: opacity 220ms ease, transform 220ms cubic-bezier(0.22,1,0.36,1); }
 .interior-back-leave-active { transition: opacity 180ms ease, transform 180ms ease; }
 .interior-back-enter-from, .interior-back-leave-to { opacity: 0; transform: translateX(-50%) translateY(-8px); }

@@ -84,7 +84,7 @@ import {
   type PsvViewerHandle,
   type InitViewerOptions,
   type LiveViewerSettings,
-  isInteriorLink,
+  isBadgeLink,
 } from '~/shared/utils/viewerAdapters/psvAdapter'
 import HotspotActionMenu from '~/features/viewer/panorama/HotspotActionMenu.vue'
 import { attachSpotlights, isSpotlightMarkerId, spotlightWeakDevice, type SpotlightController } from '~/shared/spotlight'
@@ -300,7 +300,7 @@ const BADGE_MENU_GAP = 16
 const MENU_BTN_R = 19
 
 /**
- * The "See interior" badge whose menu is open. While open it keeps its hover
+ * The badge ("See interior", day / night) whose menu is open. While open it keeps its hover
  * zoom (moving onto a button would otherwise shrink it under the ring) and
  * the ring is placed from the pill's real on-screen box every frame, so the
  * pill sits dead centre with the same gap to Move, Edit and Delete.
@@ -309,7 +309,7 @@ let menuBadge: { pill: HTMLElement; marker: HTMLElement } | null = null
 
 function holdBadge(hs: Hotspot) {
   releaseBadge()
-  if (!isInteriorLink(hs)) return
+  if (!isBadgeLink(hs)) return
   const root = containerEl.value?.querySelector<HTMLElement>(`.vhs-interior[data-vhs-id="${CSS.escape(hs.id)}"]`)
   const pill = root?.querySelector<HTMLElement>('.vhs-interior__pill')
   const marker = root?.closest<HTMLElement>('.psv-marker')
