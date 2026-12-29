@@ -17,8 +17,8 @@
     <span class="tsb-sr-only" aria-live="polite">{{ announcement }}</span>
 
     <!-- The room's name over the photo -->
-    <Transition name="tsb-title" mode="out-in">
-      <p v-if="titleShown" :key="activeSceneId ?? ''" class="tsb-scene-title" aria-hidden="true">{{ activeSceneName }}</p>
+    <Transition name="tsb-title" mode="out-in" @enter="placeTitle">
+      <p v-if="titleShown" ref="titleEl" :key="activeSceneId ?? ''" class="tsb-scene-title" aria-hidden="true">{{ activeSceneName }}</p>
     </Transition>
 
     <!-- Compact / Mobile / Narrow-embed trigger pill -->
@@ -555,6 +555,8 @@ const props = withDefaults(defineProps<{
   floors?: SidebarFloor[]
   lowMemory?: boolean
   isEditorPreview?: boolean
+  /** Changes when a button at the top of the photo comes, goes or changes size. */
+  topKey?: string
 }>(), {
   title: null,
   logoUrl: null,
@@ -571,6 +573,7 @@ const props = withDefaults(defineProps<{
   floors: () => [],
   lowMemory: false,
   isEditorPreview: false,
+  topKey: '',
 })
 
 const emit = defineEmits<{
@@ -594,6 +597,52 @@ const compact = ref(false)
 let ro: ResizeObserver | null = null
 let mq: MediaQueryList | null = null
 
+// ── The room's name makes way for whatever else is at the top of the photo ──
+// Nothing in its way: it stays as designed. Something is: it wraps beside it,
+// or, when that leaves too little room, goes below it. Worked out when the room,
+// the window or those buttons change, never while the visitor looks around.
+const TITLE_BLOCKERS = '.mode-switch, .version-switch, .interior-back, .venue-map-btn, .plot-map-btn, .map3d-btn, .plot-legend'
+const TITLE_GAP_PX = 24
+const titleEl = ref<HTMLElement | null>(null)
+
+function placeTitle(entering?: Element) {
+  const title = (entering ?? titleEl.value) as HTMLElement | null
+  const root = hostEl.value?.parentElement
+  if (!title || !root) return
+  title.style.maxWidth = title.style.top = ''
+  const blockers = [...root.querySelectorAll<HTMLElement>(TITLE_BLOCKERS)]
+    .filter(el => !/-leave-(active|to)/.test(el.className)) // on its way out
+    .map(el => el.getBoundingClientRect())
+    .filter(r => r.width && r.height)
+  if (!blockers.length) return
+  // The words themselves: a wrapped line leaves its box wider than the text.
+  const range = document.createRange()
+  range.selectNodeContents(title)
+  const hit = () => {
+    const t = range.getBoundingClientRect()
+    return blockers.filter(r => r.left < t.right + TITLE_GAP_PX && r.right > t.left - TITLE_GAP_PX && r.top < t.bottom && r.bottom > t.top)
+  }
+  const inWay = hit()
+  if (!inWay.length) return
+  const beside = Math.min(...inWay.map(r => r.left)) - TITLE_GAP_PX - title.getBoundingClientRect().left
+  if (beside > 0) {
+    title.style.maxWidth = `${Math.floor(beside)}px`
+    const lines = title.clientHeight / parseFloat(getComputedStyle(title).lineHeight)
+    if (lines < 2.5 && title.scrollWidth <= title.clientWidth && !hit().length) return
+  }
+  title.style.maxWidth = ''
+  // Going below one button may meet the next one down.
+  for (let i = 0, below = inWay; below.length && i < 4; i++, below = hit()) {
+    title.style.top = `${Math.round(Math.max(...below.map(r => r.bottom)) - root.getBoundingClientRect().top + 14)}px`
+  }
+}
+watch(() => props.topKey, () => placeTitle(), { flush: 'post' })
+
+function onResize() {
+  updateCompact()
+  placeTitle()
+}
+
 function updateCompact() {
   const parent = hostEl.value?.parentElement
   if (parent) {
@@ -609,12 +658,14 @@ onMounted(() => {
   mq = window.matchMedia('(max-width: 900px), (max-height: 520px)')
   mq.addEventListener?.('change', updateCompact)
   if ('ResizeObserver' in window && hostEl.value?.parentElement) {
-    ro = new ResizeObserver(updateCompact)
+    ro = new ResizeObserver(onResize)
     ro.observe(hostEl.value.parentElement)
   }
   updateCompact()
   loadVisitorState()
   emitLayout()
+  void nextTick(() => placeTitle())
+  void document.fonts?.ready.then(() => placeTitle())
 })
 onBeforeUnmount(() => {
   mq?.removeEventListener?.('change', updateCompact)

@@ -801,6 +801,7 @@
       :has-visits="journeys.length > 0"
       :floors="dockFloors"
       :low-memory="simpleView"
+      :top-key="sidebarTopKey"
       @select="onSidebarSelect"
       @visits="openVisits"
       @route="onRoutePick"
@@ -2385,6 +2386,9 @@ const sidebarBarStyle = computed(() => {
     ? { '--bar-bg': hexToRgba(t.bg_color, Math.max(0.92, t.bg_opacity)), '--bar-ink': resolvedSidebarTextColor(t), '--bar-accent': t.accent_color, '--bar-accent-ink': readableTextColor(t.accent_color) }
     : undefined
 })
+/** What stands at the top of the photo: the room's name moves aside for it. */
+const sidebarTopKey = computed(() =>
+  [showPhotoSwitch.value, showVersions.value && versionHere.value?.names.join('|'), showInteriorBack.value, showVenue.value, chromeHidden.value, plotLegend.value.length].join())
 function syncSidebarRootAttrs() {
   if (typeof document === 'undefined') return
   const root = document.documentElement
@@ -6210,6 +6214,11 @@ watch(vtActiveNodeId, (newId, oldId) => {
   .version-switch { top: 84px; top: calc(84px + env(safe-area-inset-top, 0px)); }
   .version-switch__btn { padding: 0 13px; }
 }
+/* Listings with photos: under the 360° / Photos switch, which has that spot. */
+@media (min-width: 641px) {
+  .public-viewer--mode-switch .version-switch { top: 74px; top: calc(74px + env(safe-area-inset-top, 0px)); }
+  .public-viewer--mode-switch .scene-toast--under-switch { top: 134px; }
+}
 @media (prefers-reduced-motion: reduce) { .version-switch::before { transition: none; } }
 
 .interior-back-enter-active { transition: opacity 220ms ease, transform 220ms cubic-bezier(0.22,1,0.36,1); }
@@ -6968,12 +6977,18 @@ watch(vtActiveNodeId, (newId, oldId) => {
 :root[data-sidebar-open="right"] .vo-powered {
   right: calc(var(--sidebar-offset, 256px) + 18px + env(safe-area-inset-right, 0px));
 }
+:root[data-sidebar-open="left"] .mode-switch,
+:root[data-sidebar-open="left"] .version-switch,
+:root[data-sidebar-open="left"] .interior-back,
 :root[data-sidebar-open="left"] .plot-map-btn,
 :root[data-sidebar-open="left"] .venue-map-btn,
 :root[data-sidebar-open="left"] .map3d-btn,
 :root[data-sidebar-open="left"] .plot-legend {
   left: calc(50% + var(--sidebar-offset, 256px) / 2);
 }
+:root[data-sidebar-open="right"] .mode-switch,
+:root[data-sidebar-open="right"] .version-switch,
+:root[data-sidebar-open="right"] .interior-back,
 :root[data-sidebar-open="right"] .plot-map-btn,
 :root[data-sidebar-open="right"] .venue-map-btn,
 :root[data-sidebar-open="right"] .map3d-btn,
