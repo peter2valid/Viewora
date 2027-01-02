@@ -4480,6 +4480,7 @@ watch(vtActiveNodeId, (newId, oldId) => {
   transform: translateX(0);
 }
 
+.viewer-quality-banner {
   position: absolute;
   left: 50%;
   top: 18px;
