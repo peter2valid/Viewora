@@ -558,152 +558,22 @@
       </div>
     </Transition>
 
-    <Transition name="share-modal">
-      <div v-if="showShareModal && !props.hideOwnChrome" class="share-overlay" @click.self="showShareModal = false">
-        <div class="share-modal" role="dialog" aria-modal="true" aria-label="Share your tour">
-          <div class="share-modal__topbar">
-            <h2 class="share-modal__title">Share</h2>
-            <button class="share-modal__close" @click="showShareModal = false" aria-label="Close share dialog">
-              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M18 6 6 18M6 6l12 12"/></svg>
-            </button>
-          </div>
-
-          <div class="share-modal__tabs" role="tablist" aria-label="Share options">
-            <button
-              v-for="tab in shareTabs"
-              :key="tab.id"
-              type="button"
-              class="share-modal__tab"
-              :class="{ 'share-modal__tab--active': activeShareTab === tab.id }"
-              :aria-selected="activeShareTab === tab.id"
-              role="tab"
-              @click="activeShareTab = tab.id"
-            >
-              {{ tab.label }}
-            </button>
-          </div>
-
-          <div class="share-modal__body">
-            <div v-if="activeShareTab === 'link'" class="share-modal__panel" role="tabpanel">
-              <p class="share-modal__eyebrow">Link to share</p>
-              <div class="share-modal__link-row">
-                <span class="share-modal__link share-modal__link--scroll">{{ publicUrl }}</span>
-                <a :href="publicUrl" target="_blank" rel="noopener" class="share-modal__open" title="Open in a new tab" aria-label="Open link in a new tab">
-                  <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 4h6v6"/><path d="M20 4 10 14"/><path d="M19 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V6a1 1 0 0 1 1-1h5"/></svg>
-                </a>
-                <button class="share-modal__copy" @click="copyPublicUrl">
-                  <template v-if="urlCopied">
-                    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"/></svg>
-                    Copied
-                  </template>
-                  <template v-else>
-                    Copy link
-                  </template>
-                </button>
-              </div>
-
-              <div class="share-modal__share-row" aria-label="Share to apps">
-                <a
-                  :href="shareWhatsappHref"
-                  target="_blank"
-                  rel="noopener"
-                  class="share-modal__share-item"
-                >
-                  <span class="share-modal__share-icon share-modal__share-icon--whatsapp" aria-hidden="true">
-                    <svg viewBox="0 0 24 24" fill="currentColor"><path d="M12.04 2C6.49 2 2 6.48 2 12c0 1.89.52 3.66 1.42 5.18L2 22l4.98-1.39A9.96 9.96 0 0 0 12.04 22C17.56 22 22 17.52 22 12S17.56 2 12.04 2Zm5.8 14.16c-.24.68-1.44 1.32-1.98 1.39-.52.07-1.2.1-1.95-.12-.46-.14-1.05-.33-1.81-.66-3.18-1.38-5.24-4.6-5.39-4.81-.14-.21-1.3-1.73-1.3-3.3s.79-2.34 1.07-2.66c.28-.32.61-.4.82-.4h.58c.19 0 .45-.07.7.53.24.6.82 2.07.89 2.22.07.15.12.33.02.54-.1.21-.15.34-.3.52-.15.18-.31.4-.45.53-.15.16-.3.33-.13.63.16.31.71 1.17 1.52 1.9 1.04.92 1.9 1.21 2.22 1.37.31.16.49.14.67-.08.18-.22.77-.9.98-1.2.2-.31.4-.26.67-.16.28.1 1.74.82 2.04.97.3.14.5.22.58.34.08.12.08.74-.17 1.42Z"/></svg>
-                  </span>
-                  <span class="share-modal__share-label">WhatsApp</span>
-                </a>
-                <a
-                  :href="shareFacebookHref"
-                  target="_blank"
-                  rel="noopener"
-                  class="share-modal__share-item"
-                >
-                  <span class="share-modal__share-icon share-modal__share-icon--facebook" aria-hidden="true">
-                    <svg viewBox="0 0 24 24" fill="currentColor"><path d="M24 12.073C24 5.405 18.627 0 12 0S0 5.405 0 12.073C0 18.1 4.388 23.094 10.125 24v-8.437H7.078v-3.49h3.047V9.41c0-3.025 1.792-4.697 4.533-4.697 1.312 0 2.686.236 2.686.236v2.97h-1.513c-1.491 0-1.956.93-1.956 1.885v2.269h3.328l-.532 3.49h-2.796V24C19.612 23.094 24 18.1 24 12.073z"/></svg>
-                  </span>
-                  <span class="share-modal__share-label">Facebook</span>
-                </a>
-                <a
-                  :href="shareLinkedInHref"
-                  target="_blank"
-                  rel="noopener"
-                  class="share-modal__share-item"
-                >
-                  <span class="share-modal__share-icon share-modal__share-icon--linkedin" aria-hidden="true">
-                    <svg viewBox="0 0 24 24" fill="currentColor"><path d="M20.447 20.452h-3.554v-5.569c0-1.328-.027-3.037-1.852-3.037-1.853 0-2.136 1.445-2.136 2.939v5.667H9.351V9h3.414v1.561h.046c.477-.9 1.637-1.85 3.37-1.85 3.601 0 4.267 2.37 4.267 5.455v6.286zM5.337 7.433a2.062 2.062 0 0 1-2.063-2.065 2.064 2.064 0 1 1 2.063 2.065zm1.782 13.019H3.555V9h3.564v11.452zM22.225 0H1.771C.792 0 0 .774 0 1.729v20.542C0 23.227.792 24 1.771 24h20.451C23.2 24 24 23.227 24 22.271V1.729C24 .774 23.2 0 22.222 0h.003z"/></svg>
-                  </span>
-                  <span class="share-modal__share-label">LinkedIn</span>
-                </a>
-                <a
-                  :href="shareXHref"
-                  target="_blank"
-                  rel="noopener"
-                  class="share-modal__share-item"
-                >
-                  <span class="share-modal__share-icon share-modal__share-icon--x" aria-hidden="true">
-                    <svg viewBox="0 0 24 24" fill="currentColor"><path d="M18.9 2H22l-6.78 7.72L23.2 22h-6.4l-5-6.58L5.98 22H2.84l7.2-8.2L.8 2h6.55l4.53 5.98L18.9 2Zm-1.12 18h1.72L6.42 3.94H4.58L17.78 20Z"/></svg>
-                  </span>
-                  <span class="share-modal__share-label">X</span>
-                </a>
-                <a
-                  :href="shareGmailHref"
-                  class="share-modal__share-item"
-                >
-                  <span class="share-modal__share-icon share-modal__share-icon--gmail" aria-hidden="true">
-                    <svg viewBox="0 0 24 24" fill="none"><path d="M4 6.5h16v11H4z" fill="currentColor" opacity="0.16"/><path d="M4 6.5 12 12 20 6.5" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/><path d="M4.8 7.2 12 12.1 19.2 7.2" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/></svg>
-                  </span>
-                  <span class="share-modal__share-label">Gmail</span>
-                </a>
-              </div>
-            </div>
-
-            <div v-else-if="activeShareTab === 'embed'" class="share-modal__panel" role="tabpanel">
-              <p class="share-modal__eyebrow">Embed</p>
-              <div class="share-modal__link-row share-modal__link-row--code">
-                <code class="share-modal__link share-modal__link--code">{{ shareEmbedCode }}</code>
-                <button class="share-modal__copy" @click="copyEmbedCode">
-                  <template v-if="embedCopied">
-                    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"/></svg>
-                    Copied
-                  </template>
-                  <template v-else>
-                    Copy iframe
-                  </template>
-                </button>
-              </div>
-              <div class="share-modal__preview-card">
-                <iframe
-                  :src="embedUrl"
-                  class="share-modal__preview-frame"
-                  title="Tour embed preview"
-                  loading="lazy"
-                  referrerpolicy="no-referrer"
-                />
-              </div>
-            </div>
-
-            <div v-else class="share-modal__panel share-modal__panel--qr" role="tabpanel">
-              <p class="share-modal__eyebrow">QR code</p>
-              <div class="share-modal__qr-card">
-                <div class="share-modal__qr-wrap">
-                  <img v-if="!qrLoading && qrDataUrl" :src="qrDataUrl" alt="QR code for the tour link" class="share-modal__qr-image" />
-                  <div v-else class="share-modal__qr-placeholder">
-                    <span class="share-modal__qr-loading" />
-                  </div>
-                </div>
-                <p class="share-modal__qr-text">Scan to open the tour on any device.</p>
-                <p class="share-modal__qr-url">{{ publicUrl }}</p>
-                <button v-if="qrDataUrl" type="button" class="share-modal__copy" @click="downloadQrCode">
-                  Download PNG
-                </button>
-              </div>
-            </div>
-          </div>
-        </div>
-      </div>
-    </Transition>
+    <ShareSheet
+      :open="showShareModal && !props.hideOwnChrome"
+      :url="publicUrl"
+      :title="(props.tour?.space?.title as string) || ''"
+      :subtitle="introLocation"
+      :image="introLo"
+      :message="shareMessage"
+      :email-subject="(props.tour?.space?.title as string) || 'Virtual tour'"
+      :show-embed="!props.hideEmbedShare"
+      :embed-code="shareEmbedCode"
+      :embed-preview-url="embedUrl"
+      :file-name="qrFileName"
+      :teleport="false"
+      @shared="method => analytics.track('tour_shared', { method, space_id: props.tour?.space?.id })"
+      @close="showShareModal = false"
+    />
 
     <!-- ── VirtualTour mode: full multi-scene tour ── -->
     <ClientOnly v-if="hasTourData">
@@ -904,7 +774,6 @@
 <script setup lang="ts">
 import { canGrow, enterFullscreenSmoothly, exitFullscreenSmoothly, fitViewers, listenToHost, toggleHostFullscreen, watchScreenPlace } from '~/shared/utils/smoothFullscreen'
 import { ref, shallowRef, computed, onMounted, onUnmounted, watch, nextTick } from 'vue'
-import QRCode from 'qrcode'
 import { useImage, useHead, useRuntimeConfig } from '#imports'
 import { factsLine, formatPrice } from '~/utils/listingDisplay'
 import { panoModeFor } from '~/shared/utils/viewerAdapters/tourPath'
@@ -935,7 +804,7 @@ import { routeJourney, tourAreas, tourJourneys, type TourArea } from '~/shared/u
 import { createVisitEvents } from '~/composables/useVisitEvents'
 import { socialIcons } from '~/shared/utils/socialLinks'
 import { useBesideBrandHeading } from '~/composables/useBesideBrandHeading'
-import { copyText, warmSharePreview } from '~/shared/utils/copyText'
+import ShareSheet from '~/components/ui/ShareSheet.vue'
 import { buildEmbedCode } from '~/shared/utils/embedCode'
 import LeadForm from '~/components/viewer/LeadForm.vue'
 import { buildSceneGraph, buildVenueFloors, scenePath, venueKindOf, venueWords } from '~/shared/utils/venue'
@@ -1394,11 +1263,6 @@ let autoplayFromButton = false
 const viewerPerformanceMode = ref<'lite' | 'full'>('full')
 let vtInitVersion = 0
 const showShareModal = ref(false)
-const activeShareTab = ref<'link' | 'embed' | 'qr'>('link')
-const urlCopied = ref(false)
-const embedCopied = ref(false)
-const qrDataUrl = ref('')
-const qrLoading = ref(false)
 
 // ── Interaction hint ───────────────────────────────────────────────────────
 const showInteractionHint = ref(false)
@@ -1487,13 +1351,6 @@ onUnmounted(() => {
   window.removeEventListener('pointerup', onWalkHintUp, { capture: true })
   window.removeEventListener('pointercancel', onWalkHintUp, { capture: true })
 })
-
-// A self-hosted copy has no Viewora embed address to hand out, so it hides that tab.
-const shareTabs = ([
-  { id: 'link', label: 'Send a link' },
-  { id: 'embed', label: 'Embed' },
-  { id: 'qr', label: 'QR code' },
-] as const).filter(tab => !(props.hideEmbedShare && tab.id === 'embed'))
 
 // ── Determines which mode we're in ────────────────────────────────────────
 const hasTourData = computed(() => (props.tour?.scenes?.length ?? 0) > 0)
@@ -2969,14 +2826,10 @@ const publicUrl = computed(() => {
 
 // White-label tours (branding_enabled) must not name Viewora anywhere a visitor can read.
 const whiteLabel = computed(() => !!props.tour?.space?.branding_enabled)
-const shareText = computed(() => whiteLabel.value
-  ? `Take a look at this virtual tour: ${publicUrl.value}`
-  : `Check out this immersive virtual tour created with Viewora: ${publicUrl.value}`)
-const shareWhatsappHref = computed(() => `https://wa.me/?text=${encodeURIComponent(shareText.value)}`)
-const shareXHref = computed(() => `https://twitter.com/intent/tweet?text=${encodeURIComponent(shareText.value)}`)
-const shareFacebookHref = computed(() => `https://www.facebook.com/sharer/sharer.php?u=${encodeURIComponent(publicUrl.value)}`)
-const shareLinkedInHref = computed(() => `https://www.linkedin.com/sharing/share-offsite/?url=${encodeURIComponent(publicUrl.value)}`)
-const shareGmailHref = computed(() => `https://mail.google.com/mail/?view=cm&fs=1&su=${encodeURIComponent('Viewora virtual tour')}&body=${encodeURIComponent(shareText.value)}`)
+const shareMessage = computed(() => whiteLabel.value
+  ? 'Take a look at this virtual tour:'
+  : 'Check out this immersive virtual tour created with Viewora:')
+const qrFileName = computed(() => publicUrl.value.split('/').filter(Boolean).pop() || 'viewora-tour')
 const embedUrl = computed(() => {
   if (!publicUrl.value) return ''
   try {
@@ -3031,26 +2884,6 @@ function sceneImageUrl(scene: any): string {
 }
 function scenePreviewUrl(rawUrl: string, small: boolean): string {
   return img(rawUrl, { width: small ? 1024 : 1536, format: 'webp', quality: small ? 70 : 75 })
-}
-
-async function copyPublicUrl() {
-  if (await copyText(publicUrl.value)) {
-    urlCopied.value = true
-    setTimeout(() => { urlCopied.value = false }, 2000)
-    analytics.track('tour_shared', { method: 'link', space_id: props.tour?.space?.id })
-  } else {
-    flashToast('Could not copy. Press and hold the link to copy it.', 3500)
-  }
-}
-
-async function copyEmbedCode() {
-  if (await copyText(shareEmbedCode.value)) {
-    embedCopied.value = true
-    setTimeout(() => { embedCopied.value = false }, 2000)
-    analytics.track('tour_shared', { method: 'embed', space_id: props.tour?.space?.id })
-  } else {
-    flashToast('Could not copy. Select the code and copy it.', 3500)
-  }
 }
 
 // ── Map raw API scene → TourScene (for passing to initVirtualTourViewer) ──
@@ -4372,35 +4205,6 @@ function toggleAutoplay() {
   }
 }
 
-watch([showShareModal, publicUrl], async ([open, url]) => {
-  activeShareTab.value = 'link'
-  qrDataUrl.value = ''
-  qrLoading.value = false
-  if (!open || !url) return
-  warmSharePreview(url)
-
-  qrLoading.value = true
-  try {
-    qrDataUrl.value = await QRCode.toDataURL(url, {
-      width: 512,
-      margin: 2,
-      errorCorrectionLevel: 'M',
-      color: { dark: '#111827', light: '#ffffff' },
-    })
-  } finally {
-    qrLoading.value = false
-  }
-})
-
-function downloadQrCode() {
-  if (!qrDataUrl.value) return
-  const slug = publicUrl.value.split('/').filter(Boolean).pop() || 'viewora-tour'
-  const link = document.createElement('a')
-  link.href = qrDataUrl.value
-  link.download = `${slug}-qr.png`
-  link.click()
-}
-
 watch(
   () => hasTourData.value,
   () => {
@@ -4676,281 +4480,6 @@ watch(vtActiveNodeId, (newId, oldId) => {
   transform: translateX(0);
 }
 
-.share-overlay {
-  position: fixed;
-  inset: 0;
-  z-index: 200;
-  background: rgba(60, 64, 67, 0.32);
-  backdrop-filter: blur(10px);
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  padding: 18px;
-}
-
-.share-modal {
-  width: 100%;
-  max-width: 560px;
-  background: #fff;
-  border-radius: 16px;
-  box-shadow: 0 1px 2px rgba(60, 64, 67, 0.3), 0 8px 24px rgba(60, 64, 67, 0.18);
-  color: #202124;
-  overflow: hidden;
-}
-
-.share-modal__topbar {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  padding: 18px 20px 12px;
-}
-
-.share-modal__title { font-size: 22px; font-weight: 400; color: #202124; line-height: 1.2; }
-
-.share-modal__close {
-  width: 28px;
-  height: 28px;
-  border-radius: 50%;
-  background: transparent;
-  border: none;
-  color: #5f6368;
-  cursor: pointer;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  transition: background 120ms, color 120ms;
-}
-
-.share-modal__close:hover { background: rgba(60, 64, 67, 0.08); color: #202124; }
-
-.share-modal__tabs {
-  display: flex;
-  gap: 8px;
-  padding: 0 20px;
-  border-bottom: 1px solid #e8eaed;
-}
-
-.share-modal__tab {
-  position: relative;
-  padding: 12px 4px 11px;
-  border: none;
-  background: transparent;
-  color: #5f6368;
-  font-size: 14px;
-  font-weight: 500;
-  cursor: pointer;
-}
-
-.share-modal__tab--active { color: #1a73e8; }
-
-.share-modal__tab--active::after {
-  content: '';
-  position: absolute;
-  left: 0;
-  right: 0;
-  bottom: -1px;
-  height: 2px;
-  border-radius: 999px;
-  background: #1a73e8;
-}
-
-.share-modal__body { padding: 16px 20px 20px; }
-
-.share-modal__panel {
-  display: flex;
-  flex-direction: column;
-  gap: 14px;
-}
-
-.share-modal__eyebrow {
-  font-size: 13px;
-  font-weight: 500;
-  color: #5f6368;
-}
-
-.share-modal__link-row {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  min-height: 44px;
-  border: 1px solid #dadce0;
-  border-radius: 10px;
-  padding: 0 12px;
-  background: #fff;
-}
-
-.share-modal__link-row--code {
-  align-items: center;
-  padding: 10px 12px;
-}
-
-.share-modal__link {
-  flex: 1;
-  min-width: 0;
-  font-size: 13px;
-  color: #3c4043;
-  white-space: nowrap;
-  overflow-x: auto;
-  overflow-y: hidden;
-  font-family: 'Roboto Mono', ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, 'Liberation Mono', monospace;
-}
-
-.share-modal__link--scroll { scrollbar-width: thin; }
-
-.share-modal__link--code {
-  white-space: nowrap;
-  word-break: normal;
-}
-
-.share-modal__copy {
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  height: 32px;
-  padding: 0 12px;
-  border-radius: 999px;
-  border: 1px solid #dadce0;
-  background: #f8f9fa;
-  color: #1a73e8;
-  font-size: 11px;
-  font-weight: 700;
-  cursor: pointer;
-  white-space: nowrap;
-  transition: background 120ms, color 120ms, border-color 120ms;
-  flex-shrink: 0;
-}
-
-.share-modal__copy:hover { background: #eef3fd; border-color: #c6dafc; }
-.share-modal__open { display: inline-flex; align-items: center; justify-content: center; width: 32px; height: 32px; border-radius: 50%; border: 1px solid #dadce0; background: #f8f9fa; color: #1a73e8; flex-shrink: 0; text-decoration: none; transition: background 120ms, border-color 120ms, transform 120ms; }
-.share-modal__open:hover { background: #eef3fd; border-color: #c6dafc; transform: translateY(-1px); }
-
-.share-modal__share-row {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 14px;
-  padding-top: 6px;
-}
-
-.share-modal__share-item {
-  width: 76px;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 8px;
-  border: none;
-  background: transparent;
-  color: #3c4043;
-  text-decoration: none;
-}
-
-.share-modal__share-icon {
-  width: 48px;
-  height: 48px;
-  border-radius: 50%;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-}
-
-.share-modal__share-icon svg { width: 22px; height: 22px; }
-.share-modal__share-icon--whatsapp { color: #25d366; background: rgba(37, 211, 102, 0.12); }
-.share-modal__share-icon--facebook { color: #1877F2; background: rgba(24, 119, 242, 0.10); }
-.share-modal__share-icon--linkedin { color: #0A66C2; background: rgba(10, 102, 194, 0.10); }
-.share-modal__share-icon--x { color: #111827; background: #f3f4f6; }
-.share-modal__share-icon--gmail { color: #ea4335; background: rgba(234, 67, 53, 0.10); }
-.share-modal__share-label { font-size: 12px; font-weight: 500; color: #3c4043; }
-
-.share-modal__preview-card {
-  border: 1px solid #dadce0;
-  border-radius: 14px;
-  overflow: hidden;
-  background: #f8f9fa;
-}
-
-.share-modal__preview-frame {
-  display: block;
-  width: 100%;
-  height: 300px;
-  border: 0;
-  background: #fff;
-}
-
-.share-modal__panel--qr { align-items: center; }
-
-.share-modal__qr-card {
-  width: 100%;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 12px;
-  border: 1px solid #dadce0;
-  border-radius: 16px;
-  padding: 20px;
-  background: #fff;
-}
-
-.share-modal__qr-wrap {
-  width: 192px;
-  height: 192px;
-  border-radius: 14px;
-  border: 1px solid #e8eaed;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  background: #fff;
-}
-
-.share-modal__qr-image {
-  width: 176px;
-  height: 176px;
-}
-
-.share-modal__qr-placeholder {
-  width: 176px;
-  height: 176px;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-}
-
-.share-modal__qr-loading {
-  width: 32px;
-  height: 32px;
-  border-radius: 50%;
-  border: 3px solid #e8eaed;
-  border-top-color: #1a73e8;
-  animation: share-spin 0.8s linear infinite;
-}
-
-.share-modal__qr-text {
-  font-size: 13px;
-  color: #5f6368;
-  text-align: center;
-}
-
-.share-modal__qr-url {
-  font-size: 12px;
-  color: #80868b;
-  text-align: center;
-  word-break: break-all;
-}
-
-@keyframes share-spin { to { transform: rotate(360deg); } }
-
-.share-modal-enter-active, .share-modal-leave-active {
-  transition: opacity 180ms ease;
-}
-
-.share-modal-enter-active .share-modal, .share-modal-leave-active .share-modal {
-  transition: transform 180ms ease, opacity 180ms ease;
-}
-
-.share-modal-enter-from { opacity: 0; }
-.share-modal-enter-from .share-modal { transform: scale(0.92) translateY(12px); }
-.share-modal-leave-to { opacity: 0; }
-.share-modal-leave-to .share-modal { transform: scale(0.95) translateY(6px); }
-
-.viewer-quality-banner {
   position: absolute;
   left: 50%;
   top: 18px;
@@ -6703,13 +6232,6 @@ watch(vtActiveNodeId, (newId, oldId) => {
     backdrop-filter: none !important;
     -webkit-backdrop-filter: none !important;
     background: rgba(8, 10, 16, 0.90) !important;
-  }
-
-  /* Share modal */
-  .share-overlay {
-    backdrop-filter: none !important;
-    -webkit-backdrop-filter: none !important;
-    background: rgba(10, 12, 18, 0.82) !important;
   }
 
   /* Quality banner */
